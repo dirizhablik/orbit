@@ -14,6 +14,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// Browser chrome colors. Metadata can't read CSS variables, so these mirror the
+// light and dark --background tokens in globals.css; update both together.
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#fafafc" },

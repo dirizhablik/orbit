@@ -1,13 +1,7 @@
 "use client";
 
+import { errorDigest } from "@/lib/error-digest";
 import { Button } from "@/components/ui/button";
-
-function digestOf(error: unknown): string | null {
-  if (typeof error === "object" && error !== null && "digest" in error) {
-    return typeof error.digest === "string" ? error.digest : null;
-  }
-  return null;
-}
 
 /**
  * Route-level error boundary. Shows only the opaque `digest` (which server
@@ -15,7 +9,7 @@ function digestOf(error: unknown): string | null {
  * internal details.
  */
 export default function AppError({ error, retry }: { error: unknown; retry: () => void }) {
-  const digest = digestOf(error);
+  const digest = errorDigest(error);
   return (
     <div
       role="alert"

@@ -7,7 +7,7 @@ const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)) };
 export default defineConfig({
   resolve: { alias },
   test: {
-    globals: true,
+    globals: false,
     restoreMocks: true,
     coverage: {
       provider: "v8",
@@ -29,7 +29,7 @@ export default defineConfig({
         resolve: { alias },
         test: {
           name: "unit",
-          globals: true,
+          globals: false,
           environment: "node",
           include: ["tests/unit/**/*.test.ts"],
         },
@@ -39,7 +39,7 @@ export default defineConfig({
         resolve: { alias },
         test: {
           name: "component",
-          globals: true,
+          globals: false,
           environment: "jsdom",
           include: ["tests/component/**/*.test.tsx"],
           setupFiles: ["tests/component/setup.ts"],

@@ -35,9 +35,12 @@ and impact. Expect an acknowledgement within 7 days.
   `NEXT_PUBLIC_*` names and values, runs at **build time** from `next.config.ts`, and reports
   variable names without their values. `APP_ENV` fails closed in production.
 - `server-only` guards on server env and logger modules.
-- Log redaction (`src/infrastructure/logging/redact.ts`). Matching is deliberately broad
-  (credential-, content-, and identity-like keys, URLs, and cursors), and only `DomainError`
-  messages are kept, because other errors (database, provider) can echo user values.
+- Log redaction (`src/infrastructure/logging/redact.ts`). Keys are split into words
+  and redacted when any word is credential-, content-, or identity-like (so `refreshToken` and
+  `accountLabel` are hidden but `authorId` is not). String values are also scrubbed of known
+  secret formats (bearer tokens, JWTs, `sb_secret_`, Google access tokens, PEM keys). Only
+  `DomainError` messages are kept, because other errors (database, provider) can echo user values.
+  OAuth `code`/`state` parameters must never be logged.
 - Object-level authorization helpers (`src/modules/shared/application/authorization.ts`).
 - The token-free `CalendarConnection` schema and the read-only Google scope list.
 - Supply-chain controls ([ADR 0006](./adr/0006-dependency-and-supply-chain-policy.md)).

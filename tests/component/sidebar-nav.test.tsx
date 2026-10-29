@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 
@@ -24,13 +25,20 @@ describe("SidebarNav", () => {
     expect(screen.getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
   });
 
-  it("notifies the caller when a link is chosen", async () => {
+  it("notifies the caller on a plain click, but not on a new-tab click", async () => {
+    const user = userEvent.setup();
     const onNavigate = vi.fn();
     render(<SidebarNav section="secondary" onNavigate={onNavigate} />);
-    screen
-      .getByRole("link", { name: "Settings" })
-      .addEventListener("click", (e) => e.preventDefault());
-    screen.getByRole("link", { name: "Settings" }).click();
+    const link = screen.getByRole("link", { name: "Settings" });
+    // jsdom can't navigate; stop the default so the test only observes the callback.
+    link.addEventListener("click", (event) => event.preventDefault());
+
+    await user.keyboard("{Control>}");
+    await user.click(link);
+    await user.keyboard("{/Control}");
+    expect(onNavigate).not.toHaveBeenCalled();
+
+    await user.click(link);
     expect(onNavigate).toHaveBeenCalledOnce();
   });
 });

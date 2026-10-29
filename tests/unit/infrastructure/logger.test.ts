@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLogger } from "@/infrastructure/logging/logger";
 import { DomainError } from "@/modules/shared/domain";
-import { REDACTED, redact } from "@/infrastructure/logging/redact";
+import { REDACTED, isSensitiveKey, redact, scrubSecrets } from "@/infrastructure/logging/redact";
 
 function capture(level: "debug" | "info" | "warn" | "error" = "info") {
   const lines: string[] = [];
@@ -42,6 +42,45 @@ describe("redact", () => {
     let node = root;
     for (let i = 0; i < 20; i++) node = node.child = {};
     expect(JSON.stringify(redact(root))).toContain("[TRUNCATED]");
+  });
+});
+
+describe("sensitive key matching", () => {
+  it.each([
+    "refreshToken",
+    "refresh_token",
+    "apiKey",
+    "privateKey",
+    "accountLabel",
+    "syncCursor",
+    "requestUrl",
+    "name",
+    "displayName",
+    "dsn",
+  ])("redacts %s", (key) => expect(isSensitiveKey(key)).toBe(true));
+
+  it.each([
+    "authorId",
+    "eventName",
+    "errorName",
+    "taskId",
+    "userId",
+    "code",
+    "durationMs",
+    "status",
+  ])("keeps %s", (key) => expect(isSensitiveKey(key)).toBe(false));
+});
+
+describe("secret value scrubbing", () => {
+  it("removes known secret formats from strings under innocent keys", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.c2lnbmF0dXJl";
+    const output = redact({
+      detail: "upstream said: Bearer abc.def-123 was rejected",
+      raw: `token=${jwt}`,
+      hint: "key sb_secret_AbC123 leaked; google ya29.a0AfB_byC",
+    });
+    expect(JSON.stringify(output)).not.toMatch(/abc\.def|eyJ|sb_secret_|ya29\./);
+    expect(scrubSecrets("nothing secret here")).toBe("nothing secret here");
   });
 });
 

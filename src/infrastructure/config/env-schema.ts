@@ -83,6 +83,10 @@ export function findLeakedPublicSecrets(source: Record<string, string | undefine
  */
 export function resolveAppEnv(source: Record<string, string | undefined>): string | undefined {
   const explicit = source.APP_ENV?.trim();
+  // A Vercel production deploy is production, whatever a copied .env file says.
+  if (source.VERCEL_ENV === "production" && explicit && explicit !== "production") {
+    return undefined;
+  }
   if (explicit) return explicit;
   if (source.VERCEL_ENV === "production") return "production";
   if (source.VERCEL_ENV === "preview") return "staging";
@@ -121,6 +125,12 @@ export function parseServerEnv(source: Record<string, string | undefined>): Serv
   }
 
   const env = result.data;
+  const isLocal = env.APP_ENV === "development" || env.APP_ENV === "test";
+  if (!isLocal && env.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http:")) {
+    throw new EnvValidationError([
+      "NEXT_PUBLIC_SUPABASE_URL must use https outside development and test",
+    ]);
+  }
   if (
     env.NEXT_PUBLIC_SUPABASE_URL !== undefined &&
     env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY === undefined

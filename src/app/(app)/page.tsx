@@ -21,10 +21,7 @@ export default function DashboardPage() {
         description="Today's agenda, upcoming deadlines, and how your week is balanced across the areas you care about."
       />
 
-      <section aria-labelledby="quick-capture-heading" className="mb-6">
-        <h2 id="quick-capture-heading" className="sr-only">
-          Quick capture
-        </h2>
+      <section aria-label="Quick capture" className="mb-6">
         <label htmlFor="quick-capture" className="sr-only">
           Quick capture (coming soon)
         </label>

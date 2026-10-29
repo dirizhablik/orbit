@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   CalendarConnectionIdSchema,
   CommitmentIdSchema,
+  END_AFTER_START,
+  endsAfterStart,
   EventIdSchema,
   InstantSchema,
   LifeAreaIdSchema,
@@ -31,10 +33,7 @@ export const EventTimingSchema = z.discriminatedUnion("kind", [
       end: InstantSchema,
       timeZone: TimeZoneIdSchema,
     })
-    .refine((t) => Date.parse(t.start) < Date.parse(t.end), {
-      message: "Event end must be after start",
-      path: ["end"],
-    }),
+    .refine(endsAfterStart, END_AFTER_START),
   z
     .object({
       kind: z.literal("all_day"),

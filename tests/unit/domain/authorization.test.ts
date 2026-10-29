@@ -20,7 +20,7 @@ describe("object-level authorization", () => {
 
   it("denies anonymous callers", () => {
     expect(canAccess(null, alicesTask)).toBe(false);
-    expect(() => requireActor(null)).toThrow(DomainError);
+    expect(() => requireActor(null)).toThrow(expect.objectContaining({ code: "unauthenticated" }));
   });
 
   it("reports another user's record as not found, indistinguishable from a missing one", () => {

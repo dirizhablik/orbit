@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   DomainError,
+  END_AFTER_START,
+  endsAfterStart,
   EventIdSchema,
   InstantSchema,
   OwnedEntityFields,
@@ -17,10 +19,6 @@ import { TimeBlockSubjectSchema } from "./time-block";
  * Nothing in a proposal takes effect until the user approves it, and applying
  * an approved proposal is a distinct, idempotent application step.
  */
-const endsAfterStart = (range: { start: string; end: string }) =>
-  Date.parse(range.start) < Date.parse(range.end);
-const RANGE_ERROR = { message: "Proposed end must be after start", path: ["end"] };
-
 export const ProposedChangeSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -29,7 +27,7 @@ export const ProposedChangeSchema = z.discriminatedUnion("kind", [
       start: InstantSchema,
       end: InstantSchema,
     })
-    .refine(endsAfterStart, RANGE_ERROR),
+    .refine(endsAfterStart, END_AFTER_START),
   z
     .object({
       kind: z.literal("move_time_block"),
@@ -37,7 +35,7 @@ export const ProposedChangeSchema = z.discriminatedUnion("kind", [
       start: InstantSchema,
       end: InstantSchema,
     })
-    .refine(endsAfterStart, RANGE_ERROR),
+    .refine(endsAfterStart, END_AFTER_START),
   z.object({ kind: z.literal("remove_time_block"), timeBlockId: TimeBlockIdSchema }),
   z.object({
     kind: z.literal("flag_conflict"),
@@ -63,20 +61,32 @@ export const ProposalStatusSchema = z.enum([
 ]);
 export type ProposalStatus = z.infer<typeof ProposalStatusSchema>;
 
-export const PlanningProposalSchema = z.object({
-  id: PlanningProposalIdSchema,
-  ...OwnedEntityFields,
-  status: ProposalStatusSchema,
-  changes: z.array(ProposedChangeSchema).min(1).max(100),
-  reasons: z.array(ProposalReasonSchema).min(1).max(20),
-  /** 0–1. Low confidence must be surfaced to the user, never hidden. */
-  confidence: z.number().min(0).max(1),
-  /** Identifies the planner version that produced the proposal, for auditability. */
-  generatedBy: z.string().min(1).max(64),
-  expiresAt: InstantSchema,
-  decidedAt: InstantSchema.nullable(),
-  appliedAt: InstantSchema.nullable(),
-});
+const DECIDED: readonly ProposalStatus[] = ["approved", "rejected", "applied"];
+
+export const PlanningProposalSchema = z
+  .object({
+    id: PlanningProposalIdSchema,
+    ...OwnedEntityFields,
+    status: ProposalStatusSchema,
+    changes: z.array(ProposedChangeSchema).min(1).max(100),
+    reasons: z.array(ProposalReasonSchema).min(1).max(20),
+    /** 0–1. Low confidence must be surfaced to the user, never hidden. */
+    confidence: z.number().min(0).max(1),
+    /** Identifies the planner version that produced the proposal, for auditability. */
+    generatedBy: z.string().min(1).max(64),
+    expiresAt: InstantSchema,
+    decidedAt: InstantSchema.nullable(),
+    appliedAt: InstantSchema.nullable(),
+  })
+  // Timestamps must agree with the status, the same way TaskSchema ties completedAt to "done".
+  .refine((p) => DECIDED.includes(p.status) === (p.decidedAt !== null), {
+    message: "decidedAt must be set exactly when the proposal has been decided",
+    path: ["decidedAt"],
+  })
+  .refine((p) => (p.status === "applied") === (p.appliedAt !== null), {
+    message: "appliedAt must be set exactly when status is applied",
+    path: ["appliedAt"],
+  });
 export type PlanningProposal = z.infer<typeof PlanningProposalSchema>;
 
 const TRANSITIONS: Readonly<Record<ProposalStatus, readonly ProposalStatus[]>> = {

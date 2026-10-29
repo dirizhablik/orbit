@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { isActivePath, NAV_SECTIONS, type NavSection } from "./navigation";
 
@@ -10,6 +11,11 @@ interface SidebarNavProps {
   section: NavSection;
   /** Called after a link is chosen, e.g. to close the mobile sheet. */
   onNavigate?: () => void;
+}
+
+/** True for a plain left click; false for cmd/ctrl/shift/alt or middle clicks that open new tabs. */
+function isPlainClick(event: MouseEvent): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 export function SidebarNav({ section, onNavigate }: SidebarNavProps) {
@@ -25,7 +31,9 @@ export function SidebarNav({ section, onNavigate }: SidebarNavProps) {
             <li key={href}>
               <Link
                 href={href}
-                onClick={onNavigate}
+                onClick={(event) => {
+                  if (isPlainClick(event)) onNavigate?.();
+                }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "group flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors outline-none",

@@ -37,6 +37,11 @@ describe("task schema", () => {
     ).toBe(false);
   });
 
+  it("rejects a task that is its own parent", () => {
+    const task = makeTask();
+    expect(TaskSchema.safeParse({ ...task, parentTaskId: task.id }).success).toBe(false);
+  });
+
   it("rejects blank titles and negative effort", () => {
     expect(TaskSchema.safeParse({ ...makeTask(), title: "   " }).success).toBe(false);
     expect(TaskSchema.safeParse({ ...makeTask(), spentMinutes: -5 }).success).toBe(false);

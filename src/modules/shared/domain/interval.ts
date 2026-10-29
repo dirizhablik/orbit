@@ -13,8 +13,10 @@ export function overlapMinutes(a: InstantRange, b: InstantRange): number {
 }
 
 /**
- * Returns index pairs of ranges that overlap. O(n log n) sweep; the input
- * order is preserved in the reported indices.
+ * Returns index pairs of ranges that overlap, by their original indices.
+ * Sorts once (O(n log n)), then sweeps keeping only ranges still "active".
+ * Total cost is O(n log n + n·k + p), where k is the most ranges overlapping
+ * at once and p is the number of pairs returned (up to n² if all overlap).
  */
 export function findOverlappingPairs(ranges: readonly InstantRange[]): Array<[number, number]> {
   const order = ranges

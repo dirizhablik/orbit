@@ -9,7 +9,7 @@ import {
   RoutineIdSchema,
   TimeZoneIdSchema,
   TitleSchema,
-  WeekdaySchema,
+  WeekdaysSchema,
 } from "@/modules/shared/domain";
 
 /**
@@ -20,7 +20,7 @@ import {
 export const RoutineCadenceSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("fixed"),
-    weekdays: z.array(WeekdaySchema).min(1).max(7),
+    weekdays: WeekdaysSchema.refine((days) => days.length > 0, "Pick at least one weekday"),
     startTime: LocalTimeSchema,
     timeZone: TimeZoneIdSchema,
   }),
@@ -30,7 +30,7 @@ export const RoutineCadenceSchema = z.discriminatedUnion("kind", [
       period: z.enum(["day", "week", "month"]),
       minTimes: z.number().int().min(1).max(31),
       maxTimes: z.number().int().min(1).max(31),
-      preferredWeekdays: z.array(WeekdaySchema).max(7),
+      preferredWeekdays: WeekdaysSchema,
     })
     .refine((c) => c.minTimes <= c.maxTimes, {
       message: "minTimes cannot exceed maxTimes",

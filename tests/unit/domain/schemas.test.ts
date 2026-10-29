@@ -4,20 +4,29 @@ import {
   CalendarConnectionViewSchema,
   GOOGLE_CALENDAR_V1_SCOPES,
 } from "@/modules/integrations/domain";
-import { DEFAULT_LIFE_AREAS, LifeAreaKindSchema } from "@/modules/life-areas/domain";
+import { DEFAULT_LIFE_AREAS, LifeAreaSchema } from "@/modules/life-areas/domain";
 import { PlanningPreferenceSchema } from "@/modules/planning/domain";
 import { RoutineCadenceSchema } from "@/modules/routines/domain";
 import { ResourceSchema } from "@/modules/commitments/domain";
 import { goalProgress } from "@/modules/goals/domain";
 
 describe("life areas", () => {
-  it("offers unique, valid default areas", () => {
+  it("offers unique defaults that each form a valid LifeArea", () => {
     const kinds = DEFAULT_LIFE_AREAS.map((a) => a.kind);
     expect(new Set(kinds).size).toBe(kinds.length);
-    for (const area of DEFAULT_LIFE_AREAS) {
-      expect(LifeAreaKindSchema.safeParse(area.kind).success).toBe(true);
-      expect(area.color).toMatch(/^#[0-9a-f]{6}$/i);
-    }
+    DEFAULT_LIFE_AREAS.forEach((area, index) => {
+      const lifeArea = {
+        ...area,
+        id: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
+        ownerId: "8b0a4c3e-2f5b-4f3e-9b1a-1d2c3e4f5a6b",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        description: null,
+        sortOrder: index,
+        archivedAt: null,
+      };
+      expect(LifeAreaSchema.safeParse(lifeArea).success, area.name).toBe(true);
+    });
   });
 });
 
@@ -34,6 +43,14 @@ describe("routines", () => {
     expect(RoutineCadenceSchema.safeParse({ ...cadence, minTimes: 2, maxTimes: 4 }).success).toBe(
       true,
     );
+  });
+});
+
+describe("weekday sets", () => {
+  it("rejects duplicate weekdays", () => {
+    const fixed = { kind: "fixed", weekdays: [1, 1], startTime: "07:00", timeZone: "UTC" };
+    expect(RoutineCadenceSchema.safeParse(fixed).success).toBe(false);
+    expect(RoutineCadenceSchema.safeParse({ ...fixed, weekdays: [1, 3] }).success).toBe(true);
   });
 });
 
@@ -71,6 +88,12 @@ describe("security-relevant schema properties", () => {
 
   it("keeps the sync cursor out of the client-facing connection shape", () => {
     expect(Object.keys(CalendarConnectionViewSchema.shape)).not.toContain("syncCursor");
+  });
+
+  it("rejects a connection recording a scope outside the read-only V1 set", () => {
+    const shape = CalendarConnectionSchema.shape.grantedScopes;
+    expect(shape.safeParse([...GOOGLE_CALENDAR_V1_SCOPES]).success).toBe(true);
+    expect(shape.safeParse(["https://www.googleapis.com/auth/calendar"]).success).toBe(false);
   });
 
   it("requests only read-only Google scopes in V1", () => {

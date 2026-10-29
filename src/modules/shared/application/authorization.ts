@@ -25,6 +25,6 @@ export function requireOwned<T extends { readonly ownerId: UserId }>(
 }
 
 export function requireActor(actor: Actor | null): Actor {
-  if (actor === null) throw new DomainError("forbidden", "Authentication required");
+  if (actor === null) throw new DomainError("unauthenticated", "Authentication required");
   return actor;
 }

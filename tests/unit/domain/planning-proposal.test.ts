@@ -55,6 +55,17 @@ describe("planning proposals", () => {
     ).toThrow(DomainError);
   });
 
+  it("requires timestamps to agree with the status", () => {
+    const base = makeProposal();
+    const at = "2026-01-05T09:00:00Z";
+    expect(PlanningProposalSchema.safeParse({ ...base, appliedAt: at }).success).toBe(false);
+    expect(PlanningProposalSchema.safeParse({ ...base, decidedAt: at }).success).toBe(false);
+    expect(PlanningProposalSchema.safeParse({ ...base, status: "approved" }).success).toBe(false);
+    expect(
+      PlanningProposalSchema.safeParse({ ...base, status: "approved", decidedAt: at }).success,
+    ).toBe(true);
+  });
+
   it("rejects proposed time blocks that end before they start", () => {
     const [change] = makeProposal().changes;
     const inverted = { ...change, start: "2026-01-06T15:30:00Z", end: "2026-01-06T14:00:00Z" };

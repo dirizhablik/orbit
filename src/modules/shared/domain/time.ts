@@ -53,6 +53,12 @@ export type TimeZoneId = z.infer<typeof TimeZoneIdSchema>;
 export const WeekdaySchema = z.number().int().min(1).max(7);
 export type Weekday = z.infer<typeof WeekdaySchema>;
 
+/** A set of weekdays: no duplicates, at most seven. */
+export const WeekdaysSchema = z
+  .array(WeekdaySchema)
+  .max(7)
+  .refine((days) => new Set(days).size === days.length, { message: "Weekdays must be unique" });
+
 /** Non-negative whole minutes, used for effort estimates and durations. */
 export const DurationMinutesSchema = z
   .number()
@@ -61,13 +67,19 @@ export const DurationMinutesSchema = z
   .max(60 * 24 * 365);
 export type DurationMinutes = z.infer<typeof DurationMinutesSchema>;
 
+/**
+ * The one "end after start" rule, reused by every schema with a time range
+ * (events, time blocks, proposals) so they all validate and report alike.
+ */
+export function endsAfterStart(range: { readonly start: string; readonly end: string }): boolean {
+  return Date.parse(range.start) < Date.parse(range.end);
+}
+export const END_AFTER_START = { message: "End must be after start", path: ["end"] };
+
 /** Half-open interval `[start, end)` between two instants. */
 export const InstantRangeSchema = z
   .object({ start: InstantSchema, end: InstantSchema })
-  .refine((r) => Date.parse(r.start) < Date.parse(r.end), {
-    message: "Range end must be after start",
-    path: ["end"],
-  });
+  .refine(endsAfterStart, END_AFTER_START);
 export type InstantRange = z.infer<typeof InstantRangeSchema>;
 
 /** Half-open interval `[startDate, endDate)` of whole local dates (endDate is exclusive). */
@@ -82,7 +94,7 @@ export type LocalDateRange = z.infer<typeof LocalDateRangeSchema>;
 /** Weekly wall-clock window such as "weekdays 09:00–17:00" in a given zone. */
 export const WeeklyWindowSchema = z
   .object({
-    weekdays: z.array(WeekdaySchema).min(1),
+    weekdays: WeekdaysSchema.refine((days) => days.length > 0, "Pick at least one weekday"),
     startTime: LocalTimeSchema,
     endTime: LocalTimeSchema,
   })

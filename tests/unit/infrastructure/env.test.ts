@@ -79,9 +79,26 @@ describe("server environment", () => {
 
 describe("APP_ENV resolution (fails closed)", () => {
   it("prefers an explicit value, then Vercel's environment", () => {
-    expect(resolveAppEnv({ APP_ENV: "staging", VERCEL_ENV: "production" })).toBe("staging");
+    expect(resolveAppEnv({ APP_ENV: "staging", VERCEL_ENV: "preview" })).toBe("staging");
     expect(resolveAppEnv({ VERCEL_ENV: "production" })).toBe("production");
     expect(resolveAppEnv({ VERCEL_ENV: "preview" })).toBe("staging");
+  });
+
+  it("rejects a Vercel production deploy that claims to be another environment", () => {
+    expect(resolveAppEnv({ APP_ENV: "development", VERCEL_ENV: "production" })).toBeUndefined();
+    expect(() => parseServerEnv({ APP_ENV: "development", VERCEL_ENV: "production" })).toThrow(
+      /APP_ENV/,
+    );
+    expect(resolveAppEnv({ APP_ENV: "production", VERCEL_ENV: "production" })).toBe("production");
+  });
+
+  it("requires https for Supabase outside development and test", () => {
+    const local = {
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "k",
+    };
+    expect(() => parseServerEnv({ ...local, APP_ENV: "development" })).not.toThrow();
+    expect(() => parseServerEnv({ ...local, APP_ENV: "staging" })).toThrow(/https/);
   });
 
   it("refuses to guess in a production process with no environment set", () => {

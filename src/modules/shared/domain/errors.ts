@@ -3,7 +3,12 @@
  * responses; they intentionally carry no user content so they are safe to log.
  */
 export type DomainErrorCode =
-  "invalid_transition" | "validation_failed" | "not_found" | "forbidden" | "conflict";
+  | "invalid_transition"
+  | "validation_failed"
+  | "not_found"
+  | "unauthenticated"
+  | "forbidden"
+  | "conflict";
 
 export class DomainError extends Error {
   readonly code: DomainErrorCode;

@@ -60,16 +60,16 @@ Discriminated by `kind`. All variants have `id`, owned fields, `commitmentId?`, 
 
 ### Task (`tasks`)
 
-| Field                               | Notes                                                                                                                      |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `title`, `notes?`                   |                                                                                                                            |
-| `status`                            | `todo`, `in_progress`, `blocked`, `done`, `cancelled`                                                                      |
-| `priority`                          | 1–5                                                                                                                        |
-| `deadline?`                         | `{kind:"instant", at}` or `{kind:"date", date, timeZone}`. A deadline is when the task is due, not when work is scheduled. |
-| `estimatedMinutes?`, `spentMinutes` | Remaining effort is derived (`remainingMinutes`), never stored.                                                            |
-| `lifeAreaId?`, `commitmentId?`      |                                                                                                                            |
-| `parentTaskId?`                     | One level of subtasks only. The parent must have no parent (enforced in M2).                                               |
-| `completedAt?`                      | Set when entering `done`, cleared when leaving it (`transitionTask`).                                                      |
+| Field                               | Notes                                                                                                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`, `notes?`                   |                                                                                                                                                           |
+| `status`                            | `todo`, `in_progress`, `blocked`, `done`, `cancelled`                                                                                                     |
+| `priority`                          | 1–5                                                                                                                                                       |
+| `deadline?`                         | `{kind:"instant", at}` or `{kind:"date", date, timeZone}`. A deadline is when the task is due, not when work is scheduled.                                |
+| `estimatedMinutes?`, `spentMinutes` | Remaining effort is derived (`remainingMinutes`), never stored.                                                                                           |
+| `lifeAreaId?`, `commitmentId?`      |                                                                                                                                                           |
+| `parentTaskId?`                     | One level of subtasks only. Self-parenting is rejected by the schema; "the parent has no parent" needs the parent record, so the M2 use case enforces it. |
+| `completedAt?`                      | Set when entering `done`, cleared when leaving it (`transitionTask`).                                                                                     |
 
 **Allowed status transitions:** `todo → in_progress | blocked | done | cancelled`;
 `in_progress → todo | blocked | done | cancelled`; `blocked → todo | in_progress | cancelled`;
@@ -103,7 +103,7 @@ viewer's zone. External events are read-only mirrors in V1.
 `lifeAreaId?`, `goalId?`, `title`, `notes?`, `durationMinutes > 0`, `optional`, `active`, and
 `cadence`:
 
-- `fixed`: `weekdays` (ISO 1–7), `startTime`, `timeZone`
+- `fixed`: `weekdays` (unique ISO 1–7, at least one), `startTime`, `timeZone`
 - `flexible`: `period` (day/week/month), `minTimes ≤ maxTimes`, `preferredWeekdays`
 
 ### TimeBlock (`planning`)
@@ -136,7 +136,7 @@ All other states are terminal. `decideProposal` refuses once `now ≥ expiresAt`
 
 ### CalendarConnection (`integrations`)
 
-`provider` (`google`), `accountLabel` (personal data), `grantedScopes`, `status` (active,
+`provider` (`google`), `accountLabel` (personal data), `grantedScopes` (restricted to the read-only V1 scopes), `status` (active,
 needs_reauth, revoked, error), `selectedCalendarIds`, `lastSyncedAt?`, `syncCursor?` (Google
 `syncToken`, server-only), `lastErrorCode?`.
 

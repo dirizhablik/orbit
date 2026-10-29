@@ -36,7 +36,7 @@ is installed in CI, to keep it fast.
   skipped midnight; all-day exclusive ends; events spanning midnight or multiple days; zero-length
   and touching intervals; invalid zones; leap days; date-only deadlines in different zones.
 - **Authorization (required):** for every use case that loads a record, a test where a different
-  user requests it gets `not_found`, and an unauthenticated call gets `forbidden`.
+  user requests it gets `not_found`, and an unauthenticated call gets `unauthenticated`.
 - **Security regressions:** env secret guard, log redaction, headers present, error responses
   without details.
 - **Components:** behavior and accessibility (`getByRole`, `aria-current`, accessible names), not

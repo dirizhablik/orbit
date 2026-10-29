@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  END_AFTER_START,
+  endsAfterStart,
   InstantSchema,
   OwnedEntityFields,
   RoutineIdSchema,
@@ -28,8 +30,5 @@ export const TimeBlockSchema = z
     timeZone: TimeZoneIdSchema,
     status: z.enum(["scheduled", "completed", "skipped"]),
   })
-  .refine((b) => Date.parse(b.start) < Date.parse(b.end), {
-    message: "Time block end must be after start",
-    path: ["end"],
-  });
+  .refine(endsAfterStart, END_AFTER_START);
 export type TimeBlock = z.infer<typeof TimeBlockSchema>;

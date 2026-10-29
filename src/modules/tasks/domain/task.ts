@@ -43,13 +43,21 @@ export const TaskSchema = z
     spentMinutes: DurationMinutesSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
     commitmentId: CommitmentIdSchema.nullable(),
-    /** Single-level subtasks: a subtask's parent must itself have no parent. */
+    /**
+     * Parent task for a subtask. A task can't be its own parent (checked below).
+     * Keeping subtasks one level deep needs the parent record, so the
+     * create/update use case must enforce it when it exists (planned, M2).
+     */
     parentTaskId: TaskIdSchema.nullable(),
     completedAt: InstantSchema.nullable(),
   })
   .refine((t) => (t.status === "done") === (t.completedAt !== null), {
     message: "completedAt must be set exactly when status is done",
     path: ["completedAt"],
+  })
+  .refine((t) => t.parentTaskId !== t.id, {
+    message: "A task cannot be its own parent",
+    path: ["parentTaskId"],
   });
 export type Task = z.infer<typeof TaskSchema>;
 

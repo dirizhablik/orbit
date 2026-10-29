@@ -12,7 +12,6 @@ import {
 export interface NavItem {
   readonly href: Route;
   readonly label: string;
-  readonly description: string;
   readonly icon: LucideIcon;
 }
 
@@ -21,31 +20,26 @@ export const PRIMARY_NAV: readonly NavItem[] = [
   {
     href: "/",
     label: "Dashboard",
-    description: "Today at a glance",
     icon: LayoutDashboard,
   },
   {
     href: "/calendar",
     label: "Calendar",
-    description: "Events, time blocks, and availability",
     icon: CalendarDays,
   },
   {
     href: "/tasks",
     label: "Tasks",
-    description: "Responsibilities and deadlines",
     icon: ListChecks,
   },
   {
     href: "/life",
     label: "Life areas",
-    description: "Areas, commitments, goals, and routines",
     icon: Compass,
   },
   {
     href: "/planner",
     label: "Planner",
-    description: "Proposed schedule changes for your review",
     icon: Waypoints,
   },
 ];
@@ -54,7 +48,6 @@ export const SECONDARY_NAV: readonly NavItem[] = [
   {
     href: "/settings",
     label: "Settings",
-    description: "Profile, preferences, and connections",
     icon: Settings,
   },
 ];

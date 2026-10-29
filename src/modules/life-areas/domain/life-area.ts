@@ -40,12 +40,10 @@ export const LifeAreaSchema = z.object({
 });
 export type LifeArea = z.infer<typeof LifeAreaSchema>;
 
-export interface LifeAreaTemplate {
-  readonly kind: Exclude<LifeAreaKind, "custom">;
-  readonly name: string;
-  readonly color: string;
-  readonly weight: number;
-}
+/** A suggested area: the user-editable fields of a LifeArea, typed from its schema. */
+export type LifeAreaTemplate = Readonly<
+  Pick<LifeArea, "name" | "color" | "weight"> & { kind: Exclude<LifeAreaKind, "custom"> }
+>;
 
 /** Suggested starting areas. Neutral wording: Orbit must not assume every user is a student. */
 export const DEFAULT_LIFE_AREAS: readonly LifeAreaTemplate[] = [
@@ -57,4 +55,4 @@ export const DEFAULT_LIFE_AREAS: readonly LifeAreaTemplate[] = [
   { kind: "hobbies", name: "Hobbies", color: "#9333ea", weight: 4 },
   { kind: "projects", name: "Personal projects", color: "#0d9488", weight: 4 },
   { kind: "wellbeing", name: "Well-being & rest", color: "#64748b", weight: 7 },
-] as const;
+];

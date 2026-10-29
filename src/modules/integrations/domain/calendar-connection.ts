@@ -21,6 +21,12 @@ export const CalendarConnectionStatusSchema = z.enum([
   "error",
 ]);
 
+/** Read-only scopes V1 is permitted to request. Write scopes are a V2 decision. */
+export const GOOGLE_CALENDAR_V1_SCOPES = [
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+  "https://www.googleapis.com/auth/calendar.events.readonly",
+] as const;
+
 export const CalendarConnectionSchema = z.object({
   id: CalendarConnectionIdSchema,
   ...OwnedEntityFields,
@@ -28,7 +34,7 @@ export const CalendarConnectionSchema = z.object({
   /** Provider account label (e.g. email) shown to the user; treat as personal data. */
   accountLabel: z.string().max(320),
   /** Scopes actually granted. V1 requests read-only scopes only. */
-  grantedScopes: z.array(z.string().max(256)).max(20),
+  grantedScopes: z.array(z.enum(GOOGLE_CALENDAR_V1_SCOPES)).max(20),
   status: CalendarConnectionStatusSchema,
   /** Calendars the user chose to mirror, by provider calendar id. */
   selectedCalendarIds: z.array(z.string().min(1).max(1024)).max(100),
@@ -38,12 +44,6 @@ export const CalendarConnectionSchema = z.object({
   lastErrorCode: z.string().max(64).nullable(),
 });
 export type CalendarConnection = z.infer<typeof CalendarConnectionSchema>;
-
-/** Read-only scopes V1 is permitted to request. Write scopes are a V2 decision. */
-export const GOOGLE_CALENDAR_V1_SCOPES = [
-  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-  "https://www.googleapis.com/auth/calendar.events.readonly",
-] as const;
 
 /** The client-facing shape: no sync cursor. `accountLabel` is the user's own data. */
 export const CalendarConnectionViewSchema = CalendarConnectionSchema.omit({ syncCursor: true });
