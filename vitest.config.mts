@@ -1,0 +1,50 @@
+import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)) };
+
+export default defineConfig({
+  resolve: { alias },
+  test: {
+    globals: true,
+    restoreMocks: true,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/components/ui/**", "src/app/**/layout.tsx", "**/index.ts"],
+      reporter: ["text-summary", "html", "lcov"],
+      // Enforced for pure logic, where coverage is cheap and meaningful.
+      thresholds: {
+        "src/modules/**/domain/**": { lines: 90, branches: 85, functions: 90 },
+        "src/infrastructure/{config,logging}/{env-schema,logger,redact}.ts": {
+          lines: 90,
+          branches: 85,
+          functions: 90,
+        },
+      },
+    },
+    projects: [
+      {
+        resolve: { alias },
+        test: {
+          name: "unit",
+          globals: true,
+          environment: "node",
+          include: ["tests/unit/**/*.test.ts"],
+        },
+      },
+      {
+        plugins: [react()],
+        resolve: { alias },
+        test: {
+          name: "component",
+          globals: true,
+          environment: "jsdom",
+          include: ["tests/component/**/*.test.tsx"],
+          setupFiles: ["tests/component/setup.ts"],
+        },
+      },
+    ],
+  },
+});

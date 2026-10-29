@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import {
+  EnvValidationError,
+  findLeakedPublicSecrets,
+  parseServerEnv,
+  resolveAppEnv,
+} from "@/infrastructure/config/env-schema";
+
+const jwt = (payload: object) =>
+  ["e30", Buffer.from(JSON.stringify(payload)).toString("base64url"), "sig"].join(".");
+
+describe("server environment", () => {
+  it("runs with no configuration at all (no credentials needed locally)", () => {
+    expect(parseServerEnv({})).toMatchObject({ APP_ENV: "development", LOG_LEVEL: "info" });
+  });
+
+  it("treats empty strings as unset", () => {
+    expect(
+      parseServerEnv({ NEXT_PUBLIC_SUPABASE_URL: "" }).NEXT_PUBLIC_SUPABASE_URL,
+    ).toBeUndefined();
+  });
+
+  it("rejects an unknown environment name", () => {
+    expect(() => parseServerEnv({ APP_ENV: "prod" })).toThrow(EnvValidationError);
+  });
+
+  it("requires the publishable key alongside the Supabase URL", () => {
+    expect(() => parseServerEnv({ NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co" })).toThrow(
+      /PUBLISHABLE_KEY/,
+    );
+  });
+
+  it("refuses secrets exposed through NEXT_PUBLIC_ variables", () => {
+    const source = {
+      NEXT_PUBLIC_SUPABASE_SECRET_KEY: "sb_secret_x",
+      NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: "x",
+      NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
+      SUPABASE_SECRET_KEY: "server-side is fine",
+    };
+    expect(findLeakedPublicSecrets(source)).toEqual([
+      "NEXT_PUBLIC_SUPABASE_SECRET_KEY",
+      "NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY",
+    ]);
+    expect(() => parseServerEnv(source)).toThrow(EnvValidationError);
+  });
+
+  it("treats any browser-exposed *_KEY as secret unless explicitly browser-safe", () => {
+    expect(findLeakedPublicSecrets({ NEXT_PUBLIC_OPENAI_API_KEY: "x" })).toEqual([
+      "NEXT_PUBLIC_OPENAI_API_KEY",
+    ]);
+    expect(
+      findLeakedPublicSecrets({ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }),
+    ).toEqual([]);
+  });
+
+  it("detects secret values pasted into browser-safe names", () => {
+    expect(
+      findLeakedPublicSecrets({ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_secret_abc" }),
+    ).toEqual(["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]);
+    expect(
+      findLeakedPublicSecrets({ NEXT_PUBLIC_SUPABASE_ANON_KEY: jwt({ role: "service_role" }) }),
+    ).toEqual(["NEXT_PUBLIC_SUPABASE_ANON_KEY"]);
+    expect(
+      findLeakedPublicSecrets({ NEXT_PUBLIC_SUPABASE_ANON_KEY: jwt({ role: "anon" }) }),
+    ).toEqual([]);
+  });
+
+  it("never includes variable values in validation errors", () => {
+    const leaked = "sb_secret_super_sensitive_value";
+    expect(() => parseServerEnv({ NEXT_PUBLIC_SUPABASE_SECRET_KEY: leaked })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(leaked) }),
+    );
+    const badDsn = "dsn-with-embedded-credential-9f8e7d";
+    expect(() => parseServerEnv({ SENTRY_DSN: badDsn })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(badDsn) }),
+    );
+  });
+});
+
+describe("APP_ENV resolution (fails closed)", () => {
+  it("prefers an explicit value, then Vercel's environment", () => {
+    expect(resolveAppEnv({ APP_ENV: "staging", VERCEL_ENV: "production" })).toBe("staging");
+    expect(resolveAppEnv({ VERCEL_ENV: "production" })).toBe("production");
+    expect(resolveAppEnv({ VERCEL_ENV: "preview" })).toBe("staging");
+  });
+
+  it("refuses to guess in a production process with no environment set", () => {
+    expect(resolveAppEnv({ NODE_ENV: "production" })).toBeUndefined();
+    expect(() => parseServerEnv({ NODE_ENV: "production" })).toThrow(/APP_ENV/);
+  });
+
+  it("defaults to development only outside production", () => {
+    expect(resolveAppEnv({})).toBe("development");
+    expect(resolveAppEnv({ NODE_ENV: "test" })).toBe("test");
+  });
+});

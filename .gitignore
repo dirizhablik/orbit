@@ -1,0 +1,33 @@
+# dependencies
+/node_modules
+.pnpm-store/
+
+# next.js
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+
+# testing
+/coverage
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+
+# environment — never commit real values; .env.example is the documented template
+.env
+.env.*
+!.env.example
+
+# supabase local state
+/supabase/.branches
+/supabase/.temp
+
+# misc
+.DS_Store
+*.pem
+.vercel
+npm-debug.log*
+.pnpm-debug.log*

@@ -1,0 +1,10 @@
+# Supply-chain hardening: refuse to resolve package versions published less
+# than 7 days ago (value is in minutes). See docs/adr/0006-dependency-policy.md.
+minimumReleaseAge: 10080
+
+# Only these packages may run install scripts. Review before adding more.
+onlyBuiltDependencies: []
+
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
