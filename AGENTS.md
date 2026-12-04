@@ -11,8 +11,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Orbit — agent instructions
 
 Orbit ("Your Life, In Motion") is a personal life-planning platform: tasks, events,
-goals, routines, and life areas, plus a deterministic planner that _proposes_ changes
-the user approves. Treat it as a long-lived production product.
+goals, routines, and life areas, plus a deterministic planner that suggests changes the
+student accepts and handles the basics on autopilot. Treat it as a long-lived production product.
 
 Roles: Claude builds v1 stage by stage, with tests, per
 `docs/superpowers/specs/2026-12-04-orbit-v1-design.md`. Each stage is on its own branch, merged to
@@ -37,7 +37,8 @@ changing an area:
 ## Product principles
 
 1. **Whole-life awareness**: every life area is first-class, not only work or school.
-2. **User agency**: Orbit recommends; the user explicitly approves every schedule change.
+2. **User agency**: Orbit places and moves the basics (meals, leave times, wind-down) automatically,
+   visibly and undoably; bigger things are suggestions the student accepts.
 3. **Balanced progress**: planning respects the user's priorities and protected time.
 4. **Low-friction capture**: quick input, then structured review before saving.
 5. **Transparency**: recommendations carry reasons and expose uncertainty.
@@ -45,7 +46,7 @@ changing an area:
 7. **Realistic planning**: free time does not have to become productive time.
 8. **Extensibility**: AI and integrations plug in later without a rewrite.
 
-Never assume the user is a student. Domain names stay neutral: "commitment", not "course".
+Never assume the user is a student. Domain names stay neutral.
 
 ## Architecture boundaries
 
@@ -62,8 +63,8 @@ Auth), Tailwind, and shadcn/ui.
 - **Infrastructure**: `src/infrastructure`: config, logging, database adapters, and
   provider clients. Server-only modules import `"server-only"`.
 - Shared primitives (ids, time, errors, intervals) live in `src/modules/shared`.
-- Planning proposals are stored separately from approved schedule changes, and applying
-  one is an explicit, idempotent step.
+- Suggestions are computed when shown, not stored. Accepting one creates an event or places
+  a task, with undo.
 - Calendar data preserves all-day dates (exclusive end), recurrence lines, and IANA zones.
   Never store fixed offsets as zones.
 - Next.js specifics:
@@ -122,7 +123,7 @@ Auth), Tailwind, and shadcn/ui.
   User-chosen colors (for example a life area's `color`) are data and may be applied
   inline for small accents only.
   - It must be accessible: labels, `aria-current`, focus rings, and AA contrast.
-  - It must work at mobile width and in dark mode.
+  - It must work at mobile width. Light theme only in v1.
 - Prettier and ESLint are authoritative. Run `pnpm format` rather than hand-formatting.
 
 ## Documentation rules
@@ -136,14 +137,14 @@ Auth), Tailwind, and shadcn/ui.
 
 ## Definition of Done
 
-- [ ] Behavior matches the spec, and V2/V3 scope was not pulled in.
+- [ ] Behavior matches the spec, and scope stays within the current stage's plan.
 - [ ] `pnpm check` passes (typecheck, lint, format check, unit and component tests).
 - [ ] `pnpm build` passes. `pnpm test:e2e` passes when routes or flows changed.
 - [ ] New logic has tests, including edge cases and negative or security tests.
 - [ ] Authorization is enforced server-side, input is validated, and nothing sensitive
       is logged.
 - [ ] Migrations include RLS and a rollback plan (see `orbit-db-migration`).
-- [ ] UI was checked on mobile and desktop, in light and dark mode, and by keyboard.
+- [ ] UI was checked on mobile and desktop, in light mode, and by keyboard.
 - [ ] Docs and ADRs are updated, with no unexplained TODOs.
 
 ## How to approach changes

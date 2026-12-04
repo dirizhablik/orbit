@@ -7,8 +7,8 @@ Personal life-planning app (tasks, calendar, goals, workload). Next.js + Supabas
 - Claude builds v1 stage by stage, with tests, per the spec
   `docs/superpowers/specs/2026-12-04-orbit-v1-design.md` (§8 Stages). Each stage has a plan in
   `docs/superpowers/plans/`, lives on its own branch, and merges to `main` only after the developer approves.
-- After each stage, offer a walkthrough of what was built and why. The developer is a junior CS major
-  learning from it, so explain decisions, not just changes.
+- After each stage, offer a walkthrough of what was built and why. The developer is learning from it,
+  so explain decisions, not just changes.
 - After v1, the developer writes new features; Claude writes the spec and reviews the code
   (correctness, design, naming, tests) instead of implementing.
 - `docs/design/prototype.html` is the visual spec for all UI.
