@@ -14,6 +14,11 @@ Orbit ("Your Life, In Motion") is a personal life-planning platform: tasks, even
 goals, routines, and life areas, plus a deterministic planner that _proposes_ changes
 the user approves. Treat it as a long-lived production product.
 
+Roles: Claude builds v1 stage by stage, with tests, per
+`docs/superpowers/specs/2026-12-04-orbit-v1-design.md`. Each stage is on its own branch, merged to
+`main` after the developer approves, followed by a walkthrough. After v1 the developer writes new
+features and Claude specs and reviews them.
+
 This file holds durable rules. Detail lives in `docs/`. Read the relevant doc before
 changing an area:
 
