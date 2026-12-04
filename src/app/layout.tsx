@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
@@ -14,27 +13,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Browser chrome colors. Metadata can't read CSS variables, so these mirror the
-// light and dark --background tokens in globals.css; update both together.
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafafc" },
-    { media: "(prefers-color-scheme: dark)", color: "#16161d" },
-  ],
-};
+// Browser chrome color. Metadata can't read CSS variables, so this mirrors the
+// --background token in globals.css; update both together.
+export const viewport: Viewport = { themeColor: "#fafafc" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // next-themes sets the `class` attribute before hydration.
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-    >
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
       <body>
-        <ThemeProvider>
-          <TooltipProvider>{children}</TooltipProvider>
-        </ThemeProvider>
+        <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>
   );

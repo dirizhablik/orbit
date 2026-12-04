@@ -1,6 +1,6 @@
 # 0005. Planning proposals are separate from the schedule
 
-- **Status:** Accepted
+- **Status:** Superseded by docs/superpowers/specs/2026-12-04-orbit-v1-design.md §6.2
 - **Date:** 2026-10-29
 
 ## Context

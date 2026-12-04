@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { CommitmentSchema } from "@/modules/commitments/domain";
 import { CalendarEventSchema, isExternalEvent } from "@/modules/events/domain";
 import { UserProfileSchema } from "@/modules/profile/domain";
 import { RoutineSchema } from "@/modules/routines/domain";
@@ -26,32 +25,7 @@ describe("user profile", () => {
     expect(profile.preferences).toEqual({
       weekStartsOn: "monday",
       timeFormat: "12h",
-      theme: "system",
     });
-  });
-});
-
-describe("commitments", () => {
-  const commitment = {
-    id: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
-    ...owned,
-    lifeAreaId: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
-    name: "Robotics club",
-    kind: "club",
-    status: "active",
-    color: null,
-    description: null,
-    startsOn: "2026-01-12",
-    endsOn: "2026-05-01",
-  };
-
-  it("accepts an open-ended or well-ordered active period", () => {
-    expect(CommitmentSchema.safeParse(commitment).success).toBe(true);
-    expect(CommitmentSchema.safeParse({ ...commitment, endsOn: null }).success).toBe(true);
-  });
-
-  it("rejects a commitment that ends before it starts", () => {
-    expect(CommitmentSchema.safeParse({ ...commitment, endsOn: "2026-01-01" }).success).toBe(false);
   });
 });
 
@@ -100,7 +74,6 @@ describe("events", () => {
         etag: '"3181161784712000"',
       },
       lifeAreaId: null,
-      commitmentId: null,
     });
     expect(isExternalEvent(event)).toBe(true);
     expect(isExternalEvent({ source: { provider: "orbit" } })).toBe(false);

@@ -7,8 +7,8 @@ import {
 import { DEFAULT_LIFE_AREAS, LifeAreaSchema } from "@/modules/life-areas/domain";
 import { PlanningPreferenceSchema } from "@/modules/planning/domain";
 import { RoutineCadenceSchema } from "@/modules/routines/domain";
-import { ResourceSchema } from "@/modules/commitments/domain";
 import { goalProgress } from "@/modules/goals/domain";
+import { UserPreferencesSchema } from "@/modules/profile/domain";
 
 describe("life areas", () => {
   it("offers unique defaults that each form a valid LifeArea", () => {
@@ -99,21 +99,12 @@ describe("security-relevant schema properties", () => {
   it("requests only read-only Google scopes in V1", () => {
     for (const scope of GOOGLE_CALENDAR_V1_SCOPES) expect(scope).toMatch(/\.readonly$/);
   });
+});
 
-  it("rejects non-http(s) resource URLs such as javascript:", () => {
-    const base = {
-      kind: "url",
-      id: "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
-      ownerId: "8b0a4c3e-2f5b-4f3e-9b1a-1d2c3e4f5a6b",
-      createdAt: "2026-01-01T00:00:00Z",
-      updatedAt: "2026-01-01T00:00:00Z",
-      commitmentId: null,
-      title: "Syllabus",
-    };
-    expect(ResourceSchema.safeParse({ ...base, url: "https://example.edu/syllabus" }).success).toBe(
-      true,
-    );
-    expect(ResourceSchema.safeParse({ ...base, url: "javascript:alert(1)" }).success).toBe(false);
-    expect(ResourceSchema.safeParse({ ...base, url: "data:text/html,hi" }).success).toBe(false);
+describe("user preferences", () => {
+  it("parses preferences without a theme", () => {
+    const result = UserPreferencesSchema.parse({});
+    expect(result).toEqual({ weekStartsOn: "monday", timeFormat: "12h" });
+    expect("theme" in result).toBe(false);
   });
 });

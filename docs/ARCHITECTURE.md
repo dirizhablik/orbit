@@ -60,8 +60,6 @@ for example `api/health/route.ts` uses the logger and env.
   per object with `requireOwned()` and independently by Postgres RLS.
 - Every user-owned record has `ownerId`. Repository ports take `ownerId` on every method, as in
   `TaskRepository`.
-- Planning proposals are stored separately from the approved schedule
-  ([ADR 0005](./adr/0005-proposals-separate-from-schedule.md)).
 - External integrations are idempotent. Upserts use provider ids and etags, and retries are safe.
 - Calendar data keeps all-day, recurrence, and time-zone semantics
   ([ADR 0004](./adr/0004-time-and-calendar-semantics.md)).
@@ -74,12 +72,11 @@ for example `api/health/route.ts` uses the logger and env.
 | `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned` |
 | `profile`      | `UserProfile`, preferences, onboarding status                                                                             |
 | `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                |
-| `commitments`  | `Commitment`, `Resource`                                                                                                  |
 | `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                     |
 | `events`       | `CalendarEvent`, `EventTiming`, `Recurrence`, `EventSource`, `eventInstantRange`                                          |
 | `goals`        | `Goal`, `goalProgress`                                                                                                    |
 | `routines`     | `Routine`, fixed/flexible cadence                                                                                         |
-| `planning`     | `TimeBlock`, `ProtectedTime`, `PlanningPreference`, `PlanningProposal` + state machine                                    |
+| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                     |
 | `capture`      | README only; parser planned for M3                                                                                        |
 | `integrations` | `CalendarConnection` (token-free), `GOOGLE_CALENDAR_V1_SCOPES`                                                            |
 
@@ -125,7 +122,7 @@ Suspense boundaries.
 | Future capability    | Where it plugs in                                                                                                     |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Persistence (M1–M2)  | Implement repository ports in `src/infrastructure/db/`, one adapter per aggregate.                                    |
-| Planning engine (M4) | Pure functions in `planning/domain` that emit `PlanningProposal`s; a use case persists them.                          |
+| Planning engine (M4) | Pure functions in `planning/domain` that emit suggestions; stored proposals were dropped in v1.                       |
 | Google Calendar (M5) | `src/infrastructure/google/` adapter mapping to `CalendarEvent` with `source.provider = "google"`.                    |
 | LLM features (V2)    | New adapters behind application ports that produce the same draft and proposal types; the deterministic path remains. |
 

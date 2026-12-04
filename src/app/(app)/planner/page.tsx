@@ -10,7 +10,7 @@ const STEPS = [
   {
     icon: ScanSearch,
     title: "Orbit analyzes",
-    body: "Deadlines, effort, fixed commitments, and protected time are checked for conflicts and overload.",
+    body: "Deadlines, effort, fixed events, and protected time are checked for conflicts and overload.",
   },
   {
     icon: Waypoints,

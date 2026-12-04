@@ -10,7 +10,7 @@ export default function LifePage() {
     <>
       <PageHeader
         title="Life areas"
-        description="The areas of life you value, each with its commitments, goals, and routines. These are suggestions — rename, remove, or add your own."
+        description="The areas of life you value, each with its goals and routines. These are suggestions — rename, remove, or add your own."
       />
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {DEFAULT_LIFE_AREAS.map((area) => (
@@ -25,7 +25,7 @@ export default function LifePage() {
                   />
                   <h2>{area.name}</h2>
                 </CardTitle>
-                <CardDescription>No commitments, goals, or routines yet.</CardDescription>
+                <CardDescription>No goals or routines yet.</CardDescription>
               </CardHeader>
               <CardContent className="mt-auto">
                 <p className="text-xs text-muted-foreground">Suggested area · editable in M2</p>

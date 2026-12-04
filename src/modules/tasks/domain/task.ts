@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  CommitmentIdSchema,
   DomainError,
   DurationMinutesSchema,
   InstantSchema,
@@ -20,7 +19,7 @@ export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
 /**
  * A task deadline is *when it is due*, distinct from any scheduled work
- * session (see TimeBlock). Deadlines are either a precise instant or a whole
+ * session. Deadlines are either a precise instant or a whole
  * local date ("due Friday"), which is resolved in the user's zone.
  */
 export const TaskDeadlineSchema = z.discriminatedUnion("kind", [
@@ -42,7 +41,6 @@ export const TaskSchema = z
     /** Effort already spent; remaining effort is derived, never stored. */
     spentMinutes: DurationMinutesSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
-    commitmentId: CommitmentIdSchema.nullable(),
     /**
      * Parent task for a subtask. A task can't be its own parent (checked below).
      * Keeping subtasks one level deep needs the parent record, so the

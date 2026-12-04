@@ -27,7 +27,6 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     estimatedMinutes: 120,
     spentMinutes: 0,
     lifeAreaId: null,
-    commitmentId: null,
     parentTaskId: null,
     completedAt: null,
     ...overrides,

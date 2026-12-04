@@ -29,7 +29,7 @@ export default function TasksPage() {
             </CardHeader>
             <CardContent>
               <EmptyState icon={ListChecks} title="No tasks yet" milestone="M2">
-                Create, edit, and complete tasks, optionally linked to a commitment.
+                Create, edit, and complete tasks.
               </EmptyState>
             </CardContent>
           </Card>

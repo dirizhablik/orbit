@@ -60,15 +60,6 @@ test("mobile menu opens, navigates, and closes", async ({ page, isMobile }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Planner" })).toBeVisible();
 });
 
-test("theme can be switched to dark and persists across navigation", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Change color theme" }).first().click();
-  await page.getByRole("menuitemradio", { name: "Dark" }).click();
-  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-  await page.goto("/tasks");
-  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-});
-
 test("skip link moves focus to the main content", async ({ page, isMobile }) => {
   test.skip(isMobile, "Keyboard flow is verified on desktop");
   await page.goto("/");

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { OrbitWordmark } from "@/components/brand/orbit-mark";
 import { MobileNav } from "./mobile-nav";
 import { SidebarNav } from "./sidebar-nav";
-import { ThemeToggle } from "./theme-toggle";
 
 /**
  * Authenticated application frame: fixed sidebar from `lg` up, a top bar
@@ -33,10 +32,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SidebarNav section="primary" />
           <div className="flex flex-col gap-3">
             <SidebarNav section="secondary" />
-            <div className="flex items-center justify-between rounded-lg border border-sidebar-border px-3 py-2">
-              <span className="text-xs text-muted-foreground">Appearance</span>
-              <ThemeToggle />
-            </div>
           </div>
         </div>
       </aside>
@@ -53,7 +48,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               <OrbitWordmark />
             </Link>
           </div>
-          <ThemeToggle />
         </header>
 
         <main id="main" tabIndex={-1} className="flex-1 outline-none">

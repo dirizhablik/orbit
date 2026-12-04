@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   CalendarConnectionIdSchema,
-  CommitmentIdSchema,
   END_AFTER_START,
   endsAfterStart,
   EventIdSchema,
@@ -97,7 +96,6 @@ export const CalendarEventSchema = z.object({
   status: z.enum(["confirmed", "tentative", "cancelled"]),
   source: EventSourceSchema,
   lifeAreaId: LifeAreaIdSchema.nullable(),
-  commitmentId: CommitmentIdSchema.nullable(),
 });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
 

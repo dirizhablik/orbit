@@ -9,7 +9,6 @@ export const WeekStartSchema = z.enum(["monday", "sunday"]);
 export const UserPreferencesSchema = z.object({
   weekStartsOn: WeekStartSchema.default("monday"),
   timeFormat: z.enum(["12h", "24h"]).default("12h"),
-  theme: z.enum(["system", "light", "dark"]).default("system"),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
