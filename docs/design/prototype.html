@@ -1,0 +1,1765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit: daily preview</title>
+<link rel="preconnect" href="https://api.fontshare.com">
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  --ink: #1a1d24;
+  --muted: #5f6470;
+  --faint: #8a8f99;
+  --line: #e4e4e0;
+  --hover: #efefec;
+  --overdue: #c8352b;
+  --school: #3563d9;
+  --taekwondo: #e06c1f;
+  --dance: #c2459a;
+  --gym: #2e9e6a;
+  --career: #9a7412;
+  --friends: #0e8fa0;
+  --hobbies: #7a63d6;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.5 "General Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--school); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; display: inline-block; }
+.muted { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- shell ---------- */
+.app { height: 100%; display: grid; grid-template-rows: 56px 1fr auto; max-width: 1600px; margin: 0 auto; }
+header { display: flex; align-items: center; gap: 28px; padding: 0 28px; }
+.brand { font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
+[role="tablist"] { display: flex; gap: 4px; }
+[role="tab"] { background: none; border: 0; padding: 7px 12px; border-radius: var(--r-sm); color: var(--muted); font-weight: 500; }
+[role="tab"]:hover { background: var(--hover); color: var(--ink); }
+[role="tab"][aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+[role="tab"] .badge { margin-left: 6px; font-size: 12px; color: var(--muted); }
+main { min-height: 0; padding: 4px 28px 0; }
+[role="tabpanel"] { height: 100%; min-height: 0; }
+
+/* add bar */
+.addbar { padding: 14px 28px 20px; position: relative; }
+.parse { position: absolute; left: 28px; right: 28px; bottom: calc(100% - 6px); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 8px 24px rgba(26, 29, 36, .08); font-size: 13px; z-index: 5; }
+.pchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--bg); }
+.parse .ph { color: var(--muted); margin-left: 4px; }
+.addbar form { display: flex; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 6px 6px 14px; align-items: center; }
+.addbar input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 6px 0; }
+.addbar input::placeholder { color: var(--faint); }
+.addbar kbd { font: 500 12px/1 "General Sans", sans-serif; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+.btn { border: 1px solid var(--ink); background: var(--ink); color: #fff; padding: 7px 14px; border-radius: var(--r-sm); font-weight: 500; font-size: 14px; transition: transform .1s var(--ease); }
+.btn:active { transform: scale(.97); }
+.btn.quiet { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.btn.quiet:hover { background: var(--hover); }
+.toast { display: flex; align-items: center; gap: 14px; position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: var(--r-sm); font-size: 14px; animation: rise .25s var(--ease); z-index: 20; }
+.toast .undo { background: none; border: 0; padding: 0; color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* page heading */
+.pagehead { display: flex; align-items: baseline; gap: 14px; margin: 10px 0 18px; }
+.pagehead h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* ---------- TODAY ---------- */
+#today { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 32px; }
+.col { min-height: 0; overflow-y: auto; }
+.daycol { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
+.stats { display: flex; gap: 20px; font-size: 14px; color: var(--muted); }
+.stats b { color: var(--ink); font-weight: 600; }
+.tl-wrap { overflow-y: auto; min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+.tl { position: relative; height: 960px; margin: 14px 14px 14px 64px; }
+.hr { position: absolute; left: -64px; right: -14px; border-top: 1px solid var(--line); }
+.hr span { position: absolute; left: 12px; top: -9px; font-size: 12px; color: var(--faint); background: var(--surface); padding-right: 6px; }
+.blk { position: absolute; left: 0; right: 0; z-index: 1; display: flex; gap: 10px; align-items: flex-start; overflow: hidden; padding: 6px 10px; border-radius: var(--r-sm); border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 11%, var(--surface)); font-size: 14px; line-height: 1.3; }
+.blk .bt { font-weight: 500; display: block; }
+.blk .bm { font-size: 12.5px; color: var(--muted); }
+.blk.short { align-items: center; padding-block: 0; }
+.blk.short .bt { display: inline; margin-right: 8px; }
+.blk.past { opacity: .7; }
+.blk.done .bt { text-decoration: line-through; color: var(--muted); }
+.blk.fresh { animation: rise2 .35s var(--ease); }
+.blk .check { width: 16px; height: 16px; margin-top: 1px; background: var(--surface); }
+.blk.short .check { margin-top: 0; }
+.gap { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1.5px dashed #cfcfca; border-radius: var(--r-sm); font-size: 13px; color: var(--muted); transition: background .15s, border-color .15s; }
+.gap.over { border-color: var(--ink); background: var(--hover); color: var(--ink); }
+body.dragging .gap { border-color: var(--muted); }
+.nowline { position: absolute; left: -6px; right: 0; border-top: 2px solid var(--ink); z-index: 3; pointer-events: none; }
+.nowline span { position: absolute; left: -60px; top: -10px; font-size: 12px; font-weight: 600; background: var(--surface); padding: 0 4px; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { display: grid; grid-template-columns: 22px 92px 1fr auto; align-items: center; gap: 10px; padding: 10px 6px; border-bottom: 1px solid var(--line); border-radius: 4px; }
+.rows li:hover { background: var(--hover); }
+.rows .title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.check { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--faint); background: none; padding: 0; display: grid; place-items: center; flex: none; }
+.check[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); animation: tick .2s var(--ease); }
+.check[aria-pressed="true"]::after { content: ""; width: 8px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+@keyframes tick { 50% { transform: scale(1.18); } }
+.side section { margin-bottom: 26px; }
+.hint { font-size: 13px; color: var(--muted); margin: -6px 0 6px; }
+.drag li { grid-template-columns: 10px minmax(0, 1fr) auto; padding: 9px 4px; cursor: grab; }
+.drag li.is-dragging { opacity: .4; }
+.grip { width: 10px; height: 15px; background: radial-gradient(circle, var(--faint) 1.2px, transparent 1.5px) 0 0 / 5px 5px; }
+.drag .what { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.drag .sub { display: block; font-size: 13px; color: var(--muted); }
+.drag .right { display: flex; align-items: center; gap: 10px; font-size: 14px; white-space: nowrap; }
+.drag .over { color: var(--overdue); font-weight: 600; }
+.btn.sm { padding: 4px 10px; font-size: 13px; }
+.empty { font-size: 14px; color: var(--muted); padding: 10px 4px; }
+.slip li { grid-template-columns: 1fr auto; padding: 10px 2px; }
+.slip .since { font-size: 14px; color: var(--muted); }
+.slip .plan { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; margin-top: 2px; font-size: 14px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
+
+/* ---------- WEEK ---------- */
+#week { display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.wknav { display: flex; gap: 6px; margin-left: auto; align-self: center; }
+.iconbtn { min-width: 32px; height: 32px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-sm); padding: 0 10px; font-size: 14px; }
+.iconbtn:hover { background: var(--hover); }
+.iconbtn:disabled { opacity: .4; cursor: default; }
+.tray { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 12px; font-size: 13px; color: var(--muted); }
+.tchip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--ink); cursor: grab; }
+.tchip .grip { height: 10px; }
+.wk { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; overflow: hidden; }
+.wrow { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); }
+.wh { padding: 10px 8px 8px; border-left: 1px solid var(--line); }
+.wd { display: flex; gap: 6px; align-items: baseline; font-weight: 600; }
+.wd .wn { color: var(--muted); font-weight: 500; font-size: 13px; }
+.wh.today .dn { background: var(--ink); color: #fff; border-radius: 999px; padding: 0 7px; }
+.wh.past { color: var(--muted); }
+.wl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.wl.heavy { color: var(--overdue); font-weight: 600; }
+.wduer { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.wg { font-size: 11px; color: var(--faint); padding: 8px 0 0 10px; }
+.wdue { border-left: 1px solid var(--line); padding: 5px; min-height: 32px; display: flex; flex-direction: column; gap: 3px; }
+.duechip { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: var(--bg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duechip.over { color: var(--overdue); font-weight: 600; }
+.wbody { overflow-y: auto; min-height: 0; }
+.wgut { position: relative; height: 576px; }
+.wgut span { position: absolute; left: 10px; font-size: 11px; color: var(--faint); transform: translateY(-50%); }
+.wcol { position: relative; height: 576px; border-left: 1px solid var(--line); background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 36px); }
+.wcol.over { background-color: var(--hover); }
+.wb { position: absolute; left: 3px; right: 3px; z-index: 1; overflow: hidden; padding: 3px 6px; border-radius: 5px; border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 12%, var(--surface)); font-size: 12px; line-height: 1.25; cursor: pointer; }
+.wb b { font-weight: 500; display: block; }
+.wb .wt { color: var(--muted); font-size: 11px; }
+.wb.short { padding-block: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.wb.past { opacity: .55; }
+.wb.cancel { background: var(--bg); border-left-style: dashed; }
+.wb.cancel b, .wb.done b { text-decoration: line-through; color: var(--faint); }
+.wb.fresh { animation: rise2 .35s var(--ease); box-shadow: 0 0 0 1.5px var(--c); }
+@keyframes rise2 { from { opacity: 0; transform: translateY(4px); } }
+.wnow { position: absolute; left: 0; right: 0; border-top: 2px solid var(--ink); z-index: 2; pointer-events: none; }
+
+/* ---------- AREAS ---------- */
+#areas { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 28px; }
+.arealist { list-style: none; margin: 0; padding: 0; }
+.arealist button { width: 100%; display: grid; grid-template-columns: 12px 1fr auto; gap: 2px 10px; align-items: center; text-align: left; background: none; border: 0; padding: 10px 12px; border-radius: var(--r-sm); }
+.arealist button:hover { background: var(--hover); }
+.arealist button[aria-current="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.arealist .nm { font-weight: 500; }
+.arealist .meta { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
+.arealist .cnt { font-size: 13px; color: var(--muted); }
+.addarea { margin: 10px 12px; }
+.detail { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 22px 24px; overflow-y: auto; min-height: 0; }
+.detail h2.big { font-size: 22px; color: var(--ink); letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.detail .sync { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+.detail h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 24px 0 4px; }
+.take { background: var(--bg); border-radius: var(--r-sm); padding: 10px 12px; font-size: 14px; margin: 0; }
+.take b { font-weight: 600; }
+.astats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0 0; }
+.astats div { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px; }
+.astats b { display: block; font-size: 17px; font-weight: 600; }
+.astats span { font-size: 12.5px; color: var(--muted); }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th { text-align: left; font-size: 12.5px; color: var(--muted); font-weight: 500; padding: 8px 10px 6px 0; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tbl .code { display: block; font-size: 12.5px; color: var(--muted); }
+.tbl .over { color: var(--overdue); font-weight: 600; }
+.stage { display: flex; gap: 3px; margin-top: 6px; }
+.stage i { width: 18px; height: 4px; border-radius: 2px; background: var(--line); }
+.stage i.on { background: var(--career); }
+.up li { grid-template-columns: 110px 1fr; padding: 9px 2px; font-size: 14px; }
+.up .when { color: var(--muted); }
+.plain li { grid-template-columns: 22px 1fr auto; padding: 9px 2px; font-size: 14px; }
+.plain li.done > span { text-decoration: line-through; color: var(--faint); }
+.ppl li { grid-template-columns: 1fr auto; padding: 10px 2px; font-size: 14px; }
+.ppl .meta { display: block; font-size: 13px; color: var(--muted); }
+
+/* ---------- INBOX ---------- */
+#inbox { max-width: 860px; overflow-y: auto; }
+.ibx li { grid-template-columns: 22px minmax(0, 1fr) auto auto; padding: 11px 6px; }
+.ibx .what { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ibx .slot { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.ideas li { grid-template-columns: minmax(0, 1fr) auto; padding: 11px 6px; }
+.ideas .what { display: flex; align-items: center; gap: 10px; }
+#inbox h2 { margin-top: 26px; }
+
+/* ---------- ME ---------- */
+#me { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; }
+.recap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 22px 24px; }
+.recap p.lead { font-size: 20px; font-weight: 500; letter-spacing: -.01em; margin: 0 0 18px; max-width: 34ch; line-height: 1.35; }
+.bars { list-style: none; padding: 0; margin: 0; }
+.bars li { display: grid; grid-template-columns: 110px 1fr 54px; gap: 12px; align-items: center; padding: 6px 0; font-size: 14px; }
+.bars .track { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.bars .track i { display: block; height: 100%; background: var(--c); border-radius: 4px; }
+.bars .h { text-align: right; color: var(--muted); }
+.habit li { grid-template-columns: 1fr auto; padding: 12px 2px; }
+.habit .pips { display: flex; gap: 4px; }
+.habit .pips i { width: 14px; height: 14px; border-radius: 3px; background: var(--line); }
+.habit .pips i.on { background: var(--c); }
+.habit .note { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+
+/* ---------- header extras ---------- */
+[role="tab"] { display: inline-flex; align-items: center; gap: 7px; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.hdr-right { margin-left: auto; display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+.hdr-right .sync { display: flex; align-items: center; gap: 7px; }
+.askbtn { display: inline-flex; align-items: center; gap: 7px; }
+
+/* ---------- suggestions ---------- */
+.sugg { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; margin-bottom: 8px; }
+.sugg b { font-weight: 600; display: block; }
+.sugg p { margin: 2px 0 10px; font-size: 14px; color: var(--muted); }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.blk { cursor: pointer; }
+.blk:hover { filter: brightness(.98); }
+
+/* ---------- basics Orbit plans by itself: meals, walks, wind down ---------- */
+.blk.auto { --c: #c4c7cc; background: var(--surface); border: 1px dashed #cfd1d5; border-left: 3px solid #c4c7cc; color: var(--muted); }
+.blk.auto .bt { color: var(--ink); }
+.blk.auto.skipped .bt { text-decoration: line-through; color: var(--faint); }
+.blk.auto .autotag { margin-left: auto; font-size: 12px; }
+.blk.auto .linkbtn { font-size: 12.5px; color: var(--muted); }
+.blk.wind { pointer-events: none; background: repeating-linear-gradient(135deg, var(--surface) 0 6px, #f1f1ee 6px 12px); }
+.walk { position: absolute; right: 14px; width: 0; border-right: 2px dotted var(--faint); z-index: 2; pointer-events: none; }
+.walk span { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: 11.5px; color: var(--muted); background: var(--surface); padding: 1px 7px; border-radius: 999px; box-shadow: 0 0 0 1px var(--line); }
+.walk.tight span { color: var(--ink); font-weight: 600; }
+.wb.auto { background: var(--surface); border: 1px dashed #cfd1d5; border-left: 3px solid #c4c7cc; color: var(--muted); }
+.wb.auto.skipped b { text-decoration: line-through; color: var(--faint); }
+.snav { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.snav .pager { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.iconbtn.sm2 { min-width: 24px; height: 24px; padding: 0 6px; font-size: 13px; }
+/* about you */
+.about h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 24px 0 4px; }
+.about h3:first-child { margin-top: 4px; }
+.say { font-size: 16px; line-height: 2.05; margin: 0 0 2px; max-width: 62ch; }
+.say input.tin, .say input.nin { font: inherit; font-size: 15px; border: 0; border-bottom: 1.5px solid var(--line); background: none; padding: 0 2px; color: var(--ink); }
+.say input.nin { width: 3em; text-align: center; }
+.say input:focus { outline: none; border-color: var(--ink); }
+.say label { cursor: pointer; }
+.say input[type="checkbox"] { margin: 0 6px 0 4px; vertical-align: -2px; accent-color: var(--ink); }
+.how { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+.noticed li { grid-template-columns: 1fr auto; gap: 12px; padding: 12px 2px; font-size: 14px; }
+
+/* ---------- calendar editing ---------- */
+.tl, .wcol { user-select: none; -webkit-user-select: none; }
+.blk, .wb { touch-action: none; cursor: grab; }
+.blk.locked, .wb.locked { cursor: pointer; }
+.lifted { z-index: 20 !important; box-shadow: 0 10px 24px rgba(26, 29, 36, .18); cursor: grabbing; }
+body.caldrag, body.caldrag * { cursor: grabbing !important; }
+.rz { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize !important; }
+.ghost { position: absolute; left: 0; right: 0; z-index: 4; padding: 2px 8px; border: 1.5px solid var(--ink); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 12px; pointer-events: none; }
+.wcol .ghost { left: 3px; right: 3px; }
+.dbody .ttl { width: 100%; border: 0; border-bottom: 1.5px solid var(--line); padding: 4px 0 8px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; background: none; outline: 0; }
+.dbody .ttl:focus { border-color: var(--ink); }
+.dbody .kv dd input, .dbody .kv dd select, .dbody .kv dd textarea { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px 8px; background: var(--surface); font-size: 14px; }
+.dbody .kv dd textarea { width: 100%; resize: vertical; }
+.dbody .kv dd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbody :disabled { background: var(--bg); color: var(--muted); }
+.lockline { font-size: 13px; color: var(--muted); margin: -4px 0 14px; }
+
+/* ---------- sheets (Ask, details) ---------- */
+.sheet { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); z-index: 30; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -16px 0 40px rgba(26, 29, 36, .08); animation: slidein .25s var(--ease); }
+@keyframes slidein { from { opacity: 0; transform: translateX(24px); } }
+.sheethead { height: 56px; padding: 0 12px 0 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); font-weight: 600; }
+.x { width: 32px; height: 32px; border: 0; background: none; border-radius: var(--r-sm); font-size: 20px; line-height: 1; color: var(--muted); }
+.x:hover { background: var(--hover); color: var(--ink); }
+.thread { overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+.q { align-self: flex-end; max-width: 85%; background: var(--bg); padding: 8px 12px; border-radius: 12px; }
+.a { line-height: 1.55; }
+.a p { margin: 0 0 8px; }
+.a ul { margin: 0 0 8px; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.a .fine { font-size: 13px; color: var(--muted); }
+.a .result { font-size: 14px; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+.chip:hover { background: var(--hover); }
+.askfoot { padding: 12px 20px 20px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.askfoot form { display: flex; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 5px 5px 5px 12px; }
+.askfoot input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; }
+.dbody { padding: 22px 20px; overflow-y: auto; }
+.dbody h2.big { font-size: 22px; color: var(--ink); letter-spacing: -.01em; margin: 6px 0 4px; }
+.dbody .kv { margin: 16px 0; display: grid; grid-template-columns: 90px 1fr; gap: 8px 12px; font-size: 14px; }
+.dbody .kv dt { color: var(--muted); }
+.dbody .kv dd { margin: 0; }
+
+/* ---------- connections ---------- */
+.conn li { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 2px; }
+.conn .st { display: block; font-size: 13px; color: var(--muted); }
+
+/* ---------- patterns ---------- */
+.patterns li { grid-template-columns: 1fr; gap: 4px; padding: 14px 2px; }
+.patterns b { font-weight: 500; }
+.patterns .ev { background: none; padding: 0; margin: 0; font-size: 13px; color: var(--muted); }
+
+/* ---------- brand, account menu, look picker ---------- */
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.brand svg { width: 20px; height: 20px; }
+.hdr-right button.sync { border: 0; background: none; padding: 4px 8px; border-radius: var(--r-sm); color: var(--muted); font-size: 13px; }
+.hdr-right button.sync:hover { background: var(--hover); color: var(--ink); }
+.acct { position: relative; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; padding: 0; color: var(--muted); }
+.avatar:hover, .avatar[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.menu { position: absolute; right: 0; top: 42px; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 12px 32px rgba(26, 29, 36, .12); padding: 6px; z-index: 25; animation: drop .18s var(--ease); }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+.menu .who { padding: 8px 10px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.menu .who b { display: block; color: var(--ink); font-weight: 600; font-size: 14px; }
+.menu button { display: flex; width: 100%; align-items: center; border: 0; background: none; padding: 8px 10px; border-radius: var(--r-sm); text-align: left; font-size: 14px; color: var(--ink); }
+.menu button:hover { background: var(--hover); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+
+/* ---------- settings: opened from the account menu ---------- */
+#settings { height: 100%; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 40px; }
+.snavlist { list-style: none; margin: 0; padding: 0; }
+.snavlist button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 12px; border-radius: var(--r-sm); font-weight: 500; color: var(--muted); }
+.snavlist button:hover { background: var(--hover); color: var(--ink); }
+.snavlist button[aria-current="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.spanel { overflow-y: auto; min-height: 0; padding-bottom: 24px; }
+.spanel h2.sec { font-size: 28px; color: var(--ink); font-weight: 600; letter-spacing: -.02em; line-height: 1.1; margin: 10px 0 8px; }
+.spanel .lede { color: var(--muted); font-size: 14px; margin: 0 0 20px; max-width: 62ch; }
+.group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 18px; }
+.group h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; padding: 12px 16px 2px; }
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); }
+.group h3 + .srow { border-top: 0; }
+.srow .lb { font-size: 14px; }
+.srow .lb small { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; max-width: 56ch; }
+.srow .ctl { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+.srow input[type="time"], .srow input[type="number"] { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px 8px; background: var(--surface); font-size: 14px; }
+.srow input[type="number"] { width: 64px; text-align: right; }
+.switch { appearance: none; -webkit-appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; margin: 0; flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: transform .15s var(--ease); }
+.switch:checked { background: var(--ink); }
+.switch:checked::after { transform: translateX(16px); }
+.suggest { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--ink); border-radius: var(--r-md); margin-bottom: 12px; font-size: 14px; }
+.suggest b { font-weight: 600; }
+.suggest small { display: block; color: var(--muted); font-size: 13px; }
+.cn { padding: 14px 16px; border-top: 1px solid var(--line); }
+.cn:first-child { border-top: 0; }
+.cnhead { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.cnhead b { font-weight: 600; }
+.logo { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; font-weight: 600; font-size: 15px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.cn .st { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.perm { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; margin: 12px 0 0 48px; font-size: 13.5px; }
+.perm h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.perm ul { list-style: none; margin: 0; padding: 0; }
+.perm li { display: flex; gap: 8px; padding: 2px 0; }
+.perm li::before { width: 12px; flex: none; font-weight: 600; }
+.perm .y::before { content: "✓"; color: var(--gym); }
+.perm .n::before { content: "✕"; color: var(--faint); }
+.btn.danger { background: var(--overdue); border-color: var(--overdue); }
+.btn:disabled { opacity: .4; cursor: default; }
+.danger-text { color: var(--overdue) !important; }
+.modal-bg { position: fixed; inset: 0; background: rgba(26, 29, 36, .32); z-index: 40; display: grid; place-items: center; padding: 16px; animation: fade .15s; }
+@keyframes fade { from { opacity: 0; } }
+.modal { width: min(480px, 100%); background: var(--surface); border-radius: 14px; box-shadow: 0 24px 64px rgba(26, 29, 36, .24); padding: 24px; animation: rise2 .2s var(--ease); }
+.modal h2 { font-size: 20px; color: var(--ink); letter-spacing: -.01em; margin: 0 0 6px; }
+.modal p { font-size: 14px; color: var(--muted); margin: 0 0 16px; }
+.modal .perm { margin: 0 0 16px; padding: 14px 16px; background: var(--bg); border-radius: var(--r-md); grid-template-columns: 1fr; gap: 12px; }
+.modal .fine { font-size: 13px; color: var(--muted); }
+.modal .acts { justify-content: flex-end; margin-top: 20px; }
+.modal input.confirm { width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; }
+
+.app:has(#settings:not([hidden])) .addbar { display: none; }
+
+/* ---------- me ---------- */
+.patterns .srcline { font-size: 12.5px; color: var(--faint); }
+.recap.routine { margin-top: 28px; padding: 16px 20px; }
+.routine b { font-weight: 600; }
+.routine p { margin: 4px 0 12px; font-size: 14px; color: var(--muted); }
+.askfoot .fine { margin: 0; font-size: 12px; color: var(--faint); }
+
+/* ---------- today: when to leave, instead of floating walk labels ---------- */
+.blk .lv { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.blk .lv.tight { color: var(--overdue); font-weight: 600; }
+
+
+/* ---------- now strip, orbit mark, re-plan motion ---------- */
+.omark { width: 16px; height: 16px; flex: none; color: var(--ink); }
+.nowdot { position: absolute; left: -8px; top: -9px; }
+.wnow .nowdot { left: -7px; top: -8.5px; width: 15px; height: 15px; }
+.nowbar { display: flex; align-items: center; gap: 12px; margin: -6px 0 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); font-size: 14px; }
+.nowbar .nl { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.nowbar b { font-weight: 600; }
+.nowbar .prog { width: 72px; flex: none; height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+.nowbar .prog i { display: block; height: 100%; background: var(--c); border-radius: 2px; }
+.nowbar .then { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.nowbar .then b { color: var(--ink); font-weight: 500; }
+.nowbar .then .late { color: var(--overdue); font-weight: 600; }
+.mnote { flex: none; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 500; white-space: nowrap; animation: notein .3s var(--ease), noteout .5s ease 3.4s forwards; }
+@keyframes notein { from { opacity: 0; transform: translateX(-4px); } }
+@keyframes noteout { to { opacity: 0; } }
+
+/* ---------- free time picker in Ask Orbit ---------- */
+.gap .gapask { margin-left: auto; font-size: 13px; color: var(--muted); }
+.gap .gapask:hover { color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.planner .pgroup { display: grid; gap: 6px; margin: 12px 0 0; }
+.planner .pgroup > span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.planner .chips { gap: 6px; }
+.planner .chip { padding: 4px 10px; font-size: 12.5px; }
+.a .ideas2 { list-style: none; margin: 14px 0 8px; padding: 0; color: var(--ink); font-size: 14px; }
+.ideas2 li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.ideas2 .dot { margin-top: 7px; }
+.ideas2 b { font-weight: 600; }
+.ideas2 small { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; margin-top: 2px; }
+
+/* ---------- narrower windows: columns shrink instead of overlapping, the header drops words before it wraps ---------- */
+.daycol, .side { min-width: 0; }
+.daycol { grid-template-columns: minmax(0, 1fr); } /* its one column may shrink below the widest child */
+.pagehead { flex-wrap: wrap; row-gap: 4px; }
+.hdr-right { white-space: nowrap; }
+@media (max-width: 1180px) { .hdr-right .synctext { display: none; } }
+@media (max-width: 1000px) {
+  header { gap: 18px; }
+  .askbtn .lbl { display: none; }
+  #today { grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
+  .nowbar { flex-wrap: wrap; gap: 6px 10px; }
+  .nowbar .then { flex-basis: 100%; text-align: left; white-space: normal; }
+}
+@media (max-width: 900px) { [role="tab"][aria-selected="false"] .tabtxt { display: none; } }
+
+/* ---------- browse days, month view ---------- */
+button.wd { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+button.wd:hover .wn, button.wd:focus-visible .wn { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; margin-right: 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.seg button { border: 0; background: none; padding: 0 11px; height: 26px; border-radius: 4px; font: inherit; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-self: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin-bottom: 16px; }
+.mh { padding: 8px 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.mc { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 104px; padding: 8px; border: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.mc:nth-child(7n + 1) { border-left: 0; }
+.mc:hover { background: var(--hover); }
+.mn { align-self: flex-start; font-size: 13px; font-weight: 600; padding: 0 7px; margin: 0 0 2px -7px; border-radius: 999px; }
+.mc.past .mn, .mc.out .mn { color: var(--faint); }
+.mc.out .mi { opacity: .55; }
+.mc.today .mn { margin-left: 0; background: var(--ink); color: #fff; }
+.mi { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; line-height: 1.35; }
+.mi .dot { flex: none; }
+.mi > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi.missed { color: var(--overdue); }
+.mi.more { color: var(--muted); }
+@media (max-width: 760px) {
+  .mc { display: grid; grid-template-columns: repeat(auto-fill, 8px); align-content: start; gap: 4px 3px; min-height: 60px; padding: 6px 4px; }
+  .mn { grid-column: 1 / -1; justify-self: start; margin-left: 0; }
+  .mi > span:last-child, .mi.more { display: none; }
+}
+
+/* ---------- phone ---------- */
+@media (max-width: 760px) {
+  .app { grid-template-rows: 52px 1fr auto auto; height: auto; min-height: 100%; }
+  header { padding: 0 16px; }
+  [role="tablist"] { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 1px solid var(--line); justify-content: space-around; padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); z-index: 10; }
+  [role="tab"] { font-size: 12px; padding: 6px 8px; flex-direction: column; gap: 3px; }
+  [role="tab"] { position: relative; }
+  [role="tab"] .badge { position: absolute; top: 2px; right: 4px; margin: 0; font-size: 11px; }
+  .hdr-right .sync { display: none; }
+  [role="tab"][aria-selected="true"] { box-shadow: none; background: var(--hover); }
+  main { padding: 0 16px; }
+  .addbar { position: fixed; left: 0; right: 0; bottom: 62px; padding: 8px 12px; background: var(--bg); z-index: 9; }
+  main { padding-bottom: 150px; }
+  #today, #areas, #me { grid-template-columns: 1fr; gap: 8px; }
+  .tl-wrap { overflow: visible; }
+  .stats { flex-wrap: wrap; gap: 2px 14px; }
+  .pagehead { flex-wrap: wrap; }
+  .rows .area { display: none; }
+  .wk { overflow-x: auto; }
+  .wrow { grid-template-columns: 44px repeat(7, 128px); }
+  .astats { grid-template-columns: 1fr 1fr; }
+  .ibx li { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .ibx .slot { grid-column: 2; grid-row: 2; }
+  .addbar kbd { display: none; }
+  .parse { left: 12px; right: 12px; }
+  [role="tab"] .tabtxt { display: inline !important; }
+  .askbtn .lbl { display: inline; }
+    #settings { grid-template-columns: 1fr; gap: 8px; }
+  .nowbar { flex-wrap: wrap; gap: 6px 10px; }
+  .nowbar .then { flex-basis: 100%; text-align: left; white-space: normal; }
+  .daycol { min-width: 0; }
+  .perm { grid-template-columns: 1fr; margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <span class="brand"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.6" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/><circle cx="14.7" cy="5.3" r="2.2" fill="currentColor"/></svg>Orbit</span>
+    <div role="tablist" aria-label="Orbit">
+      <button role="tab" aria-controls="today" aria-label="Today" aria-selected="true"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg><span class="tabtxt">Today</span></button>
+      <button role="tab" aria-controls="week" aria-label="Week" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M6 3v11M10 3v11"/></svg><span class="tabtxt">Week</span></button>
+      <button role="tab" aria-controls="areas" aria-label="Areas" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg><span class="tabtxt">Areas</span></button>
+      <button role="tab" aria-controls="inbox" aria-label="Inbox" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 9l1.6-5.2A1.5 1.5 0 0 1 5 2.8h6a1.5 1.5 0 0 1 1.4 1L14 9v3.5A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/><path d="M2 9h3.5l1 1.5h3l1-1.5H14"/></svg><span class="tabtxt">Inbox</span><span class="badge num" id="inbox-count">4</span></button>
+      <button role="tab" aria-controls="me" aria-label="Me" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.5" r="2.8"/><path d="M2.8 14c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4"/></svg><span class="tabtxt">Me</span></button>
+    </div>
+    <div class="hdr-right">
+      <button class="sync" id="syncbtn" data-settings="connections" title="Connections"></button>
+      <button class="btn quiet askbtn" id="askbtn" aria-label="Ask Orbit"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5A2 2 0 0 1 4.5 2.5h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7l-3 2.5v-2.5h0.5a2 2 0 0 1-2-2z"/></svg><span class="lbl">Ask Orbit</span></button>
+      <div class="acct"><button class="avatar" id="avatar" aria-haspopup="menu" aria-expanded="false" aria-label="Account and settings"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.5" r="2.8"/><path d="M2.8 14c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4"/></svg></button>
+        <div class="menu" id="acctmenu" role="menu" hidden><div class="who"><b>Your account</b>Signed in with your school email</div><button role="menuitem" data-settings="routine">Settings</button><button role="menuitem" data-settings="connections">Connections</button><button role="menuitem" data-settings="privacy">Data and privacy</button><hr><button role="menuitem" data-toast="This is a preview, so you stay signed in.">Sign out</button></div></div>
+    </div>
+  </header>
+
+  <main>
+    <!-- TODAY -->
+    <section role="tabpanel" id="today" aria-label="Today">
+      <div class="daycol">
+        <div class="pagehead"><h1 id="dayh1">Thursday, Dec 3</h1><span class="stats num" id="stats"></span>
+          <div class="wknav"><button class="iconbtn" id="dayprev" aria-label="Previous day">‹</button><button class="iconbtn" id="daythis">Today</button><button class="iconbtn" id="daynext" aria-label="Next day">›</button></div></div>
+        <div class="nowbar num" id="nowbar" aria-live="polite"></div>
+        <div class="tl-wrap" id="tlwrap"><div class="tl" id="tl"></div></div>
+      </div>
+      <aside class="col side">
+        <section id="suggwrap">
+          <h2>From Orbit</h2>
+          <div id="sugg"></div>
+        </section>
+        <section>
+          <h2>Not scheduled yet</h2>
+          <p class="hint">Drag into a free slot, or press Schedule to take the first one that fits.</p>
+          <ul class="rows drag" id="pool"></ul>
+        </section>
+        <section>
+          <h2>Due from Canvas</h2>
+          <ul class="rows drag" id="dues"></ul>
+        </section>
+        <section>
+          <h2>Slipping</h2>
+          <ul class="rows slip" id="slip"></ul>
+        </section>
+      </aside>
+    </section>
+
+    <!-- WEEK -->
+    <section role="tabpanel" id="week" aria-label="Week" hidden>
+      <div class="pagehead"><h1 id="wkrange"></h1><span class="muted" id="wknote"></span>
+        <div class="wknav"><div class="seg" role="group" aria-label="View"><button data-view="week" aria-pressed="true">Week</button><button data-view="month" aria-pressed="false">Month</button></div><button class="iconbtn" id="wkprev" aria-label="Previous week">‹</button><button class="iconbtn" id="wkthis">This week</button><button class="iconbtn" id="wknext" aria-label="Next week">›</button></div></div>
+      <div class="tray" id="tray"></div>
+      <div class="wk">
+        <div class="wrow" id="whead"></div>
+        <div class="wrow wduer" id="wdue"></div>
+        <div class="wbody"><div class="wrow" id="wgrid"></div></div>
+      </div>
+      <div class="month" id="month" hidden></div>
+    </section>
+
+    <!-- AREAS -->
+    <section role="tabpanel" id="areas" aria-label="Areas" hidden>
+      <div class="col">
+        <div class="pagehead"><h1>Areas</h1></div>
+        <ul class="arealist" id="arealist"></ul>
+        <button class="btn quiet addarea" id="newarea">New area</button>
+      </div>
+      <div class="detail" id="detail"></div>
+    </section>
+
+    <!-- INBOX -->
+    <section role="tabpanel" id="inbox" aria-label="Inbox" hidden>
+      <div class="pagehead"><h1>Inbox</h1><span class="muted">Things you added without a time. Orbit suggests one for each.</span></div>
+      <h2 style="margin-top:0">Needs a time</h2>
+      <ul class="rows ibx" id="inboxlist"></ul>
+      <h2>Ideas for later</h2>
+      <ul class="rows ideas" id="ideas"></ul>
+    </section>
+
+    <!-- ME -->
+    <section role="tabpanel" id="me" aria-label="Me" hidden>
+      <div class="col">
+        <div class="pagehead"><h1>This week</h1><span class="muted">Recap updates every Sunday</span></div>
+        <div class="recap">
+          <p class="lead">Mostly school and the stage this week. Taekwondo held steady. Friends and the gym got nothing.</p>
+          <ul class="bars" id="bars"></ul>
+        </div>
+        <div class="pagehead" style="margin-top:28px"><h1 style="font-size:22px">Goals</h1><span class="muted">Each square is a week</span></div>
+        <ul class="rows habit" id="habits"></ul>
+      </div>
+      <div class="col">
+        <div class="pagehead"><h1>Patterns</h1><span class="muted">What Orbit noticed in your last 6 weeks</span></div>
+        <ul class="rows patterns" id="patterns"></ul>
+        <div class="recap routine" id="routinesum"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS: opened from the account menu, not a tab -->
+    <section id="settings" aria-label="Settings" hidden>
+      <nav aria-label="Settings sections"><div class="pagehead"><h1>Settings</h1></div><ul class="snavlist" id="snav"></ul></nav>
+      <div class="spanel" id="spanel"></div>
+    </section>
+  </main>
+
+  <div class="addbar">
+    <div class="parse" id="parse" aria-live="polite" hidden></div>
+    <form id="add" autocomplete="off">
+      <label for="add-in" class="sr">Add something or ask Orbit</label>
+      <input id="add-in" placeholder="Add something, like &quot;gym sunday 10am 1h&quot;, or ask Orbit" aria-describedby="parse">
+      <kbd>/</kbd>
+      <button class="btn" type="submit">Add</button>
+    </form>
+  </div>
+</div>
+
+<aside class="sheet" id="ask" role="dialog" aria-label="Ask Orbit" hidden>
+  <div class="sheethead">Ask Orbit<button class="x" data-close aria-label="Close">×</button></div>
+  <div class="thread" id="thread">
+    <div class="a"><p>I can see your calendar, Canvas and the last 6 weeks. Ask me whether something fits, what to do next, or how things are going.</p></div>
+  </div>
+  <div class="askfoot">
+    <div class="chips" id="chips"></div>
+    <form id="askform" autocomplete="off"><label for="askin" class="sr">Ask Orbit</label><input id="askin" placeholder="Ask about your time"><button class="btn" type="submit">Ask</button></form>
+    <p class="fine">Orbit sends your question and the parts of your schedule it needs to its AI model. Not used for training.</p>
+  </div>
+</aside>
+<aside class="sheet" id="dsheet" role="dialog" aria-label="Details" hidden>
+  <div class="sheethead"><span id="dhead"></span><button class="x" data-close aria-label="Close">×</button></div>
+  <div class="dbody" id="dbody"></div>
+</aside>
+
+<script>
+const A = {
+  school: ["School", "var(--school)"], taekwondo: ["Taekwondo", "var(--taekwondo)"], dance: ["Dance", "var(--dance)"],
+  gym: ["Gym", "var(--gym)"], self: ["You", "var(--faint)"], career: ["Career", "var(--career)"], friends: ["Friends", "var(--friends)"], hobbies: ["Hobbies", "var(--hobbies)"],
+};
+const dot = a => `<span class="dot" style="--c:${A[a][1]}"></span>`;
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function toast(msg, undo) {
+  document.querySelector(".toast")?.remove();
+  const t = Object.assign(document.createElement("div"), { className: "toast" });
+  t.setAttribute("role", "status");
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button class="undo">Undo</button>` : ""}`;
+  if (undo) t.querySelector(".undo").onclick = () => { undo(); renderAll(); toast("Undone"); };
+  document.body.appendChild(t); setTimeout(() => t.remove(), undo ? 6000 : 2400);
+}
+const removeFrom = (arr, x) => { const i = arr.indexOf(x); if (i > -1) arr.splice(i, 1); };
+
+// tabs
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function show(tab) {
+  document.getElementById("settings").hidden = true;
+  tabs.forEach(t => {
+    const on = t === tab; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  });
+}
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => show(t));
+  t.addEventListener("keydown", e => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; show(n); n.focus(); }
+  });
+});
+const want = new URLSearchParams(location.search).get("tab");
+if (want) show(tabs.find(t => t.getAttribute("aria-controls") === want) || tabs[0]);
+
+// today
+const isNew = x => x.fresh && Date.now() - x.fresh < 800;
+let evSeq = 0;
+const eid = x => x._id ??= `e${++evSeq}`;
+const findEv = id => { for (const list of Object.values(weeks)) for (const d of list) { const x = d.find(y => y._id === id); if (x) return x; } };
+const locked = x => !!x.src || !!x.cancel; // set by Canvas or another calendar: edit it there
+// overlapping events share the width side by side, like Google Calendar
+function lanes(items) {
+  const res = new Map(); let cluster = [], ends = [], clusterEnd = -1;
+  const flush = () => { cluster.forEach(x => res.get(x).n = ends.length); cluster = []; ends = []; };
+  for (const x of [...items].sort((a, b) => a.s - b.s || b.e - a.e)) {
+    if (x.s >= clusterEnd) flush();
+    let l = ends.findIndex(e => e <= x.s); if (l < 0) { l = ends.length; ends.push(0); }
+    ends[l] = x.e; res.set(x, { l, n: 1 }); cluster.push(x); clusterEnd = Math.max(clusterEnd, x.e);
+  }
+  flush(); return res;
+}
+const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const H0 = 8 * 60, NOW = 11 * 60 + 20, END = 23 * 60; // timeline starts 8am; 1px per minute
+const toM = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const hm = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+const clock = n => { const h = Math.floor(n / 60), m = n % 60; return `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""}${h < 12 || h === 24 ? "am" : "pm"}`; };
+const len = n => n >= 60 ? `${Math.floor(n / 60)}h${n % 60 ? ` ${n % 60}m` : ""}` : `${n}m`;
+// ---------- what Orbit knows about you; the basics are planned from this ----------
+const me = {
+  meals: { Breakfast: toM("8:30"), Lunch: toM("12:30"), Dinner: toM("18:30") },
+  walk: { "Home|Library": 10, "Home|Richards Hall": 12, "Home|Studio B": 15, "Dojang|Home": 20, "Library|Richards Hall": 5, "Library|Studio B": 10, "Gym|Home": 8 },
+  bed: toM("0:30"), up: toM("8:00"), snack: true, lateDinner: false, protect: true, heavy: toM("22:00"), ai: true,
+};
+const PLACES = ["Home", "Library", "Richards Hall", "Studio B", "Dojang", "Gym", "Math building", "Student center", "Theater", "Arena"];
+const LOCS = { "Study: Linear Algebra": "Library", "Study: Algorithms": "Library", "Study: Systems": "Library", "Databases project": "Library",
+  "Linear Algebra final": "Richards Hall", "Algorithms final": "Richards Hall", "Systems final": "Richards Hall", "Databases final": "Richards Hall", "Databases presentation": "Richards Hall",
+  "Linear Algebra office hours": "Math building", "Mock interview prep": "Home", "Databases project call": "Home", "Halden Labs application": "Home", "Copperline application": "Home",
+  "Northbeam interview": "Home", "Call Mom": "Home", "Dress rehearsal": "Studio B", "Dance rehearsal": "Studio B", "Winter showcase": "Theater",
+  "Taekwondo practice": "Dojang", "Taekwondo regional open": "Arena", "Club board meeting": "Student center", "Gym": "Gym" };
+const locOf = x => "loc" in x ? x.loc : LOCS[x.title];
+const walkMin = (a, b) => a === b ? 0 : me.walk[[a, b].sort().join("|")] ?? (a === "Arena" || b === "Arena" ? 40 : 15);
+const mealState = { "1-Lunch": "skipped", "2-Breakfast": "skipped" }; // what you tapped; untapped means you ate
+const over = {};                                                    // meals you dragged somewhere else
+const MEALS = [["Breakfast", 420, 630], ["Lunch", 690, 900], ["Dinner", 1020, 1260]]; // name, earliest, latest end
+function planBasics(items, key) {
+  const real = items.filter(x => !x.cancel).sort((a, b) => a.s - b.s), out = [];
+  let where = "Home", prev = null;
+  for (const x of real) {
+    const L = locOf(x); if (!L) continue;
+    const w = walkMin(where, L);
+    if (w) out.push({ kind: "walk", s: x.s - w, e: x.s, from: where, to: L, w, tight: !!prev && x.s - w < prev.e, before: x });
+    where = L; prev = x;
+  }
+  if (prev && where !== "Home") { const w = walkMin(where, "Home"); out.push({ kind: "walk", s: prev.e, e: prev.e + w, from: where, to: "Home", w }); }
+  const busy = [...real, ...out];
+  const fits = (m, d) => !busy.some(y => y.s < m + d && m < y.e);
+  const meal = (name, m, d, extra = {}) => { const k = `${key}-${name}`, at = over[k] ?? m;
+    const it = { kind: "meal", name, s: at, e: at + d, key: k, state: mealState[k], ...extra }; out.push(it); busy.push(it); };
+  for (const [name, w0, w1] of MEALS) {
+    const pref = me.meals[name], k = `${key}-${name}`; let best = over[k] ?? null;
+    if (best == null) for (let m = w0; m + 30 <= w1; m += 15) if (fits(m, 30) && (best == null || Math.abs(m - pref) < Math.abs(best - pref))) best = m;
+    if (best == null) out.push({ kind: "meal", name, missing: true, key: k });
+    else meal(name, best, 30, { moved: Math.abs(best - pref) >= 45, pref });
+  }
+  for (const x of real.filter(y => y.title === "Taekwondo practice")) {
+    if (me.snack) for (let m = x.s - 60; m >= x.s - 150; m -= 15) if (fits(m, 15)) { meal("Snack", m, 15, { why: "before taekwondo" }); break; }
+    if (me.lateDinner) { const m = x.e + walkMin(locOf(x), "Home"); if (fits(m, 30)) meal("Late dinner", m, 30, { why: "after practice" }); }
+  }
+  const bed = me.bed < 12 * 60 ? me.bed + 24 * 60 : me.bed;
+  out.push({ kind: "wind", s: Math.min(bed - 60, 24 * 60 - 30), e: Math.min(bed, 24 * 60) });
+  return out;
+}
+
+const blocks = [
+  { s: toM("9:00"), e: toM("12:30"), title: "Study: Linear Algebra", a: "school", task: true },
+  { s: toM("14:00"), e: toM("16:00"), title: "Linear Algebra final", a: "school", note: "Room 310, bring a calculator", src: "Canvas, MATH 2331" },
+  { s: toM("16:30"), e: toM("17:30"), title: "Mock interview prep", a: "career", task: true },
+  { s: toM("18:00"), e: toM("21:00"), title: "Dress rehearsal", a: "dance", note: "Studio B", src: "Dance team calendar" },
+  { s: toM("21:30"), e: toM("23:00"), title: "Databases project call", a: "school" },
+];
+const pool = [
+  { id: "p2", title: "Reply to the dance captain about costumes", a: "dance", d: 15 },
+  { id: "p3", title: "Pack taekwondo gear for Saturday", a: "taekwondo", d: 20 },
+];
+const dues = [
+  { id: "c1", title: "Algorithms reading quiz 9", sub: "CS 3000", when: "Overdue", over: true, d: 30, a: "school" },
+  { id: "c2", title: "Systems problem set 6", sub: "CS 3650", when: "Fri 11:59pm", d: 90, a: "school" },
+  { id: "c3", title: "Databases group project", sub: "CS 3200", when: "Wed, Dec 9", d: 60, a: "school" },
+];
+function gaps() {
+  const basics = planBasics(blocks, "3"), end = basics.find(x => x.kind === "wind")?.s ?? END;
+  const busy = [...blocks.filter(b => !b.cancel), ...basics.filter(x => x.s != null && x.kind !== "wind")];
+  const out = []; let c = NOW;
+  for (const b of busy.sort((x, y) => x.s - y.s)) { if (b.s - c >= 15) out.push([c, b.s]); c = Math.max(c, b.e); }
+  if (end - c >= 15) out.push([c, end]);
+  return out;
+}
+function renderDay() {
+  const D = W(vw)[vi], today = isToday(vw, vi), g = today ? gaps() : [], sorted = [...D].sort((x, y) => x.s - y.s);
+  document.getElementById("dayh1").textContent = today ? "Thursday, Dec 3" : `${DAYNAMES[vi]}, ${fmt(dateOf(vw, vi))}`;
+  document.getElementById("daythis").disabled = today;
+  document.getElementById("stats").innerHTML =
+    `<span><b>${len(hrs(D))}</b> planned</span>` + (today ? `<span><b>${len(g.reduce((t, [a, b]) => t + b - a, 0))}</b> free</span>` : "");
+  let h = "";
+  const basics = planBasics(D, dkey(vw, vi)), leave = new Map(basics.filter(x => x.kind === "walk" && x.before && !pastAt(vw, vi, x.s)).map(x => [x.before, x]));
+  for (let t = H0; t < 24 * 60; t += 60) h += `<div class="hr" style="top:${t - H0}px"><span>${clock(t)}</span></div>`;
+  h += g.filter(([a, b]) => b - a >= 25).map(([a, b]) => `<div class="gap" data-s="${a}" data-e="${b}" style="top:${a - H0 + 1}px;height:${b - a - 2}px">Free, ${len(b - a)}<button class="linkbtn gapask" data-ideas="${a}">What should I do?</button></div>`).join("");
+  const lay = lanes(D);
+  h += sorted.map(b => {
+    const i = D.indexOf(b), short = b.e - b.s < 45, { l, n } = lay.get(b);
+    const meta = `${clock(b.s)}–${clock(b.e)}${b.note ? `, ${esc(b.note)}` : ""}`;
+    const t = esc(b.title || "New event");
+    return `<div class="blk ${short ? "short" : ""} ${pastAt(vw, vi, b.e) ? "past" : ""} ${b.done ? "done" : ""} ${locked(b) ? "locked" : ""} ${isNew(b) ? "fresh" : ""}" style="--c:${A[b.a][1]};top:${b.s - H0 + 1}px;height:${b.e - b.s - 2}px;left:${l / n * 100}%;right:auto;width:calc(${100 / n}% - ${n > 1 ? 4 : 0}px)" data-ev="${eid(b)}" data-open="${i}" tabindex="0" role="button" aria-label="${t}, ${clock(b.s)} to ${clock(b.e)}">
+      ${b.task ? `<button class="check" data-b="${i}" aria-pressed="${!!b.done}" aria-label="Done: ${t}"></button>` : ""}
+      <span><span class="bt">${t}</span><span class="bm num">${meta}</span></span>${(lv => lv ? `<span class="lv ${lv.tight ? "tight" : ""} num">Leave ${clock(lv.s)}${lv.tight ? ", you'd be late" : `, ${lv.w} min ${lv.w > 25 ? "trip" : "walk"}`}</span>` : "")(leave.get(b))}${locked(b) ? "" : `<span class="rz" aria-hidden="true"></span>`}</div>`;
+  }).join("");
+  document.getElementById("nowbar").hidden = !today; if (today) renderNow(basics);
+  h += basics.map(x => {
+    if (x.missing) return "";
+    if (x.kind === "walk") return ""; // walks show as "Leave 1:55pm" on the block they lead to
+    if (x.kind === "wind") return `<div class="blk auto short wind" style="top:${x.s - H0 + 1}px;height:${x.e - x.s - 2}px"><span><span class="bt">Wind down</span><span class="bm num">in bed by ${clock(me.bed)}</span></span></div>`;
+    const st = x.state;
+    return `<div class="blk auto short ${st === "skipped" ? "skipped" : ""} ${pastAt(vw, vi, x.e) ? "past" : ""}" data-auto="${x.key}" data-s="${x.s}" style="top:${x.s - H0 + 1}px;height:${x.e - x.s - 2}px" tabindex="0" role="button" aria-label="${x.name} at ${clock(x.s)}, planned by Orbit">
+      <button class="check" data-meal="${x.key}" aria-pressed="${st === "done"}" aria-label="I ate ${x.name}"></button>
+      <span><span class="bt">${x.name}</span><span class="bm num">${clock(x.s)}${x.moved ? ", moved for your plans" : ""}${x.why ? `, ${x.why}` : ""}</span></span>
+      <span class="autotag">${st === "skipped" ? `<button class="linkbtn" data-unskip="${x.key}">Skipped</button>` : `<button class="linkbtn" data-skip="${x.key}">Skip</button>`}</span></div>`;
+  }).join("");
+  if (today) h += `<div class="nowline" style="top:${NOW - H0}px">${ORB("nowdot")}<span class="num">${clock(NOW)}</span></div>`;
+  document.getElementById("tl").innerHTML = h;
+  document.getElementById("pool").innerHTML = pool.map(x => `
+    <li draggable="true" data-id="${x.id}"><span class="grip" aria-hidden="true"></span>
+      <span class="what">${dot(x.a)}<span>${esc(x.title)}</span></span>
+      <span class="right"><span class="muted num">${len(x.d)}</span><button class="btn quiet sm" data-sched="${x.id}">Schedule</button></span></li>`).join("")
+    || `<li class="empty" style="display:block">Everything has a time.</li>`;
+  document.getElementById("dues").innerHTML = dues.map(x => `
+    <li ${x.planned ? "" : `draggable="true"`} data-id="${x.id}"><span class="grip" aria-hidden="true" ${x.planned ? 'style="visibility:hidden"' : ""}></span>
+      <span class="what"><span><span>${esc(x.title)}</span><span class="sub">${x.sub}${x.planned ? `, working on it at ${x.planned}` : ""}</span></span></span>
+      <span class="right"><span class="${x.over ? "over" : ""}">${x.when}</span>${x.planned ? "" : `<button class="btn quiet sm" data-sched="${x.id}">Schedule</button>`}</span></li>`).join("");
+}
+const find = id => pool.find(x => x.id === id) || dues.find(x => x.id === id);
+var place = function (x, at) {
+  const fromPool = pool.includes(x), pi = pool.indexOf(x);
+  const blk = { s: at, e: at + x.d, title: x.title, a: x.a, task: true, fresh: Date.now(), item: x, from: fromPool ? "pool" : "due" };
+  blocks.push(blk);
+  if (fromPool) pool.splice(pi, 1); else x.planned = clock(at);
+  renderAll(); toast(`Scheduled: ${x.title}, ${clock(at)}`, () => { removeFrom(blocks, blk); fromPool ? pool.splice(pi, 0, x) : delete x.planned; });
+}
+const dayEl = document.getElementById("today");
+const stepDay = n => { const t = n ? vw * 7 + vi + n : 3; vw = Math.floor(t / 7); vi = t - vw * 7; renderDay(); };
+document.getElementById("dayprev").onclick = () => stepDay(-1);
+document.getElementById("daynext").onclick = () => stepDay(1);
+document.getElementById("daythis").onclick = () => stepDay(0);
+dayEl.addEventListener("click", e => {
+  const ml = e.target.closest("[data-meal]");
+  if (ml) { const k = ml.dataset.meal, was = mealState[k]; if (was === "done") delete mealState[k]; else mealState[k] = "done"; renderAll(); if (mealState[k]) toast(`Ate ${k.split("-")[1].toLowerCase()}`, () => { mealState[k] = was; }); return; }
+  const sk = e.target.closest("[data-skip]");
+  if (sk) { const k = sk.dataset.skip, was = mealState[k]; mealState[k] = "skipped"; renderAll(); toast(`Skipped ${k.split("-")[1].toLowerCase()}. Orbit will plan around it.`, () => { if (was) mealState[k] = was; else delete mealState[k]; }); return; }
+  const us = e.target.closest("[data-unskip]");
+  if (us) { delete mealState[us.dataset.unskip]; renderAll(); return; }
+  const gi = e.target.closest("[data-ideas]");
+  if (gi) { wantSlot = { day: 3, s: +gi.dataset.ideas }; return openAsk("What should I do with my free time?"); }
+  const na = e.target.closest("[data-na]");
+  if (na) { const r = curNotes[noteIx].acts[+na.dataset.na][1](); renderAll(); if (r) toast(r[0], r[1]); return; }
+  const nd = e.target.closest("[data-nd]");
+  if (nd) { dismissed.add(curNotes[noteIx].id); renderSugg(); return; }
+  const nn = e.target.closest("[data-nn]");
+  if (nn) { noteIx = (noteIx + +nn.dataset.nn + curNotes.length) % curNotes.length; renderSugg(); return; }
+  const c = e.target.closest("[data-b]");
+  if (c) { const b = W(vw)[vi][c.dataset.b]; b.done = !b.done; renderAll(); if (b.done) toast(`Done: ${b.title}`, () => { b.done = false; }); return; }
+  const s = e.target.closest("[data-sched]");
+  if (s) schedule(find(s.dataset.sched));
+  const g = e.target.closest("[data-sg]");
+  if (g) { const sg = suggestions[g.dataset.i]; if (g.dataset.sg === "yes") sg.run(); else sg.gone = true; renderSugg(); }
+});
+function schedule(x) {
+  const fit = gaps().find(([a, b]) => b - a >= x.d);
+  fit ? place(x, fit[0]) : toast(`No free slot today is ${len(x.d)} long. Try the Week tab.`);
+  return !!fit;
+}
+dayEl.addEventListener("keydown", e => { const o = e.target.closest("[data-open]"); if (o && (e.key === "Enter" || e.key === " ") && e.target === o) { e.preventDefault(); openDetail(W(vw)[vi][+o.dataset.open]); } });
+
+// suggestions: each one is concrete, explains itself, and is one tap
+const suggestions = [
+  { title: "Eat before your final", why: "Lunch isn't planned, and 12:30 to 1:00 is free. You'd go into a 2-hour exam on breakfast.", yes: "Add at 12:30",
+    ok: () => pool.some(x => x.id === "p1"), run: () => place(pool.find(x => x.id === "p1"), toM("12:30")) },
+  { title: "Pack your gear tonight, 9:00 to 9:20", why: "Saturday's weigh-in is at 7:15am, and Friday is the showcase, so tonight is your last quiet gap.", yes: "Add at 9:00pm",
+    ok: () => pool.some(x => x.id === "p3"), run: () => place(pool.find(x => x.id === "p3"), toM("21:00")) },
+];
+const dismissed = new Set(); let noteIx = 0, curNotes = [];
+function notices() {
+  const out = [], basics = planBasics(blocks, "3");
+  const dinner = basics.find(x => x.key === "3-Dinner"), lunch = basics.find(x => x.key === "3-Lunch");
+  const prep = blocks.find(b => b.title === "Mock interview prep" && b.e > toM("17:00") && b.s < toM("17:00"));
+  if (dinner?.missing && me.protect) out.push({ id: "nodinner", title: "There's no time for dinner today",
+    body: `Dress rehearsal runs 6 to 9${prep ? ", and mock interview prep fills the hour before it" : ""}. You're trying to gain weight, so this is the meal not to skip.`,
+    acts: prep ? [["End prep at 5:00, eat at 5:15", () => { const was = prep.e; prep.e = toM("17:00"); return ["Mock interview prep now ends at 5:00. Dinner is at 5:15.", () => { prep.e = was; }]; }]] : [] });
+  else if (dinner?.moved && !dinner.state) {
+    const walk = basics.find(x => x.kind === "walk" && x.s >= dinner.e && x.s - dinner.e < 60);
+    out.push({ id: `dinnermoved-${dinner.s}`, title: `Dinner moved to ${clock(dinner.s)}`, body: `Rehearsal runs through your usual ${clock(me.meals.Dinner)} dinner.${walk ? ` Then leave for ${walk.to} at ${clock(walk.s)}, it's a ${walk.w}-minute walk.` : ""}`, acts: [] });
+  }
+  if (lunch?.state === "skipped") out.push({ id: "skiplunch", title: "You skipped lunch", body: "Your final is at 2. Eat something on the walk over, like a sandwich, or a bar and a banana. Going in hungry costs more than 10 minutes.",
+    acts: [["Add a snack at 1:30", () => { const it = { s: toM("13:30"), e: toM("13:45"), title: "Snack before the final", a: "self", task: true, fresh: Date.now(), loc: "" }; blocks.push(it); return ["Added a snack at 1:30.", () => removeFrom(blocks, it)]; }]] });
+  basics.filter(x => x.kind === "walk" && x.tight && x.e > NOW).forEach(x => out.push({ id: `tight-${x.before.title}-${x.s}`, title: `You'd be late to ${x.before.title}`, body: `The walk to ${x.to} takes ${x.w} minutes, and ${x.before.title} starts at ${clock(x.e)}.`, acts: [] }));
+  const late = blocks.find(b => b.title === "Databases project call" && b.e > 22 * 60 + 30);
+  if (late) out.push({ id: "late", title: "Your project call runs to 11pm", body: "That's past your \"nothing heavy after 10pm\", and you have two big days coming. Keep it to an hour?",
+    acts: [["End it at 10:30", () => { const e0 = late.e; late.e = toM("22:30"); return ["The project call now ends at 10:30.", () => { late.e = e0; }]; }]] });
+  const gear = pool.find(x => x.id === "p3"), g = gear && (gaps().find(([a, b]) => a >= 21 * 60 && b - a >= gear.d) ?? gaps().find(([a, b]) => b - a >= gear.d));
+  if (g) out.push({ id: "gear", title: `Pack your gear tonight, ${clock(g[0])}`, body: "Saturday's weigh-in is at 7:15am and Friday is the showcase, so tonight is your last quiet gap.",
+    acts: [[`Add at ${clock(g[0])}`, () => { place(gear, g[0]); return null; }]] });
+  return out.filter(n => !dismissed.has(n.id));
+}
+function renderSugg() {
+  curNotes = notices(); noteIx = Math.min(noteIx, Math.max(0, curNotes.length - 1));
+  const n = curNotes[noteIx];
+  document.getElementById("suggwrap").hidden = !n || !me.ai;
+  if (!n || !me.ai) return;
+  document.getElementById("sugg").innerHTML = `<div class="sugg"><div class="snav"><b>${n.title}</b>${curNotes.length > 1 ? `<span class="pager num">${noteIx + 1} of ${curNotes.length}<button class="iconbtn sm2" data-nn="-1" aria-label="Previous message">‹</button><button class="iconbtn sm2" data-nn="1" aria-label="Next message">›</button></span>` : ""}</div><p>${n.body}</p>
+    <div class="acts">${n.acts.map((a, i) => `<button class="btn sm" data-na="${i}">${a[0]}</button>`).join("")}<button class="linkbtn" data-nd="1">${n.acts.length ? "Not now" : "Got it"}</button></div></div>`;
+}
+const _place = place;
+place = (x, at) => { _place(x, at); renderSugg(); };
+
+let dragId = null;
+dayEl.addEventListener("dragstart", e => {
+  const li = e.target.closest("li[draggable]"); if (!li) return;
+  dragId = li.dataset.id; e.dataTransfer.setData("text/plain", dragId); e.dataTransfer.effectAllowed = "move";
+  li.classList.add("is-dragging"); document.body.classList.add("dragging");
+});
+dayEl.addEventListener("dragend", () => { document.body.classList.remove("dragging"); document.querySelectorAll(".is-dragging,.gap.over").forEach(n => n.classList.remove("is-dragging", "over")); });
+dayEl.addEventListener("dragover", e => { const g = e.target.closest(".gap"); if (!g) return; e.preventDefault(); document.querySelectorAll(".gap.over").forEach(n => n !== g && n.classList.remove("over")); g.classList.add("over"); });
+dayEl.addEventListener("dragleave", e => { const g = e.target.closest(".gap"); if (g && !g.contains(e.relatedTarget)) g.classList.remove("over"); });
+dayEl.addEventListener("drop", e => {
+  const g = e.target.closest(".gap"); if (!g || !dragId) return; e.preventDefault();
+  const x = find(dragId), room = g.dataset.e - g.dataset.s; dragId = null;
+  x.d > room ? (g.classList.remove("over"), toast(`That takes ${len(x.d)}. This slot has ${len(room)}.`)) : place(x, +g.dataset.s);
+});
+
+const slip = [
+  { name: "Gym", a: "gym", since: "9 days", usual: "usually every 3", slot: "Sunday 9:30am", day: 6, t: "9:30", d: 75, title: "Gym" },
+  { name: "Sam and Priya", a: "friends", since: "19 days", usual: "usually weekly", slot: "Sunday 6:30pm", day: 6, t: "18:30", d: 120, title: "Dinner with Sam and Priya" },
+  { name: "Guitar", a: "hobbies", since: "41 days", usual: "usually a few times a week", slot: "Sunday 9:00pm", day: 6, t: "21:00", d: 45, title: "Guitar" },
+];
+function renderSlip() {
+  document.getElementById("slip").innerHTML = slip.map((s, i) => `
+    <li>
+      <span class="title" style="display:flex;gap:10px;align-items:center">${dot(s.a)}<span>${s.name}</span></span>
+      <span class="since num">${s.planned ? "Planned" : s.since}</span>
+      <span class="plan">${s.planned ? `<span class="muted">${s.slot}</span>`
+        : s.offer ? `<span class="muted">${s.slot} is open.</span><button class="btn" data-ok="${i}">Add it</button><button class="linkbtn" data-no="${i}">Not now</button>`
+        : `<span class="muted">${s.usual}.</span><button class="linkbtn" data-find="${i}">Find time</button>`}</span>
+    </li>`).join("");
+}
+document.getElementById("slip").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.find) slip[b.dataset.find].offer = true;
+  if (b.dataset.no) slip[b.dataset.no].offer = false;
+  if (b.dataset.ok) planSlip(+b.dataset.ok);
+  renderSlip();
+});
+function planSlip(i) {
+  const s = slip[i]; if (s.planned) return toast(`${s.title} is already planned for ${s.slot}`);
+  const it = { s: toM(s.t), e: toM(s.t) + s.d, title: s.title, a: s.a, fresh: Date.now() };
+  s.planned = true; week[s.day].push(it);
+  renderAll(); toast(`Added ${s.title} to ${s.slot}`, () => { removeFrom(week[s.day], it); s.planned = false; });
+}
+
+// week
+const PXW = 0.6, DAYS = [["Mon", "Nov 30"], ["Tue", "Dec 1"], ["Wed", "Dec 2"], ["Thu", "Dec 3"], ["Fri", "Dec 4"], ["Sat", "Dec 5"], ["Sun", "Dec 6"]];
+const ev = (s, e, title, a, x = {}) => ({ s: toM(s), e: toM(e), title, a, ...x });
+const week = [
+  [ev("9:00", "12:00", "Study: Algorithms", "school"), ev("13:00", "14:00", "Linear Algebra office hours", "school"), ev("15:00", "17:30", "Databases project", "school"), ev("19:00", "21:00", "Taekwondo practice", "taekwondo")],
+  [ev("8:30", "12:30", "Study: Algorithms", "school"), ev("12:30", "14:00", "Halden Labs application", "career"), ev("14:30", "16:30", "Study: Algorithms", "school"), ev("17:00", "18:30", "Club board meeting", "career"), ev("19:00", "21:00", "Taekwondo practice", "taekwondo")],
+  [ev("9:00", "11:00", "Algorithms final", "school", { src: "Canvas, CS 3000" }), ev("12:00", "15:00", "Databases project", "school"), ev("15:30", "17:00", "Study: Linear Algebra", "school"), ev("18:00", "21:00", "Dance rehearsal", "dance")],
+  blocks,
+  [ev("10:00", "13:00", "Databases project", "school"), ev("14:00", "15:30", "Copperline application", "career"), ev("17:30", "21:30", "Winter showcase", "dance", { note: "Call time 5:30pm", src: "Dance team calendar" })],
+  [ev("7:15", "17:00", "Taekwondo regional open", "taekwondo", { note: "Weigh-in 7:15am", src: "Taekwondo club calendar" }), ev("21:00", "23:00", "Jordan's party", "friends", { cancel: true })],
+  [ev("11:00", "12:00", "Call Mom", "friends"), ev("15:00", "18:00", "Study: Systems", "school")],
+];
+const nextWeek = [
+  [ev("10:00", "12:00", "Databases project", "school"), ev("19:00", "21:00", "Taekwondo practice", "taekwondo")],
+  [ev("9:00", "11:00", "Systems final", "school", { src: "Canvas, CS 3650" }), ev("19:00", "21:00", "Taekwondo practice", "taekwondo")],
+  [ev("13:00", "14:30", "Databases presentation", "school", { src: "Canvas, CS 3200" })],
+  [ev("11:00", "12:00", "Northbeam interview", "career", { src: "Northbeam's calendar invite" }), ev("18:00", "20:00", "Dance team dinner", "dance")],
+  [ev("9:00", "11:00", "Databases final", "school", { src: "Canvas, CS 3200" })],
+  [],
+  [ev("11:00", "12:00", "Call Mom", "friends")],
+];
+const dueThis = [[], [], [["Algorithms reading quiz 9", true]], [], [["Systems problem set 6"], ["Copperline application"]], [], []];
+const dueNext = [[], [], [["Databases group project"]], [], [], [], []];
+// any week: 0 is this week, 1 is next; the rest is made from what repeats
+const dateOf = (w, i) => new Date(2026, 10, 30 + w * 7 + i); // week 0 starts Monday, Nov 30
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const fmt = d => `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
+const weeks = { 0: week, 1: nextWeek };
+function genWeek(w) {
+  const d = Array.from({ length: 7 }, () => []);
+  if (w < 0) { d[0].push(ev("19:00", "21:00", "Taekwondo practice", "taekwondo")); d[1].push(ev("19:00", "21:00", "Taekwondo practice", "taekwondo")); d[2].push(ev("18:00", "21:00", "Dance rehearsal", "dance")); }
+  if (w === 2) d[4].push(ev("15:00", "18:00", "Flight home", "self", { big: true }));
+  d[6].push(ev("11:00", "12:00", "Call Mom", "friends"));
+  return d;
+}
+const W = w => weeks[w] ??= genWeek(w);
+const dkey = (w, i) => w === 0 ? String(i) : w === 1 ? `n${i}` : `w${w < 0 ? "m" + -w : w}_${i}`; // meal keys; no "-" allowed
+const isToday = (w, i) => w === 0 && i === 3;
+const pastAt = (w, i, m) => w < 0 || (w === 0 && (i < 3 || (i === 3 && m <= NOW)));
+const NODUE = [[], [], [], [], [], [], []];
+const dueOf = w => w === 0 ? dueThis : w === 1 ? dueNext : NODUE;
+let vw = 0, vi = 3; // the day Today is showing
+let wk = 0;
+const hrs = d => d.filter(x => !x.cancel).reduce((t, x) => t + x.e - x.s, 0);
+const isPast = (i, x) => x ? pastAt(wk, i, x.e) : wk < 0 || (wk === 0 && i < 3);
+function renderWeek() {
+  document.querySelector(".wk").hidden = document.getElementById("tray").hidden = mview; document.getElementById("month").hidden = !mview;
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", (b.dataset.view === "month") === mview));
+  document.getElementById("wkthis").textContent = mview ? "This month" : "This week";
+  document.getElementById("wkthis").disabled = mview ? !mo : !wk;
+  if (mview) return renderMonth();
+  const data = W(wk), due = dueOf(wk);
+  const date = i => fmt(dateOf(wk, i)), a = dateOf(wk, 0), z = dateOf(wk, 6);
+  document.getElementById("wkrange").textContent = `${fmt(a)} – ${a.getMonth() === z.getMonth() ? z.getDate() : fmt(z)}`;
+  document.getElementById("wknote").textContent = ({ 0: "Tuesday and Thursday are heavy. Sunday is open.", 1: "Finals wrap up. Most evenings are free.", 2: "Winter break. You fly home Friday." })[wk] ?? "";
+  document.getElementById("whead").innerHTML = "<div></div>" + data.map((d, i) => {
+    const h = hrs(d);
+    return `<div class="wh ${isToday(wk, i) ? "today" : ""} ${isPast(i) ? "past" : ""}">
+      <button class="wd" data-goday="${i}" aria-label="Open ${DAYNAMES[i]}, ${date(i)}"><span class="wn">${DAYS[i][0]}</span><span class="dn num">${date(i).split(" ")[1]}</span></button>
+      <div class="wl num ${h >= 660 ? "heavy" : ""}">${h ? `${len(h)} planned` : "Nothing planned"}</div></div>`;
+  }).join("");
+  document.getElementById("wdue").innerHTML = `<div class="wg">Due</div>` + due.map(d => `<div class="wdue">${d.map(([t, over]) => `<span class="duechip ${over ? "over" : ""}" title="${t}">${over ? "Missed: " : ""}${t}</span>`).join("")}</div>`).join("");
+  let g = `<div class="wgut">${Array.from({ length: 16 }, (_, k) => k ? `<span style="top:${k * 60 * PXW}px">${clock(H0 + k * 60)}</span>` : "").join("")}</div>`;
+  g += data.map((d, i) => { const lay = lanes(d); return `<div class="wcol" data-day="${i}">${[...d].sort((x, y) => x.s - y.s).map(x => {
+    const { l, n } = lay.get(x), top = Math.max(x.s, H0), h = (x.e - top) * PXW, short = h < 30; // events before 8am start at the top edge
+    const t = esc(x.title || "New event");
+    return `<div class="wb ${short ? "short" : ""} ${isPast(i, x) ? "past" : ""} ${x.cancel ? "cancel" : ""} ${x.done ? "done" : ""} ${locked(x) ? "locked" : ""} ${isNew(x) ? "fresh" : ""}" style="--c:${A[x.a][1]};top:${(top - H0) * PXW + 1}px;height:${h - 2}px;left:calc(3px + (100% - 6px) * ${l / n});right:auto;width:calc((100% - 6px) / ${n} - ${n > 1 ? 2 : 0}px)"
+      data-ev="${eid(x)}" data-wd="${i}" data-wi="${d.indexOf(x)}" tabindex="0" role="button" aria-label="${t}, ${DAYS[i][0]} ${clock(x.s)}">
+      ${short ? `<b>${t}</b>` : `<span class="wt num">${clock(x.s)}${x.cancel ? ", cancelled" : ""}</span><b>${t}</b>`}${locked(x) ? "" : `<span class="rz" aria-hidden="true"></span>`}</div>`;
+  }).join("")}${planBasics(d, dkey(wk, i)).filter(x => x.kind === "meal" && !x.missing && x.e > H0).map(x => `<div class="wb auto short ${x.state === "skipped" ? "skipped" : ""} ${isPast(i, x) ? "past" : ""}" data-auto="${x.key}" data-s="${x.s}" style="top:${(Math.max(x.s, H0) - H0) * PXW + 1}px;height:${(x.e - Math.max(x.s, H0)) * PXW - 2}px;left:3px;right:3px" title="${x.name}, planned by Orbit"><b>${x.name}</b></div>`).join("")}${isToday(wk, i) ? `<div class="wnow" style="top:${(NOW - H0) * PXW}px">${ORB("nowdot")}</div>` : ""}</div>`; }).join("");
+  document.getElementById("wgrid").innerHTML = g;
+  document.getElementById("tray").innerHTML = inbox.length
+    ? `<span>Needs a time, drag onto a day:</span>` + inbox.map(x => `<span class="tchip" draggable="true" data-iid="${x.id}"><span class="grip" aria-hidden="true"></span>${dot(x.a)}${esc(x.title)}<span class="muted num">${len(x.d)}</span></span>`).join("")
+    : `<span>Everything in your Inbox has a time.</span>`;
+}
+let mview = false, mo = 0; // Month view, and which month (0 is December 2026)
+const stepWk = n => { if (mview) mo = n ? mo + n : 0; else wk = n ? wk + n : 0; renderWeek(); };
+document.getElementById("wkprev").onclick = () => stepWk(-1);
+document.getElementById("wknext").onclick = () => stepWk(1);
+document.getElementById("wkthis").onclick = () => stepWk(0);
+// month: only what you plan a month around (exams, deadlines, big events), never classes or meals
+const BIG = /final|open$|showcase|interview$|presentation|flight/i;
+const bigOn = (w, i) => [
+  ...dueOf(w)[i].map(([t, missed]) => ({ t: `${missed ? "Missed" : "Due"}: ${t}`, a: /application/i.test(t) ? "career" : "school", missed })),
+  ...[...W(w)[i]].filter(x => !x.cancel && (x.big || BIG.test(x.title))).sort((p, q) => p.s - q.s).map(x => ({ t: x.title, a: x.a })),
+];
+function renderMonth() {
+  const first = new Date(2026, 11 + mo, 1), m = first.getMonth();
+  document.getElementById("wkrange").textContent = `${MONTHS[m]} ${first.getFullYear()}`;
+  document.getElementById("wknote").textContent = "Exams, deadlines and big events. Open a day for the rest.";
+  const t0 = Math.round((first - dateOf(0, 0)) / 864e5), lead = (first.getDay() + 6) % 7, n = new Date(first.getFullYear(), m + 1, 0).getDate();
+  let h = DAYS.map(d => `<div class="mh">${d[0]}</div>`).join("");
+  for (let k = 0; k < Math.ceil((lead + n) / 7) * 7; k++) {
+    const t = t0 - lead + k, w = Math.floor(t / 7), i = t - w * 7, dt = dateOf(w, i), its = bigOn(w, i);
+    h += `<button class="mc ${dt.getMonth() === m ? "" : "out"} ${isToday(w, i) ? "today" : ""} ${pastAt(w, i, 0) && !isToday(w, i) ? "past" : ""}" data-mday="${w},${i}" aria-label="Open ${DAYNAMES[i]}, ${fmt(dt)}${its.length ? `, ${its.map(x => x.t).join(", ")}` : ""}">
+      <span class="mn num">${dt.getDate()}</span>${its.slice(0, 3).map(x => `<span class="mi ${x.missed ? "missed" : ""}">${dot(x.a)}<span>${esc(x.t)}</span></span>`).join("")}${its.length > 3 ? `<span class="mi more">${its.length - 3} more</span>` : ""}</button>`;
+  }
+  document.getElementById("month").innerHTML = h;
+}
+const openDay = (w, i) => { vw = w; vi = i; renderDay(); show(tabs.find(t => t.getAttribute("aria-controls") === "today")); document.getElementById("tlwrap").scrollTop = 0; };
+document.getElementById("week").addEventListener("click", e => {
+  const v = e.target.closest("[data-view]"); if (v) { mview = v.dataset.view === "month"; return renderWeek(); }
+  const g = e.target.closest("[data-goday]"); if (g) return openDay(wk, +g.dataset.goday);
+  const c = e.target.closest("[data-mday]"); if (c) { const [w, i] = c.dataset.mday.split(",").map(Number); openDay(w, i); }
+});
+const weekEl = document.getElementById("week");
+const openWb = el => openDetail(W(wk)[el.dataset.wd][el.dataset.wi]);
+weekEl.addEventListener("keydown", e => { const b = e.target.closest("[data-wd]"); if (b && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openWb(b); } });
+let dragIid = null;
+weekEl.addEventListener("dragstart", e => { const c = e.target.closest("[data-iid]"); if (!c) return; dragIid = c.dataset.iid; e.dataTransfer.setData("text/plain", dragIid); });
+weekEl.addEventListener("dragover", e => { const c = e.target.closest(".wcol"); if (!c || !dragIid) return; e.preventDefault(); weekEl.querySelectorAll(".wcol.over").forEach(n => n !== c && n.classList.remove("over")); c.classList.add("over"); });
+weekEl.addEventListener("dragend", () => { dragIid = null; weekEl.querySelectorAll(".wcol.over").forEach(n => n.classList.remove("over")); });
+weekEl.addEventListener("drop", e => {
+  const c = e.target.closest(".wcol"); if (!c || !dragIid) return; e.preventDefault(); c.classList.remove("over");
+  const x = inbox.find(y => y.id === dragIid), i = +c.dataset.day, d = W(wk)[i];
+  const m = H0 + Math.round((e.clientY - c.getBoundingClientRect().top) / PXW / 30) * 30; dragIid = null;
+  if (m + x.d > 24 * 60) return toast("That runs past midnight.");
+  const hit = d.find(y => !y.cancel && y.s < m + x.d && m < y.e);
+  if (hit) return toast(`That overlaps ${hit.title}. Try a free spot.`);
+  scheduleTo(x, d, m, `${DAYS[i][0]} ${clock(m)}${wk ? `, ${fmt(dateOf(wk, i))}` : ""}`);
+});
+
+// areas
+const areaHours = a => week.reduce((t, d) => t + d.filter(x => x.a === a && !x.cancel).reduce((u, x) => u + x.e - x.s, 0), 0);
+function upcoming(a) {
+  const out = [];
+  week.forEach((d, i) => d.forEach(x => { if (x.a === a && !x.cancel && !(i < 3 || (i === 3 && x.e <= NOW))) out.push([i, x, i === 3 ? "Today" : DAYS[i][0]]); }));
+  nextWeek.forEach((d, i) => d.forEach(x => { if (x.a === a) out.push([7 + i, x, `${DAYS[i][0]} Dec ${7 + i}`]); }));
+  return out.sort((p, q) => p[0] - q[0] || p[1].s - q[1].s).slice(0, 4);
+}
+const checks = {};
+const checklist = (key, items) => `<ul class="rows plain">${items.map((t, i) => { const k = key + i, on = checks[k];
+  return `<li class="${on ? "done" : ""}"><button class="check" data-ck="${k}" aria-pressed="${!!on}" aria-label="Done: ${esc(t)}"></button><span>${t}</span><span></span></li>`; }).join("")}</ul>`;
+const areas = [
+  { a: "school", meta: "Final today at 2pm", cnt: "4 courses", sub: "Synced from Canvas 12 minutes ago", avg: "27h", s3: ["Today, 2pm", "next exam"],
+    take: "This is your heaviest school week in 6 weeks. After Wednesday's project, the load drops by half.",
+    extra: () => `<h3>Courses</h3><table class="tbl"><thead><tr><th>Course</th><th>Grade</th><th>Next</th></tr></thead><tbody>${[
+      ["Linear Algebra", "MATH 2331", "B+", "Final today, 2pm"], ["Computer Systems", "CS 3650", "A-", "Problem set 6, Fri 11:59pm"],
+      ["Database Design", "CS 3200", "A", "Group project, Wed Dec 9"], ["Algorithms", "CS 3000", "B", "Reading quiz 9, missed", true]]
+      .map(([n, c, g, nx, o]) => `<tr><td>${n}<span class="code">${c}</span></td><td class="num">${g}</td><td class="${o ? "over" : ""}">${nx}</td></tr>`).join("")}</tbody></table>
+      <p><button class="linkbtn" data-toast="Opens Canvas in a new tab">Open Canvas</button></p>` },
+  { a: "taekwondo", meta: "Regional open Saturday", cnt: "2 practices", sub: "Practice Mon and Tue, 7 to 9pm", avg: "5h", s3: ["Sat, 7:15am", "regional open"],
+    take: "Six steady weeks. Friday's showcase ends at 9:30pm, so you'll be short on sleep for the weigh-in.",
+    extra: () => `<h3>Before Saturday</h3>${checklist("tkd", ["Pack gear: dobok, belt, sparring pads, mouthguard", "Check the weigh-in: 7:15am at the arena", "Bed by 11 on Friday", "Arrange a ride with the team"])}
+      <h3>This semester</h3><p class="take">24 practices, none missed since October.</p>` },
+  { a: "dance", meta: "Winter showcase Friday", cnt: "2 rehearsals", sub: "Showcase Friday, call time 5:30pm", avg: "6h", s3: ["Fri, 5:30pm", "showcase call time"],
+    take: "Two big days this week. After Friday, rehearsals stop until January.",
+    extra: () => `<h3>Before the showcase</h3>${checklist("dance", ["Reply to the captain about costumes", "Bring the black shoes to the dress rehearsal", "Get tickets for Mom"])}` },
+  { a: "gym", meta: "Last went 9 days ago", cnt: "0 this week", sub: "Goal: 3 times a week", avg: "2.5h", s3: ["9 days", "since you last went"],
+    take: "Shows and competitions knock the gym out every time. Sunday morning is the easiest restart.",
+    extra: () => `<h3>Last 6 weeks</h3><div style="display:flex;gap:4px">${[1, 1, 0, 1, 0, 0].map(x => `<i style="width:22px;height:14px;border-radius:3px;background:${x ? "var(--gym)" : "var(--line)"}"></i>`).join("")}</div>
+      <p style="font-size:13px;color:var(--muted)">Last went Nov 24, before show week started.</p><button class="btn sm" data-slip="0">Plan Sunday 9:30am</button>` },
+  { a: "career", meta: "Northbeam interview Dec 10", cnt: "4 applications", sub: "4 applications, 1 interview", avg: "4h", s3: ["Dec 10", "Northbeam interview"],
+    take: "Copperline is due Friday and isn't started. Your applications take about 90 minutes each.",
+    extra: () => `<h3>Applications</h3><table class="tbl"><thead><tr><th>Company</th><th>Stage</th><th>Next step</th></tr></thead><tbody>${[
+      ["Northbeam", "Software intern", 3, "Interview Dec 10. Prep today at 4:30pm."], ["Copperline", "Data intern", 1, "Due Friday. Not started.", true],
+      ["Halden Labs", "Backend intern", 2, "Submitted Nov 24. Waiting."], ["Ridgeway Health", "IT co-op", 1, "Due Dec 15."]]
+      .map(([c, r, st, nx, o]) => `<tr><td>${c}<span class="code">${r}</span></td><td>${["", "Applying", "Submitted", "Interview"][st]}<span class="stage" aria-hidden="true">${[1, 2, 3, 4].map(k => `<i class="${k <= st ? "on" : ""}"></i>`).join("")}</span></td><td class="${o ? "over" : ""}">${nx}</td></tr>`).join("")}</tbody></table>
+      <h3>Club</h3><p class="take">Board meeting Tuesdays at 5pm. You're running the January kickoff.</p>` },
+  { a: "friends", meta: "Sam and Priya, 19 days", cnt: "1 this week", sub: "People you want to keep up with", avg: "3h", s3: ["19 days", "since you saw friends"],
+    take: "The last 3 weeks had no time with friends. Sunday evening is open.",
+    extra: () => `<h3>People</h3><ul class="rows ppl">
+      <li><span>Sam and Priya<span class="meta">Usually weekly. Last seen 19 days ago.</span></span><button class="btn quiet sm" data-slip="1">Plan dinner Sunday</button></li>
+      <li><span>Mom<span class="meta">Call every week. Sunday at 11 is planned.</span></span><span class="muted" style="font-size:13px">Planned</span></li>
+      <li><span>Jordan<span class="meta">You cancelled the party on Saturday.</span></span><button class="btn quiet sm" data-ask="Can I still go to Jordan's party?">Ask Orbit</button></li></ul>` },
+  { a: "hobbies", meta: "Guitar, 41 days", cnt: "0 this week", sub: "Guitar and film photography", avg: "0.5h", s3: ["41 days", "since you played guitar"],
+    take: "Guitar used to get 3 hours a week in September. 45 minutes on Sunday night would restart it.",
+    extra: () => `<h3>Hobbies</h3><ul class="rows ppl">
+      <li><span>Guitar<span class="meta">41 days ago</span></span><button class="btn quiet sm" data-slip="2">Plan Sunday 9pm</button></li>
+      <li><span>Film photography<span class="meta">63 days ago. 2 rolls left.</span></span><span></span></li></ul>
+      <h3>Want to try</h3><ul class="rows ppl"><li><span>Bouldering<span class="meta">From your Inbox ideas</span></span><button class="btn quiet sm" data-ask="Could I start bouldering?">Would it fit?</button></li></ul>` },
+];
+let current = 0;
+function renderAreas() {
+  document.getElementById("arealist").innerHTML = areas.map((x, i) => `
+    <li><button data-area="${i}" aria-current="${i === current}">${dot(x.a)}<span class="nm">${A[x.a][0]}</span><span class="cnt">${x.cnt}</span><span class="meta">${x.meta}</span></button></li>`).join("");
+  const x = areas[current], h = areaHours(x.a), up = upcoming(x.a);
+  document.getElementById("detail").innerHTML = `
+    <h2 class="big">${dot(x.a)}${A[x.a][0]}</h2><p class="sync">${x.sub}</p>
+    <p class="take"><b>Orbit:</b> ${x.take}</p>
+    <div class="astats"><div><b class="num">${h ? len(h) : "None"}</b><span>this week</span></div><div><b class="num">${x.avg}</b><span>weekly average</span></div><div><b class="num">${x.s3[0]}</b><span>${x.s3[1]}</span></div></div>
+    <h3>Coming up</h3>${up.length ? `<ul class="rows up">${up.map(([, e, d]) => `<li><span class="when num">${d}, ${clock(e.s)}</span><span>${esc(e.title)}</span></li>`).join("")}</ul>` : `<p class="empty">Nothing planned. Ask Orbit to find time.</p>`}
+    ${x.extra()}`;
+}
+document.getElementById("arealist").addEventListener("click", e => {
+  const b = e.target.closest("[data-area]"); if (!b) return; current = +b.dataset.area; renderAreas();
+});
+document.getElementById("detail").addEventListener("click", e => {
+  const c = e.target.closest("[data-ck]"); if (c) { checks[c.dataset.ck] = !checks[c.dataset.ck]; renderAreas(); return; }
+  const sl = e.target.closest("[data-slip]"); if (sl) { planSlip(+sl.dataset.slip); return; }
+  const q = e.target.closest("[data-ask]"); if (q) openAsk(q.dataset.ask);
+});
+document.getElementById("newarea").onclick = () => toast("In the real app you'd name it and pick a color.");
+document.addEventListener("click", e => { const t = e.target.closest("[data-toast]"); if (t) toast(t.dataset.toast); });
+
+// inbox: each item gets the first free slot from where it fits best
+const inbox = [
+  { id: "i1", title: "Email Prof. Okafor about a reference", a: "career", d: 20, pref: { day: 4, m: 540 } },
+  { id: "i2", title: "Buy groceries", a: "self", d: 45, pref: { day: 6, m: 720 } },
+  { id: "i3", title: "Fix the bike brake", a: "self", d: 30, pref: { day: 6, m: 1080 } },
+];
+const ideas = [
+  { title: "Look into a bouldering gym membership", a: "hobbies", q: "Could I start bouldering?" },
+  { title: "Learn to cook a few real meals", a: "self", q: "Could I learn to cook a few meals?" },
+];
+function freeSlot(x) {
+  const p = x.pref ?? { day: 4, m: 540 };
+  for (const [list, off] of [[week, 0], [nextWeek, 7]]) for (let i = 0; i < 7; i++) {
+    if (!off && i < p.day) continue;
+    for (let m = !off && i === p.day ? p.m : 540; m + x.d <= 22 * 60; m += 30)
+      if (!list[i].some(y => !y.cancel && y.s < m + x.d && m < y.e)) return { d: list[i], i, off, m };
+  }
+}
+const slotLabel = s => `${DAYS[s.i][0]} ${clock(s.m)}${s.off ? ", next week" : ""}`;
+function scheduleTo(x, d, m, label) {
+  const blk = { s: m, e: m + x.d, title: x.title, a: x.a, task: true, fresh: Date.now(), item: x, from: "inbox" }, ii = inbox.indexOf(x);
+  d.push(blk); inbox.splice(ii, 1);
+  renderAll(); toast(`Scheduled: ${x.title}, ${label}`, () => { removeFrom(d, blk); inbox.splice(ii, 0, x); });
+}
+function renderInbox() {
+  document.getElementById("inbox-count").textContent = inbox.length || "";
+  document.getElementById("inboxlist").innerHTML = inbox.map(x => { const s = freeSlot(x);
+    return `<li><button class="check" data-x="${x.id}" aria-label="Done: ${esc(x.title)}"></button>
+      <span class="what">${dot(x.a)}<span>${esc(x.title)}</span><span class="muted num" style="font-size:13px">${len(x.d)}</span></span>
+      <span class="slot num">${s ? `Free ${slotLabel(s)}` : "No free slot in 2 weeks"}</span>
+      ${s ? `<button class="btn quiet sm" data-s="${x.id}">Schedule then</button>` : "<span></span>"}</li>`; }).join("")
+    || `<li style="grid-template-columns:1fr"><span class="muted">Nothing waiting. Anything you add without a time lands here.</span></li>`;
+  document.getElementById("ideas").innerHTML = ideas.map((x, i) => `
+    <li><span class="what">${dot(x.a)}<span>${esc(x.title)}</span></span><button class="btn quiet sm" data-q="${i}">Would it fit?</button></li>`).join("");
+}
+document.getElementById("inboxlist").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const x = inbox.find(y => y.id === (b.dataset.x ?? b.dataset.s));
+  if (b.dataset.s) { const s = freeSlot(x); scheduleTo(x, s.d, s.m, slotLabel(s)); return; }
+  const ii = inbox.indexOf(x); inbox.splice(ii, 1); renderAll(); toast(`Done: ${x.title}`, () => inbox.splice(ii, 0, x));
+});
+document.getElementById("ideas").addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (b) openAsk(ideas[b.dataset.q].q); });
+function renderAll(skipSettings) { renderDay(); renderSugg(); renderWeek(); renderInbox(); renderAreas(); renderSlip(); renderAbout(); renderSync(); if (!skipSettings) renderSettings(); }
+
+// connections: what each one can and can't do is shown up front
+const conns = [
+  { id: "canvas", n: "Canvas", host: "your school's Canvas", on: true, ago: "12 min ago", detail: "4 courses.", pitch: "Brings in courses, due dates and exams.", more: "Sync now",
+    can: ["See your courses and grades", "See assignments, due dates and exam rooms"], cant: ["Submit or change your work", "Read messages or discussions", "Post anything for you"] },
+  { id: "gcal", n: "Google Calendar", host: "Google", on: true, ago: "3 min ago", detail: "Dance team and Taekwondo club calendars.", pitch: "Brings in events from the calendars you pick.", more: "Choose calendars",
+    can: ["See events on the 2 calendars you picked", "Add what you schedule in Orbit, to a calendar called Orbit"], cant: ["See your other calendars", "Change or delete events you made", "Read your email"] },
+  { id: "outlook", n: "Outlook Calendar", host: "Microsoft", on: false, pitch: "Brings in events from your school email calendar.",
+    can: ["See events on the calendars you pick", "Add what you schedule in Orbit, to a calendar called Orbit"], cant: ["Read your email", "Change or delete events you made", "Share your calendar with anyone"] },
+];
+const perms = c => `<div class="perm"><div><h4>Orbit can</h4><ul>${c.can.map(x => `<li class="y">${x}</li>`).join("")}</ul></div><div><h4>Orbit can't</h4><ul>${c.cant.map(x => `<li class="n">${x}</li>`).join("")}</ul></div></div>`;
+const connRow = c => `<div class="cn"><div class="cnhead"><span class="logo" aria-hidden="true">${c.n[0]}</span>
+  <span><b>${c.n}</b><span class="st">${c.on ? `<span class="dot" style="--c:var(--gym)"></span>Synced ${c.ago}. ${c.detail}` : `Not connected. ${c.pitch}`}</span></span>
+  <span class="acts">${c.on ? `<button class="btn quiet sm" data-cn="more" data-id="${c.id}">${c.more}</button><button class="btn quiet sm" data-cn="off" data-id="${c.id}">Disconnect</button>` : `<button class="btn sm" data-cn="on" data-id="${c.id}">Connect</button>`}</span></div>
+  ${c.on ? perms(c) : ""}</div>`;
+function renderSync() {
+  const c = conns[0];
+  const t = c.on ? `Canvas synced ${c.ago}` : "Canvas not connected", el = document.getElementById("syncbtn");
+  el.innerHTML = `<span class="dot" style="--c:${c.on ? "var(--gym)" : "var(--faint)"}"></span><span class="synctext">${t}</span>`; el.title = t; el.setAttribute("aria-label", `${t}. Open connections`);
+}
+function modal(html, onOk) {
+  closeModal();
+  const bg = Object.assign(document.createElement("div"), { className: "modal-bg" });
+  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("click", e => { if (e.target === bg || e.target.closest("[data-mc]")) closeModal(); else if (e.target.closest("[data-mok]")) { closeModal(); onOk(); } });
+  bg.querySelector("[data-mok]:not(:disabled)")?.focus();
+  return bg;
+}
+function closeModal() { document.querySelector(".modal-bg")?.remove(); }
+function connect(x) {
+  modal(`<h2>Connect ${x.n}</h2><p>You'll sign in on ${x.host}'s page. Orbit never sees your password.</p>${perms(x)}
+    <p class="fine">You can disconnect anytime in Settings, and Orbit deletes its access right away.</p>
+    <div class="acts"><button class="btn quiet" data-mc>Cancel</button><button class="btn" data-mok>Continue to ${x.host}</button></div>`,
+    () => { x.on = true; x.ago = "just now"; x.detail = x.detail ?? "First sync takes about a minute."; renderAll(); toast(`${x.n} connected.`); });
+}
+function disconnect(x) {
+  modal(`<h2>Disconnect ${x.n}?</h2><p>Orbit stops syncing and deletes its access to ${x.n} now. ${x.id === "canvas" ? "Assignments and exams already on your calendar stay until you delete them." : "Events already in Orbit stay until you delete them."}</p>
+    <div class="acts"><button class="btn quiet" data-mc>Cancel</button><button class="btn danger" data-mok>Disconnect</button></div>`,
+    () => { x.on = false; renderAll(); toast(`${x.n} disconnected. Orbit's access is deleted.`); });
+}
+function more(x) {
+  if (x.id === "canvas") { x.ago = "just now"; renderAll(); return toast("Canvas synced. Nothing new."); }
+  toast("In the real app you pick which calendars Orbit can see.");
+}
+function deleteAccount() {
+  const bg = modal(`<h2>Delete your account?</h2><p>This deletes your plans, routine, goals and notes, and Orbit's access to Canvas and your calendars. It can't be undone.</p>
+    <label class="fine" for="delc">Type delete to confirm</label><input id="delc" class="confirm" autocomplete="off">
+    <div class="acts"><button class="btn quiet" data-mc>Cancel</button><button class="btn danger" data-mok disabled>Delete account</button></div>`,
+    () => toast("This is a preview, so nothing was deleted."));
+  const ok = bg.querySelector("[data-mok]"), inp = bg.querySelector("#delc");
+  inp.addEventListener("input", () => ok.disabled = inp.value.trim().toLowerCase() !== "delete"); inp.focus();
+}
+
+// add
+const addIn = document.getElementById("add-in");
+document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement !== addIn) { e.preventDefault(); addIn.focus(); } });
+const isQuestion = v => /\?\s*$|^(can|could|should|would|what|how|when|why|is|am|do|does|will)\b|free time|what (should|to) do/i.test(v);
+const DAYNAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const AREA_WORDS = [[/\b(gym|lift|run|workout)/i, "gym"], [/taekwondo|tkd|sparring/i, "taekwondo"], [/danc|rehears/i, "dance"],
+  [/study|exam|final|homework|\bhw\b|problem set|pset|lecture|class|quiz|\blab\b/i, "school"], [/interview|applic|resume|cover letter|\bclub\b/i, "career"],
+  [/friend|dinner|party|\bcall\b|\bmom\b|\bdad\b|coffee|hang out/i, "friends"], [/guitar|film|photo|boulder|climb/i, "hobbies"]];
+// "gym sunday 10am 1h" -> { title: "Gym", a: "gym", day: 6, m: 600, d: 60 }
+function parseAdd(v) {
+  let t = ` ${v} `, day = null, next = false, m = null, d = null, r;
+  const take = re => { const x = t.match(re); if (x) t = t.slice(0, x.index) + " " + t.slice(x.index + x[0].length); return x; }; // cut the match itself, not an earlier copy of the same text
+  if (take(/\b(today|tonight)\b/i)) day = 3;
+  else if (take(/\btomorrow\b/i)) day = 4;
+  else if (r = take(/\b(next\s+)?(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i)) {
+    day = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].indexOf(r[2].slice(0, 3).toLowerCase()); next = !!r[1] || day < 3;
+  }
+  if (r = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)) m = (+r[1] % 12 + (r[3].toLowerCase() === "pm" ? 12 : 0)) * 60 + (+r[2] || 0);
+  else if (r = take(/\bat\s+(\d{1,2})(?::(\d{2}))?\b/i)) m = ((+r[1] < 8 ? 12 : 0) + +r[1]) * 60 + (+r[2] || 0);
+  if (r = take(/\b(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b/i)) d = Math.round(+r[1] * 60);
+  else if (r = take(/\b(?:for\s+)?(\d+)\s*(?:m|min|mins|minutes)\b/i)) d = +r[1];
+  if (m != null && day == null) day = m > NOW ? 3 : 4;
+  const title = t.replace(/\b(on|at|for)\b/gi, " ").replace(/\s+/g, " ").trim();
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), a: AREA_WORDS.find(([re]) => re.test(v))?.[1] ?? "self",
+    day, next, m, d: d ?? (/\b(call|email|text|reply)\b/i.test(v) ? 30 : 60), timed: m != null };
+}
+function planAdd(p) {
+  if (p.day == null) return { kind: "inbox" };
+  const list = p.next ? nextWeek : week, d = list[p.day], today = !p.next && p.day === 3;
+  const label = today ? "Today" : !p.next && p.day === 4 ? "Tomorrow" : `${p.next ? "Next " : ""}${DAYNAMES[p.day]}`;
+  let m = p.m;
+  if (m == null) {
+    for (let k = today ? Math.ceil(NOW / 30) * 30 : 540; k + p.d <= 22 * 60; k += 30)
+      if (!d.some(y => !y.cancel && y.s < k + p.d && k < y.e)) { m = k; break; }
+    if (m == null) return { kind: "full", label };
+  }
+  if (today && m < NOW) return { kind: "past", label };
+  const hit = d.find(y => !y.cancel && y.s < m + p.d && m < y.e);
+  return { kind: hit ? "clash" : "slot", d, m, label, hit };
+}
+const parseEl = document.getElementById("parse");
+function preview() {
+  const v = addIn.value.trim();
+  if (!v || v.length < 2) { parseEl.hidden = true; return; }
+  parseEl.hidden = false;
+  if (isQuestion(v)) { parseEl.innerHTML = `<span class="ph">Enter asks Orbit</span>`; return; }
+  const p = parseAdd(v), plan = planAdd(p);
+  const chip = h => `<span class="pchip">${h}</span>`;
+  let h = chip(`${dot(p.a)}${A[p.a][0]}`);
+  if (plan.kind === "inbox") h += `<span class="ph">Goes to your Inbox. Add a day or a time to schedule it.</span>`;
+  else if (plan.kind === "full") h += chip(plan.label) + `<span class="ph">No free ${len(p.d)} that day. Enter puts it in your Inbox.</span>`;
+  else if (plan.kind === "past") h += chip(plan.label) + `<span class="ph">That time has passed. Enter puts it in your Inbox.</span>`;
+  else {
+    h += chip(plan.label) + chip(`<span class="num">${clock(plan.m)} to ${clock(plan.m + p.d)}</span>`) + chip(len(p.d));
+    h += plan.kind === "clash" ? `<span class="ph">Overlaps ${esc(plan.hit.title)}. Enter puts it in your Inbox.</span>`
+      : `<span class="ph">${p.timed ? "" : "First free time. "}Enter to schedule</span>`;
+  }
+  parseEl.innerHTML = h;
+}
+addIn.addEventListener("input", preview);
+addIn.addEventListener("blur", () => setTimeout(() => parseEl.hidden = true, 150));
+addIn.addEventListener("focus", preview);
+document.getElementById("add").addEventListener("submit", e => {
+  e.preventDefault(); const v = addIn.value.trim(); if (!v) return;
+  addIn.value = ""; parseEl.hidden = true;
+  if (isQuestion(v)) return openAsk(v);
+  const p = parseAdd(v), plan = planAdd(p), item = { id: `n${Date.now()}`, title: p.title || v, a: p.a, d: p.d };
+  if (plan.kind === "slot") {
+    const blk = { s: plan.m, e: plan.m + p.d, title: item.title, a: p.a, task: true, fresh: Date.now(), item, from: "add" };
+    plan.d.push(blk); renderAll();
+    return toast(`Scheduled: ${item.title}, ${plan.label} ${clock(plan.m)}`, () => removeFrom(plan.d, blk));
+  }
+  inbox.unshift(item); renderAll();
+  toast(plan.kind === "clash" ? `Overlaps ${plan.hit.title}, so it's in your Inbox` : `Added to Inbox: ${item.title}`, () => removeFrom(inbox, item));
+});
+
+// me
+const bars = [["School", "school", 31], ["Taekwondo", "taekwondo", 14], ["Dance", "dance", 10.5], ["Career", "career", 4], ["Friends", "friends", 0], ["Gym", "gym", 0]];
+document.getElementById("bars").innerHTML = bars.map(([n, a, h]) => `
+  <li><span>${n}</span><span class="track"><i style="--c:${A[a][1]};width:${h / 31 * 100}%"></i></span><span class="h num">${h}h</span></li>`).join("");
+const habits = [
+  ["Taekwondo practice", "taekwondo", [1, 1, 1, 1, 1, 1], "6 weeks in a row"],
+  ["Gym, 3 times a week", "gym", [1, 1, 0, 1, 0, 0], "Last went Nov 24. Sunday 9:30am is open."],
+  ["See friends weekly", "friends", [1, 1, 1, 0, 0, 0], "Last 3 weeks missed. Sunday evening is open."],
+  ["Guitar", "hobbies", [1, 0, 0, 0, 0, 0], "Once in the last 6 weeks"],
+];
+// things Orbit noticed; you confirm them in Settings, Routine
+const noticed = [
+  { id: "lunch1", text: "Lunch usually happens around 1:00, not 12:30.", why: "You checked off lunch between 12:50 and 1:15 on 9 of the last 12 days.", yesl: "Use 1:00", nol: "Keep 12:30",
+    yes: () => { me.meals.Lunch = toM("13:00"); return "Lunch is now planned around 1:00."; } },
+  { id: "late", text: "You eat again after taekwondo.", why: "You added a late meal on 5 of the last 6 practice nights.", yesl: "Plan it", nol: "No thanks",
+    yes: () => { me.lateDinner = true; return "Added a late dinner after practice nights."; } },
+];
+const answered = {};
+function mealsSoFar() {
+  let ate = 0, all = 0; const skipped = [];
+  for (let i = 0; i <= 3; i++) planBasics(week[i], String(i)).forEach(x => {
+    if (x.kind !== "meal" || x.missing || (i === 3 && x.e > NOW)) return;
+    all++; if (x.state === "skipped") skipped.push(`${DAYS[i][0]} ${x.name.toLowerCase()}`); else ate++;
+  });
+  return { ate, all, skipped };
+}
+// me: goals, plus a one-line summary of the routine Orbit plans from
+function renderAbout() {
+  const f = mealsSoFar(), li = (a, n, pips, note) => `<li><span style="display:flex;gap:10px;align-items:center">${dot(a)}${n}</span>${pips}<span class="note num">${note}</span></li>`;
+  document.getElementById("habits").innerHTML =
+    li("self", "3 meals a day", "<span></span>", `This week: ${f.ate} of ${f.all} so far.${f.skipped.length ? ` Skipped ${f.skipped.join(", ")}.` : ""}`) +
+    habits.map(([n, a, p, note]) => li(a, n, `<span class="pips" aria-label="${p.filter(Boolean).length} of the last 6 weeks">${p.map(x => `<i class="${x ? "on" : ""}" style="--c:${A[a][1]}"></i>`).join("")}</span>`, note)).join("") +
+    li("hobbies", "Start bouldering after finals", "<span></span>", "An idea. Orbit will bring it up after your last final.");
+  document.getElementById("routinesum").innerHTML = `<b>Your routine</b><p class="num">Meals around ${clock(me.meals.Breakfast)}, ${clock(me.meals.Lunch)} and ${clock(me.meals.Dinner)}. In bed by ${clock(me.bed)}. ${Object.keys(me.walk).length} walking routes. Orbit plans the basics from this.</p><button class="btn quiet sm" data-settings="routine">Edit routine</button>`;
+}
+
+// settings: plain rows, one section at a time
+let sSec = "routine";
+const SECS = [["routine", "Routine"], ["places", "Places"], ["connections", "Connections"], ["privacy", "Data and privacy"]];
+const row = (lb, hint, ctl) => `<div class="srow"><span class="lb">${lb}${hint ? `<small>${hint}</small>` : ""}</span><span class="ctl">${ctl}</span></div>`;
+const tin = (key, m, label) => `<input type="time" class="num" data-me="${key}" value="${hhmm(m)}" step="900" aria-label="${label}">`;
+const sw = (key, on, label) => `<input type="checkbox" role="switch" class="switch" data-sw="${key}" ${on ? "checked" : ""} aria-label="${label}">`;
+const walkName = p => p.split("|").sort((a, b) => (b === "Home") - (a === "Home")).join(" to ");
+const SET = {
+  routine: () => `<h2 class="sec">Routine</h2><p class="lede">Orbit plans meals, walks and sleep around your classes and practices from these. Change anything and the rest of the week re-plans.</p>
+    ${noticed.filter(n => !answered[n.id]).map(n => `<div class="suggest"><span><b>${n.text}</b><small>${n.why}</small></span><span class="acts"><button class="btn sm" data-yes="${n.id}">${n.yesl}</button><button class="btn quiet sm" data-no="${n.id}">${n.nol}</button></span></div>`).join("")}
+    <div class="group"><h3>Meals</h3>
+      ${["Breakfast", "Lunch", "Dinner"].map(k => row(k, "", tin(k, me.meals[k], k))).join("")}
+      ${row("Protect meals", "You're trying to gain weight. Orbit tells you when a plan would push a meal out.", sw("protect", me.protect, "Protect meals"))}
+      ${row("Snack before taekwondo", "15 minutes, about an hour before practice.", sw("snack", me.snack, "Snack before taekwondo"))}
+      ${row("Late dinner after practice", "Once you're home on practice nights.", sw("lateDinner", me.lateDinner, "Late dinner after practice"))}</div>
+    <div class="group"><h3>Sleep and energy</h3>
+      ${row("In bed by", "Orbit keeps the hour before free to wind down.", tin("bed", me.bed, "In bed by"))}
+      ${row("Up at", "", tin("up", me.up, "Up at"))}
+      ${row("No heavy work after", "Orbit won't plan studying or calls later than this.", tin("heavy", me.heavy, "No heavy work after"))}</div>`,
+  places: () => `<h2 class="sec">Places</h2><p class="lede">Orbit adds the walk before anything that's somewhere else and tells you when to leave. Times come from walking directions, so fix any that are off.</p>
+    <div class="group"><h3>Walking times</h3>${Object.keys(me.walk).map(p => row(walkName(p), "", `<input type="number" class="num" data-walk="${p}" value="${me.walk[p]}" min="1" max="90" aria-label="${walkName(p)}, minutes">min`)).join("")}</div>
+    <button class="btn quiet sm" data-toast="In the real app you'd search for a place or an address.">Add a place</button>`,
+  connections: () => `<h2 class="sec">Connections</h2><p class="lede">Orbit only sees what you connect, and only the parts listed here. Disconnecting deletes Orbit's access right away.</p>
+    <div class="group">${conns.map(connRow).join("")}</div>`,
+  privacy: () => `<h2 class="sec">Data and privacy</h2><p class="lede">Your plans say a lot about your life. This is what happens to them.</p>
+    <div class="group"><h3>How Orbit handles your data</h3>
+      ${row("Only you can see it", "Your plans, routine and notes are stored in your account, encrypted. Nobody else can see them.", "")}
+      ${row("Never sold, no ads", "Orbit doesn't sell your data or show ads.", "")}
+      ${row("Error reports stay anonymous", "When something breaks, Orbit logs an ID and an error code, never titles, notes or names.", "")}</div>
+    <div class="group"><h3>AI</h3>
+      ${row("Suggestions and Ask Orbit", me.ai ? "To write a suggestion or answer a question, Orbit sends the parts of your schedule it needs to its AI model. They aren't used to train models." : "Off. Orbit still plans meals, walks and sleep, which don't use AI.", sw("ai", me.ai, "Suggestions and Ask Orbit"))}</div>
+    <div class="group"><h3>Your data</h3>
+      ${row("Download everything", "Your plans, routine, goals and notes as one file.", `<button class="btn quiet sm" data-toast="Preparing your file. It will be ready in a minute.">Download</button>`)}
+      ${row("Delete your account", "Deletes everything in Orbit and its access to Canvas and your calendars. This can't be undone.", `<button class="btn quiet sm danger-text" data-delacct>Delete account</button>`)}</div>`,
+};
+function renderSettings() {
+  document.getElementById("snav").innerHTML = SECS.map(([k, n]) => `<li><button data-sec="${k}" aria-current="${k === sSec}">${n}</button></li>`).join("");
+  document.getElementById("spanel").innerHTML = SET[sSec]();
+}
+function openSettings(sec) {
+  sSec = sec; closeSheets();
+  tabs.forEach(t => { t.setAttribute("aria-selected", false); t.tabIndex = -1; document.getElementById(t.getAttribute("aria-controls")).hidden = true; });
+  tabs[0].tabIndex = 0;
+  document.getElementById("settings").hidden = false; renderSettings();
+}
+document.addEventListener("click", e => { const t = e.target.closest("[data-settings]"); if (t) openSettings(t.dataset.settings); });
+document.getElementById("snav").addEventListener("click", e => { const b = e.target.closest("[data-sec]"); if (b) { sSec = b.dataset.sec; renderSettings(); } });
+const spanel = document.getElementById("spanel");
+spanel.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.walk) me.walk[t.dataset.walk] = Math.max(1, +t.value || 1);
+  else if (t.dataset.sw) me[t.dataset.sw] = t.checked;
+  else if (t.dataset.me && t.value) { const m = toM(t.value); if (t.dataset.me in me.meals) me.meals[t.dataset.me] = m; else me[t.dataset.me] = m; }
+  else return;
+  if (t.dataset.sw === "ai") { renderAll(); return toast(me.ai ? "Suggestions and Ask Orbit are on." : "AI is off. Meals, walks and sleep still plan themselves."); }
+  renderAll(true); toast("Re-planned today and the rest of the week.");
+});
+spanel.addEventListener("click", e => {
+  const y = e.target.closest("[data-yes]"), n = e.target.closest("[data-no]"), c = e.target.closest("[data-cn]");
+  if (y) { answered[y.dataset.yes] = true; const msg = noticed.find(x => x.id === y.dataset.yes).yes(); renderAll(); return toast(msg); }
+  if (n) { answered[n.dataset.no] = true; renderSettings(); return toast("Okay, keeping it as it is."); }
+  if (c) { const x = conns.find(k => k.id === c.dataset.id); return ({ on: connect, off: disconnect, more })[c.dataset.cn](x); }
+  if (e.target.closest("[data-delacct]")) deleteAccount();
+});
+
+// account menu
+const avatar = document.getElementById("avatar"), acctMenu = document.getElementById("acctmenu");
+function closeMenu() { acctMenu.hidden = true; avatar.setAttribute("aria-expanded", "false"); }
+avatar.addEventListener("click", () => { const open = acctMenu.hidden; closeMenu(); if (open) { acctMenu.hidden = false; avatar.setAttribute("aria-expanded", "true"); acctMenu.querySelector("button").focus(); } });
+document.addEventListener("click", e => { if (!e.target.closest(".acct")) closeMenu(); });
+
+
+// me: patterns
+const patterns = [
+  { s: "In weeks with a show or a competition, the gym and friends drop to zero.", ev: "3 of the last 3 times. The next one is the week of Jan 18.", act: ["Protect one gym slot that week", () => toast("Added Gym, Sunday Jan 24 at 11am")] },
+  { s: "You start Canvas work the day before it's due.", ev: "7 of your last 9 assignments. The 2 you started early got your best grades.", act: ["Start Systems PS6 today", () => { show(tabs[0]); const x = dues.find(d => d.id === "c2"); if (!x.planned) schedule(x); }] },
+  { s: "Mornings are when you get things done.", ev: "You finish 78% of what you plan before noon, and 31% of what you plan after 9pm.", act: null },
+];
+const PSRC = ["From 6 weeks of your calendar", "From Canvas due dates and when you checked work off", "From 6 weeks of check-offs"];
+document.getElementById("patterns").innerHTML = patterns.map((x, i) => `
+  <li><b>${x.s}</b><span class="ev">${x.ev}</span><span class="srcline">${PSRC[i]}</span>${x.act ? `<span><button class="linkbtn" data-pat="${i}">${x.act[0]}</button></span>` : ""}</li>`).join("");
+document.getElementById("patterns").addEventListener("click", e => { const b = e.target.closest("[data-pat]"); if (b) { patterns[b.dataset.pat].act[1](); b.replaceWith(Object.assign(document.createElement("span"), { className: "muted", textContent: "Done" })); } });
+
+// sheets
+const askEl = document.getElementById("ask"), dEl = document.getElementById("dsheet"), thread = document.getElementById("thread"), askIn = document.getElementById("askin");
+function closeSheets() {
+  if (cur && !dEl.hidden && !cur.title.trim()) { const w = whereIs(cur); if (w) removeFrom(w.d, cur); cur = null; renderAll(); }
+  askEl.hidden = dEl.hidden = true; closeModal(); closeMenu();
+}
+document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheets(); });
+document.getElementById("askbtn").addEventListener("click", () => openAsk());
+function openAsk(q) { if (!me.ai) return toast("Ask Orbit is off. Turn it on in Settings, Data and privacy."); dEl.hidden = true; askEl.hidden = false; if (q) answer(q); else askIn.focus(); }
+document.getElementById("askform").addEventListener("submit", e => { e.preventDefault(); const v = askIn.value.trim(); if (v) { askIn.value = ""; answer(v); } });
+
+// shortcut: canned answers so the preview can show the idea; the real app reasons over your data
+const replies = [
+  { re: /free time|what should|what to do|right now|bored|do today|not (really )?feeling/i, chip: "What should I do with my free time?", planner: true },
+  { re: /boulder|climb|hobby|new thing|start something|photograph/i, chip: "Could I start bouldering?", html: () => `
+    <p>Yes, but start after finals. Over the last 6 weeks, Sunday afternoon was free 5 times and Wednesday after 8pm 4 times.</p>
+    <ul><li>Two 1.5-hour sessions is 3 hours a week, about what guitar used to get.</li><li>You have competitions on 2 Saturdays in January. Keep those weekends light.</li><li>In heavy weeks you drop new habits first, so start with 1 session, not 2.</li></ul>`,
+    acts: [["Try 3 Sundays at 1pm", () => { week[6].push({ s: toM("13:00"), e: toM("14:30"), title: "Bouldering, first try", a: "hobbies", fresh: Date.now() }); renderAll(); return "Added Bouldering to Sundays at 1pm for 3 weeks. I'll ask how it went after the third."; }],
+           ["Ask me after finals", () => "Okay. I'll bring it up the day after your last final."]] },
+  { re: /party|jordan|go out|saturday/i, chip: "Can I still go to Jordan's party?", html: () => `
+    <p>You can, if you go late and leave early. Saturday is the regional open: weigh-in at 7:15am, and you'll be done around 5pm.</p>
+    <ul><li>Friday night is the showcase, so you'll be short on sleep going in.</li><li>Sunday is free until 11am, so you can sleep in.</li><li>You haven't seen friends in 19 days.</li></ul>`,
+    acts: [["Go from 9 to 11pm", () => { const p = week[5].find(x => x.title.startsWith("Jordan")); p.cancel = false; p.title = "Jordan's party, until 11"; p.fresh = Date.now(); renderAll(); return "Jordan's party is back on Saturday, 9 to 11pm. Sunday morning stays empty."; }],
+           ["Skip it", () => { inbox.unshift({ id: "i9", title: "Text Jordan about Saturday", a: "friends", d: 10, pref: { day: 6, m: 600 } }); renderAll(); return "Skipped. I added \"Text Jordan about Saturday\" to your Inbox."; }]] },
+  { re: /cook|meal/i, html: () => `
+    <p>Yes, and it would help with the lunches you skip. Sunday evening was free in 4 of the last 6 weeks.</p>
+    <ul><li>One 1.5-hour cook on Sunday covers about 4 lunches.</li><li>Pair it with "Buy groceries" from your Inbox, the same afternoon.</li><li>Start after finals. This Sunday is already your recovery day.</li></ul>`,
+    acts: [["Cook Sundays at 6:30pm", () => { week[6].push({ s: toM("18:30"), e: toM("20:00"), title: "Cook for the week", a: "self", fresh: Date.now() }); renderAll(); return "Added \"Cook for the week\" to Sunday at 6:30pm."; }],
+           ["Not yet", () => "Okay. It stays in your ideas."]] },
+  { re: /week|how did|how am i|recap|doing/i, chip: "How is my week going?", html: () => `
+    <p>It's your heaviest week in 6 weeks: 59.5 hours planned, most of it school and the stage.</p>
+    <ul><li>You finished 18 of the 23 things you planned. Everything you missed was after 9pm.</li><li>Taekwondo held steady. Friends and the gym got nothing.</li><li>Next week is lighter: 34 hours planned so far.</li></ul>`,
+    acts: [["Open my stats", () => { show(tabs[4]); closeSheets(); return "Opened Me."; }]] },
+];
+let qn = 0; const pending = {};
+function answer(q) {
+  const r = replies.find(r => r.re.test(q));
+  if (r?.planner) {
+    thread.insertAdjacentHTML("beforeend", `<div class="q">${esc(q)}</div><div class="a planner" data-planner></div>`);
+    const el = thread.lastElementChild; el._p = { ...(wantSlot ?? { day: -1, s: -1 }), mood: moodOf(q) }; wantSlot = null;
+    renderPlanner(el); thread.scrollTop = thread.scrollHeight; return;
+  }
+  const acts = r?.acts ?? [];
+  const id = `q${qn++}`; acts.forEach((a, i) => pending[`${id}-${i}`] = a[1]);
+  thread.insertAdjacentHTML("beforeend", `<div class="q">${esc(q)}</div><div class="a">${r ? r.html()
+    : `<p>I can't answer that in this preview. In the real app I'd answer it from your calendar, Canvas and the last 6 weeks.</p><p class="fine">Try one of the questions below.</p>`}
+    ${acts.length ? `<div class="acts">${acts.map((a, i) => `<button class="btn ${i ? "quiet" : ""} sm" data-act="${id}-${i}">${a[0]}</button>`).join("")}</div>` : ""}</div>`);
+  thread.scrollTop = thread.scrollHeight;
+}
+thread.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const msg = pending[b.dataset.act](); const box = b.parentElement;
+  box.replaceWith(Object.assign(document.createElement("p"), { className: "result", textContent: msg }));
+});
+document.getElementById("chips").innerHTML = replies.map((r, i) => r.chip ? `<button class="chip" data-chip="${i}">${r.chip}</button>` : "").join("");
+document.getElementById("chips").addEventListener("click", e => { const c = e.target.closest("[data-chip]"); if (c) answer(replies[c.dataset.chip].chip); });
+
+// free time: Orbit offers a few things that fit this slot, this day and how you feel, each one tap to add
+let wantSlot = null;
+const MOODS = [["any", "Anything"], ["focus", "Focused"], ["low", "Low energy"], ["social", "Social"]];
+const moodOf = q => /not (really )?feeling|tired|meh|lazy|low|exhausted/i.test(q) ? "low" : /social|friends|people|club|go out/i.test(q) ? "social" : /study|focus|productive/i.test(q) ? "focus" : "any";
+const CLUBS = [
+  { t: "Board game night", day: 5, s: toM("20:00"), e: toM("22:00"), a: "friends", why: "8 to 10pm at the student center. Low-key, if you have energy left after the open." },
+  { t: "Climbing club, beginner session", day: 6, s: toM("13:00"), e: toM("14:30"), a: "hobbies", why: "1 to 2:30pm at the rec center. You've wanted to try bouldering, and this one is for beginners." },
+];
+const IDEAS = [
+  { id: "review", a: "school", mood: ["focus"], base: 5, t: "Light review: chapters 6 and 7", d: sl => Math.min(35, sl.e - sl.s - 10),
+    fit: (sl, c) => !!c.exam, why: (sl, c) => `${c.exam.title} is at ${clock(c.exam.s)}. Go over what you already know instead of starting something new.` },
+  { id: "rest", a: "self", mood: ["low"], base: 3, t: "Rest, phone away", d: () => 25,
+    fit: (sl, c) => !!c.exam || sl.day === 5, why: (sl, c) => c.exam ? "A calm half hour before a 2-hour exam does more than one more chapter." : "You'll have competed all day. Recovery counts too." },
+  { id: "walk", a: "self", mood: ["low"], base: 2, t: "Walk outside", d: () => 20,
+    fit: sl => sl.day === 3, why: () => "You've been studying since 9. Twenty minutes outside clears your head before the exam." },
+  { id: "ps6", a: "school", mood: ["focus"], base: 4, t: "Start Systems problem set 6", d: sl => Math.min(90, sl.e - sl.s),
+    fit: (sl, c) => !c.exam && sl.day <= 4 && sl.e - sl.s >= 60 && !dues.find(x => x.id === "c2").planned, why: () => "Due Friday at 11:59pm. The 2 assignments you started early got your best grades." },
+  { id: "guitar", a: "hobbies", mood: ["low", "any"], base: 3, t: "Guitar", d: () => 45,
+    fit: (sl, c) => c.exam ? "Not right before your final. Sunday evening is open." : sl.e - sl.s >= 45, why: () => "41 days since you last played. 45 minutes restarts it, and it doesn't take much energy." },
+  { id: "gym", a: "gym", mood: ["focus", "any"], base: 3, t: "Gym", d: () => 75,
+    fit: (sl, c) => c.exam ? false : sl.day === 5 ? "Not after the regional open. Your body needs the rest." : sl.e - sl.s >= 95, why: () => "9 days since you went. One session gets the habit back." },
+  { id: "text", a: "friends", mood: ["social"], base: 1, t: "Text Sam and Priya about Sunday dinner", d: () => 10,
+    fit: () => !slip[1].planned, why: () => "19 days since you saw them. Sunday 6:30pm is open." },
+];
+function freeSlots() { // the free stretches of 45 minutes or more from now to Sunday, between 9am and 10pm
+  const out = [];
+  for (let i = 3; i < 7; i++) {
+    const busy = [...week[i].filter(x => !x.cancel), ...planBasics(week[i], String(i)).filter(x => x.s != null && x.kind !== "wind")].sort((a, b) => a.s - b.s);
+    let c = i === 3 ? Math.ceil(NOW / 15) * 15 : 9 * 60;
+    for (const b of [...busy, { s: 22 * 60, e: 22 * 60 }]) { const e = Math.min(b.s, 22 * 60); if (e - c >= (i === 3 ? 45 : 100)) out.push({ day: i, s: c, e }); c = Math.max(c, b.e); }
+  }
+  return out;
+}
+function ideasFor(sl, mood) {
+  const next = week[sl.day].filter(x => !x.cancel && x.s >= sl.e).sort((a, b) => a.s - b.s)[0];
+  const c = { exam: next && /final|exam/i.test(next.title) && next.s - sl.e <= 30 ? next : null };
+  const all = [...IDEAS, ...CLUBS.filter(k => k.day === sl.day && k.s >= sl.s && k.e <= sl.e).map((k, i) => ({ id: `club${i}`, a: k.a, mood: ["social"], base: 2, t: k.t, d: () => k.e - k.s, at: k.s,
+    fit: () => mood === "low" ? "You said you're not feeling it. It runs every week, so there's always the next one." : true, why: () => k.why }))];
+  const ok = [], notes = [];
+  for (const x of all) {
+    const f = x.fit(sl, c);
+    if (typeof f === "string") { if (mood === "any" || x.mood.includes(mood)) notes.push({ t: x.t, why: f }); continue; }
+    if (!f) continue;
+    ok.push({ ...x, d: x.d(sl), why: x.why(sl, c), score: x.base + (mood === "any" ? 0 : x.mood.includes(mood) ? 5 : -2) });
+  }
+  return { c, top: ok.sort((p, q) => q.score - p.score).slice(0, 3), notes: notes.slice(0, 2) };
+}
+const rng = (a, b) => (clock(a).slice(-2) === clock(b).slice(-2) ? clock(a).slice(0, -2) : clock(a)) + "–" + clock(b); // 1–2:50pm
+const slotName = sl => `${sl.day === 3 ? "Today" : DAYS[sl.day][0]} ${rng(sl.s, sl.e)}`;
+function renderPlanner(el) {
+  const p = el._p, slots = freeSlots();
+  if (!slots.length) { el.innerHTML = "<p>There's no free stretch of 45 minutes left this week.</p>"; return; }
+  const sl = slots.find(x => x.day === p.day && x.s <= p.s && p.s < x.e) ?? slots.find(x => x.day === p.day && x.e > p.s) ?? slots[0]; p.day = sl.day; p.s = sl.s;
+  const { c, top, notes } = ideasFor(sl, p.mood);
+  el._ideas = top.map(x => ({ ...x, day: sl.day, at: x.at ?? sl.s }));
+  const lead = `${sl.day === 3 ? "Today" : DAYNAMES[sl.day]}, ${clock(sl.s)} to ${clock(sl.e)} is free${c.exam ? `, right before ${esc(c.exam.title)}` : ""}.` +
+    ({ any: "", focus: " This is the most useful way to spend it.", low: " Low energy is fine. None of these ask much of you.", social: " This is what's social." })[p.mood];
+  el.innerHTML = `<p>${lead}</p>
+    <div class="pgroup"><span>When</span><div class="chips">${slots.map(x => `<button class="chip num" data-pslot="${x.day}-${x.s}" aria-pressed="${x === sl}">${slotName(x)}</button>`).join("")}</div></div>
+    <div class="pgroup"><span>How you feel</span><div class="chips">${MOODS.map(([k, n]) => `<button class="chip" data-pmood="${k}" aria-pressed="${k === p.mood}">${n}</button>`).join("")}</div></div>
+    <ul class="ideas2">${el._ideas.map((x, i) => `<li>${dot(x.a)}<span><b>${esc(x.t)}</b> <span class="muted num">${len(x.d)}</span><small>${x.why}</small></span>
+      <button class="btn ${i ? "quiet" : ""} sm num" data-padd="${i}">Add at ${clock(x.at)}</button></li>`).join("")}</ul>
+    ${notes.length ? `<p class="fine">${notes.map(n => `<b>${esc(n.t)}:</b> ${n.why}`).join("<br>")}</p>` : ""}`;
+}
+thread.addEventListener("click", e => {
+  const el = e.target.closest("[data-planner]"); if (!el) return;
+  const ps = e.target.closest("[data-pslot]"), pm = e.target.closest("[data-pmood]"), pa = e.target.closest("[data-padd]");
+  if (ps) { const [d, m] = ps.dataset.pslot.split("-").map(Number); el._p.day = d; el._p.s = m; }
+  if (pm) el._p.mood = pm.dataset.pmood;
+  if (pa) {
+    const x = el._ideas[+pa.dataset.padd], list = week[x.day], it = { s: x.at, e: x.at + x.d, title: x.t, a: x.a, task: true, fresh: Date.now() };
+    list.push(it); renderAll();
+    toast(`Added ${x.t}, ${x.day === 3 ? "" : DAYS[x.day][0] + " "}${clock(x.at)}`, () => { removeFrom(list, it); renderPlanner(el); });
+  }
+  if (ps || pm || pa) renderPlanner(el);
+});
+
+// calendar editing, like Google Calendar: drag a block to move it (across days in Week),
+// drag its bottom edge to resize, click or drag on empty space to create
+const snap = m => Math.round(m / 15) * 15;
+let drag = null;
+function colInfo(col) {
+  if (col.classList.contains("tl")) return { list: W(vw)[vi], px: 1, day: vi, off: vw * 7 };
+  const i = +col.dataset.day; return { list: W(wk)[i], px: PXW, day: i, off: wk * 7 };
+}
+document.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || e.target.closest(".check, button, input, select, textarea")) return;
+  const col = e.target.closest(".tl, .wcol"); if (!col) return;
+  const au = e.target.closest("[data-auto]");
+  if (au) { drag = { col, el: au, auto: au.dataset.auto, s0: +au.dataset.s, info: colInfo(col), x0: e.clientX, y0: e.clientY, top: 0, mode: "auto", moved: false }; return; }
+  const el = e.target.closest("[data-ev]");
+  drag = { col, el, x: el && findEv(el.dataset.ev), info: colInfo(col), x0: e.clientX, y0: e.clientY, top: col.getBoundingClientRect().top,
+    mode: !el ? "create" : e.target.closest(".rz") ? "resize" : "move", moved: false };
+});
+document.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0, { info, x, el } = drag;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  if (!drag.moved) { drag.moved = true; document.body.classList.add("caldrag"); }
+  if (drag.mode === "auto") { el.classList.add("lifted"); el.style.transform = `translateY(${dy}px)`; return; }
+  if (drag.mode === "create") {
+    const a = snap(H0 + (drag.y0 - drag.top) / info.px), b = snap(H0 + (e.clientY - drag.top) / info.px);
+    drag.s = Math.min(a, b); drag.e = Math.max(a, b, drag.s + 15);
+    if (!drag.ghost) { drag.ghost = Object.assign(document.createElement("div"), { className: "ghost num" }); drag.col.appendChild(drag.ghost); }
+    Object.assign(drag.ghost.style, { top: `${(drag.s - H0) * info.px}px`, height: `${(drag.e - drag.s) * info.px}px` });
+    drag.ghost.textContent = `${clock(drag.s)} to ${clock(drag.e)}`;
+    return;
+  }
+  if (locked(x)) return;
+  const lab = el.querySelector(".bm, .wt"); el.classList.add("lifted");
+  if (drag.mode === "move") {
+    el.style.transform = `translate(${info.px === 1 ? 0 : dx}px, ${dy}px)`;
+    const ns = snap(x.s + dy / info.px); if (lab) lab.textContent = `${clock(ns)} to ${clock(ns + x.e - x.s)}`;
+  } else {
+    const ne = Math.max(x.s + 15, snap(x.e + dy / info.px));
+    el.style.height = `${(ne - Math.max(x.s, H0)) * info.px - 2}px`; if (lab) lab.textContent = `${clock(x.s)} to ${clock(ne)}`;
+  }
+});
+document.addEventListener("pointerup", e => {
+  if (!drag) return;
+  const d0 = drag, { info, x, el } = d0; drag = null; document.body.classList.remove("caldrag"); d0.ghost?.remove();
+  if (d0.mode === "auto") {
+    if (!d0.moved) return openAuto(d0.auto);
+    const k = d0.auto, was = over[k], ns = Math.min(Math.max(snap(d0.s0 + (e.clientY - d0.y0) / info.px), H0), 24 * 60 - 30);
+    over[k] = ns; noteSkip = k; renderAll();
+    return toast(`Moved ${k.split("-")[1].toLowerCase()} to ${clock(ns)}. Orbit keeps it there.`, () => { if (was == null) delete over[k]; else over[k] = was; });
+  }
+  if (d0.mode === "create") {
+    const s = d0.moved ? d0.s : Math.floor((H0 + (d0.y0 - d0.top) / info.px) / 30) * 30, end = d0.moved ? d0.e : s + 60;
+    const nx = { s, e: Math.min(end, 24 * 60), title: "", a: "self", task: true, fresh: Date.now() };
+    info.list.push(nx); renderAll(); return openDetail(nx, true);
+  }
+  if (!d0.moved) return openDetail(x);
+  if (locked(x)) { renderAll(); return toast(x.cancel ? "That's cancelled. Ask Orbit if you want it back." : `${x.title} is set by ${x.src.split(",")[0]}, so it can't move here.`); }
+  const before = { s: x.s, e: x.e, list: info.list }, dy = e.clientY - d0.y0;
+  let list = info.list, target = info, msg;
+  if (d0.mode === "move") {
+    if (info.px !== 1) { el.style.visibility = "hidden"; const c = document.elementFromPoint(e.clientX, e.clientY)?.closest(".wcol"); if (c) { target = colInfo(c); list = target.list; } }
+    const dur = x.e - x.s, ns = Math.min(Math.max(snap(x.s + dy / info.px), H0), 24 * 60 - dur);
+    x.s = ns; x.e = ns + dur; if (list !== info.list) { removeFrom(info.list, x); list.push(x); }
+    msg = `Moved ${x.title || "it"} to ${target.list === info.list ? "" : `${DAYS[target.day][0]} `}${clock(ns)}`;
+  } else {
+    x.e = Math.min(24 * 60, Math.max(x.s + 15, snap(x.e + dy / info.px)));
+    msg = `${x.title || "It"} now ends at ${clock(x.e)}`;
+  }
+  const hit = list.find(y => y !== x && !y.cancel && y.s < x.e && x.s < y.e);
+  renderAll();
+  toast(hit ? `${msg}. It overlaps ${hit.title}.` : msg, () => { x.s = before.s; x.e = before.e; if (list !== before.list) { removeFrom(list, x); before.list.push(x); } });
+});
+document.addEventListener("keydown", e => { const a = e.target.closest?.("[data-auto]"); if (a && e.target === a && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openAuto(a.dataset.auto); } });
+document.addEventListener("pointercancel", () => { if (drag) { drag.ghost?.remove(); drag = null; document.body.classList.remove("caldrag"); renderAll(); } });
+
+// details: works for any block, today or any day of the week
+let cur = null;
+function whereIs(b) {
+  for (const [w, list] of Object.entries(weeks)) { const i = list.findIndex(d => d.includes(b)); if (i > -1) return { d: list[i], i, w: +w, off: w * 7 }; }
+}
+function dayLabel(b) { const w = whereIs(b); return isToday(w.w, w.i) ? "Today" : `${DAYS[w.i][0]}, ${fmt(dateOf(w.w, w.i))}`; }
+function openDetail(b, created = false) {
+  cur = b; curAuto = null; askEl.hidden = true; dEl.hidden = false;
+  const lock = locked(b), dis = lock ? "disabled" : "";
+  document.getElementById("dhead").innerHTML = `<span style="display:flex;gap:8px;align-items:center;font-weight:500">${dot(b.a)}${created ? "New event" : A[b.a][0]}</span>`;
+  document.getElementById("dbody").innerHTML = `
+    <label for="d-title" class="sr">Title</label><input class="ttl" id="d-title" value="${esc(b.title)}" placeholder="Add a title" ${dis}>
+    ${lock ? `<p class="lockline">${b.cancel ? "Cancelled." : `Set by ${esc(b.src.split(",")[0])}. Change it there.`}</p>` : ""}
+    <dl class="kv">
+      <dt>Day</dt><dd>${dayLabel(b)}</dd>
+      <dt>Time</dt><dd class="num"><input type="time" id="d-s" step="900" value="${hhmm(b.s)}" aria-label="Starts" ${dis}> to <input type="time" id="d-e" step="900" value="${hhmm(b.e)}" aria-label="Ends" ${dis}><span class="muted">${len(b.e - b.s)}</span></dd>
+      <dt>Place</dt><dd><select id="d-loc" aria-label="Place" ${dis}><option value="">Anywhere</option>${PLACES.map(pl => `<option ${locOf(b) === pl ? "selected" : ""}>${pl}</option>`).join("")}</select>${locOf(b) ? `<span class="muted">Orbit adds the walk</span>` : ""}</dd>
+      <dt>Area</dt><dd><select id="d-a" aria-label="Area" ${dis}>${Object.keys(A).map(k => `<option value="${k}" ${k === b.a ? "selected" : ""}>${A[k][0]}</option>`).join("")}</select></dd>
+      <dt>Notes</dt><dd><textarea id="d-note" rows="2" placeholder="Add notes" aria-label="Notes" ${dis}>${esc(b.note ?? "")}</textarea></dd>
+      <dt>From</dt><dd>${b.src ? esc(b.src) : b.item ? "You scheduled it in Orbit" : created ? "You, just now" : "Your plan"}</dd></dl>
+    <div class="acts">${b.task && !created ? `<button class="btn sm" data-d="done">${b.done ? "Mark not done" : "Mark done"}</button>` : ""}
+      ${created ? `<button class="btn sm" data-d="save">Save</button>` : ""}
+      ${b.item ? `<button class="btn quiet sm" data-d="un">Unschedule</button>` : ""}
+      ${lock ? "" : `<button class="btn quiet sm" data-d="del">Delete</button>`}
+      ${b.cancel ? `<button class="btn quiet sm" data-d="ask">Ask Orbit about it</button>` : ""}</div>`;
+  if (created) document.getElementById("d-title").focus();
+}
+const dbody = document.getElementById("dbody");
+let curAuto = null;
+function dayOfKey(k) {
+  const d = k.split("-")[0], [w, i] = d[0] === "n" ? [1, +d.slice(1)] : d[0] === "w" ? (([a, b]) => [a[0] === "m" ? -a.slice(1) : +a, +b])(d.slice(1).split("_")) : [0, +d];
+  return [W(w)[i], d, isToday(w, i) ? "Today" : `${DAYS[i][0]}, ${fmt(dateOf(w, i))}`];
+}
+function openAuto(k) {
+  const [list, d, label] = dayOfKey(k), x = planBasics(list, d).find(y => y.key === k); if (!x || x.missing) return;
+  cur = null; curAuto = k; askEl.hidden = true; dEl.hidden = false;
+  const clash = x.pref != null && list.find(y => !y.cancel && y.s < x.pref + 30 && x.pref < y.e);
+  const why = over[k] != null ? "You moved it here, so Orbit keeps it here." : x.why ? `You eat a snack ${x.why}.` : clash ? `Your usual time is ${clock(x.pref)}, but ${esc(clash.title)} is then. This is the closest free half hour.` : "It's your usual time, and you're free.";
+  document.getElementById("dhead").innerHTML = `<span style="display:flex;gap:8px;align-items:center;font-weight:500">${dot("self")}Planned by Orbit</span>`;
+  dbody.innerHTML = `<h2 class="big">${x.name}</h2>
+    <p class="lockline">From your routine in Settings. It moves by itself when your plans change.</p>
+    <dl class="kv"><dt>When</dt><dd class="num">${label}, ${clock(x.s)} to ${clock(x.e)}</dd><dt>Why here</dt><dd>${why}</dd></dl>
+    <div class="acts"><button class="btn sm" data-ad="done">${x.state === "done" ? "Ate it" : "I ate"}</button><button class="btn quiet sm" data-ad="skip">${x.state === "skipped" ? "Skipped" : "Skip it"}</button>
+      ${over[k] != null ? `<button class="btn quiet sm" data-ad="reset">Back to automatic</button>` : ""}</div>
+    <p class="how" style="margin-top:16px">Drag it on the calendar to pick another time.</p>`;
+}
+dbody.addEventListener("click", e => {
+  const b = e.target.closest("[data-ad]"); if (!b || !curAuto) return;
+  const k = curAuto, was = mealState[k], wo = over[k];
+  if (b.dataset.ad === "done") mealState[k] = "done";
+  if (b.dataset.ad === "skip") mealState[k] = "skipped";
+  if (b.dataset.ad === "reset") delete over[k];
+  renderAll(); openAuto(k);
+  toast(b.dataset.ad === "reset" ? "Back to automatic" : b.dataset.ad === "done" ? `Ate ${k.split("-")[1].toLowerCase()}` : `Skipped ${k.split("-")[1].toLowerCase()}. Orbit will plan around it.`,
+    () => { if (was) mealState[k] = was; else delete mealState[k]; if (wo != null) over[k] = wo; });
+});
+dbody.addEventListener("input", e => { if (e.target.id === "d-title" && cur) { cur.title = e.target.value; renderAll(); } });
+dbody.addEventListener("keydown", e => { if (e.target.id === "d-title" && e.key === "Enter") { e.preventDefault(); if (cur.title.trim()) closeSheets(); } });
+dbody.addEventListener("change", e => {
+  const b = cur; if (!b || locked(b)) return; const v = e.target.value;
+  if (e.target.id === "d-s" && v) { const dur = b.e - b.s; b.s = toM(v); b.e = Math.min(b.s + dur, 24 * 60); }
+  if (e.target.id === "d-e" && v && toM(v) > b.s) b.e = toM(v);
+  if (e.target.id === "d-a") b.a = v;
+  if (e.target.id === "d-loc") b.loc = v;
+  if (e.target.id === "d-note") b.note = v.trim() || undefined;
+  if (e.target.id === "d-title") return;
+  renderAll(); openDetail(b);
+});
+document.getElementById("dbody").addEventListener("click", e => {
+  const a = e.target.closest("[data-d]"); if (!a) return; const b = cur;
+  if (a.dataset.d === "ask") return openAsk("Can I still go to Jordan's party?");
+  if (a.dataset.d === "save") { if (!b.title.trim()) return document.getElementById("d-title").focus(); closeSheets(); return toast(`Added ${b.title}, ${clock(b.s)}`); }
+  if (a.dataset.d === "del") { const w = whereIs(b); removeFrom(w.d, b); cur = null; closeSheets(); renderAll(); return toast(`Deleted: ${b.title}`, () => w.d.push(b)); }
+  if (a.dataset.d === "done") { b.done = !b.done; renderAll(); openDetail(b); if (b.done) toast(`Done: ${b.title}`, () => { b.done = false; }); return; }
+  const w = whereIs(b), back = b.from === "pool" ? pool : inbox, was = b.item.planned;
+  removeFrom(w.d, b);
+  if (b.from === "due") delete b.item.planned; else back.push(b.item);
+  closeSheets(); renderAll();
+  toast(`Unscheduled: ${b.title}`, () => { w.d.push(b); if (b.from === "due") b.item.planned = was; else removeFrom(back, b.item); });
+});
+
+// the orbit mark from the logo, reused as the "now" marker
+const ORB = cls => `<svg class="omark ${cls}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.6" fill="var(--surface)" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/><circle cx="14.7" cy="5.3" r="2.3" fill="currentColor"/></svg>`;
+// now strip: what's happening, how long is left, and the next thing to do
+function renderNow(basics) {
+  const items = [...blocks.filter(b => !b.cancel).map(b => ({ s: b.s, e: b.e, t: b.title || "New event", a: b.a })),
+    ...basics.filter(x => x.kind === "meal" && !x.missing && x.state !== "skipped").map(x => ({ s: x.s, e: x.e, t: x.name, a: "self", meal: true }))].sort((p, q) => p.s - q.s);
+  const cur = items.find(x => x.s <= NOW && NOW < x.e), nxt = items.find(x => x.s >= (cur ? cur.e : NOW));
+  const lv = basics.find(x => x.kind === "walk" && x.before && x.s >= NOW);
+  const nm = x => x.meal ? x.t.toLowerCase() : esc(x.t);
+  document.getElementById("nowbar").innerHTML = (cur
+    ? `${ORB("")}<span class="nl">Now</span><b>${esc(cur.t)}</b><span>${len(cur.e - NOW)} left</span><span class="prog" aria-hidden="true"><i style="--c:${A[cur.a][1]};width:${(NOW - cur.s) / (cur.e - cur.s) * 100}%"></i></span>`
+    : `${ORB("")}<span class="nl">Now</span><b>Free</b>${nxt ? `<span>until ${clock(nxt.s)}</span>` : ""}`) +
+    `<span class="then">${nxt ? `Then <b>${nm(nxt)}</b> at ${clock(nxt.s)}.` : "Nothing else today."}${lv ? ` <span class="${lv.tight ? "late" : ""}">Leave at ${clock(lv.s)} for ${esc(lv.to)}${lv.tight ? ", you'd be late" : ""}.</span>` : ""}</span>`;
+}
+
+// re-plan motion: when anything changes, blocks glide from where they were to where Orbit put them,
+// and a meal Orbit moved says where it came from
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let noteSkip = null; // the meal you dragged yourself gets no "moved" note
+const CAL = "#tl [data-ev], #tl [data-auto], #wgrid [data-ev], #wgrid [data-auto]";
+const keyOf = el => (el.closest("#tl") ? "t" : "w") + (el.dataset.ev ?? `a${el.dataset.auto}`);
+function snapCal() {
+  const m = new Map();
+  document.querySelectorAll(CAL).forEach(el => { if (!el.offsetParent) return; const r = el.getBoundingClientRect(); m.set(keyOf(el), { x: r.left, y: r.top, h: r.height, s: +el.dataset.s }); });
+  return m;
+}
+function playCal(before) {
+  const skip = noteSkip; noteSkip = null;
+  if (!before.size || calm.matches) return;
+  document.querySelectorAll(CAL).forEach(el => {
+    if (!el.offsetParent) return;
+    const k = keyOf(el), b = before.get(k), r = el.getBoundingClientRect(), today = k[0] === "t" && el.dataset.auto;
+    if (!b) { if (today) note(el, "Fit in by Orbit"); return; }
+    const dx = b.x - r.left, dy = b.y - r.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(b.h - r.height) < 1) return;
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)`, height: `${b.h}px` }, { transform: "none", height: `${r.height}px` }], { duration: 480, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    if (today && b.s !== +el.dataset.s && el.dataset.auto !== skip) note(el, `Moved from ${clock(b.s)}`);
+  });
+}
+function note(el, text) {
+  const n = Object.assign(document.createElement("span"), { className: "mnote", textContent: text });
+  (el.querySelector(".autotag") ?? el.lastElementChild).before(n); setTimeout(() => n.remove(), 4000);
+}
+const renderCal = renderAll;
+renderAll = (...a) => { const before = snapCal(); renderCal(...a); playCal(before); };
+
+renderSlip(); renderAll();
+const wantSet = new URLSearchParams(location.search).get("settings"); if (wantSet) openSettings(wantSet);
+document.querySelector(".wk").scrollLeft = 44 + 3 * 128 - 8; // phone: start the week on today
+document.getElementById("tlwrap").scrollTop = 0; // shortcut: NOW is fixed at 11:20, so the top of the day already shows it
+</script>
+</body>
+</html>
