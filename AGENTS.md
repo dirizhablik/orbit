@@ -46,7 +46,8 @@ changing an area:
 7. **Realistic planning**: free time does not have to become productive time.
 8. **Extensibility**: AI and integrations plug in later without a rewrite.
 
-Never assume the user is a student. Domain names stay neutral.
+Orbit is built for university students first. Keep domain names general (life area, task,
+event) so it can grow beyond them.
 
 ## Architecture boundaries
 
