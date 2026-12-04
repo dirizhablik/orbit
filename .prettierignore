@@ -9,5 +9,6 @@ next-env.d.ts
 .impeccable
 .superpowers
 learn
-docs
 CLAUDE.md
+docs/design/prototype.html
+docs/superpowers
