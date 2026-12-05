@@ -21,7 +21,7 @@ describe("POST /auth/sign-out", () => {
     const res = await POST(
       new NextRequest("http://localhost:3000/auth/sign-out", { method: "POST" }),
     );
-    expect(signOut).toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
     expect([303, 307]).toContain(res.status);
     expect(res.headers.get("location")).toBe("http://127.0.0.1:3100/sign-in");
   });

@@ -28,6 +28,13 @@ test.describe("HTTP security baseline", () => {
     expect(body).toEqual({ status: "ok", environment: "test", version: expect.any(String) });
   });
 
+  test("export requires a session", async ({ request }) => {
+    const response = await request.get("/api/export", { headers: { cookie: "" } });
+    expect(response.status()).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthenticated" });
+    expect(response.headers()["cache-control"]).toContain("no-store");
+  });
+
   test("CSP has a nonce and no unsafe-inline for scripts", async ({ request }) => {
     const csp = (await request.get("/sign-in")).headers()["content-security-policy"] ?? "";
     const scriptSrc = /script-src([^;]*)/.exec(csp)?.[1] ?? "";

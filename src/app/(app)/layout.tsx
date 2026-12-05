@@ -4,13 +4,21 @@ import { connection } from "next/server";
 import { AddBar } from "@/components/layout/add-bar";
 import { FirstRun } from "@/components/layout/first-run";
 import { TopBar } from "@/components/layout/top-bar";
+import { DomainError } from "@/modules/shared/domain";
 import { isSignedIn, loadProfile } from "./data";
 
 // Signed-in pages read cookies and the database per request; they are never prerendered.
 export const instant = false;
 
 async function Chrome() {
-  const profile = await loadProfile();
+  let profile;
+  try {
+    profile = await loadProfile();
+  } catch (e) {
+    // Account deleted on another device: this session's JWT is valid until it expires.
+    if (!(e instanceof DomainError && e.code === "not_found")) throw e;
+  }
+  if (!profile) redirect("/sign-in"); // outside the try: redirect() throws
   return (
     <>
       <TopBar displayName={profile.displayName} />
