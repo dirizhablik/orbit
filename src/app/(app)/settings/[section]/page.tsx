@@ -2,21 +2,41 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { AccountForm } from "@/components/settings/account-form";
+import { ConnectionsPanel } from "@/components/settings/connections-panel";
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
-import { loadProfile } from "../../data";
+import { InstantSchema } from "@/modules/shared/domain";
+import { loadConnections, loadLifeAreas, loadProfile } from "../../data";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsSectionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ section: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { section } = await params;
   if (section === "privacy") return <PrivacyPanel />;
-  if (section !== "account") notFound();
+  if (section !== "account" && section !== "connections") notFound();
 
   await connection(); // auth reads the clock
+  if (section === "connections") {
+    const [{ error, picked }, connections, areas] = await Promise.all([
+      searchParams,
+      loadConnections(),
+      loadLifeAreas(),
+    ]);
+    return (
+      <ConnectionsPanel
+        connections={connections}
+        areas={areas.map(({ id, name }) => ({ id, name }))}
+        now={InstantSchema.parse(new Date().toISOString())}
+        errorCode={typeof error === "string" ? error : null}
+        picked={picked === "google"}
+      />
+    );
+  }
   const profile = await loadProfile();
   // The default zone (UTC) is not always in the platform list, so always include the current one.
   const zones = Intl.supportedValuesOf("timeZone");

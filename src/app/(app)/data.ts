@@ -15,6 +15,7 @@ import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-re
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
+import { getConnectionsView } from "@/modules/integrations/application/views";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
 
@@ -85,6 +86,11 @@ export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDep
 
 export async function loadProfile() {
   return getProfile(await getActor(), await deps());
+}
+
+/** Reads rows only (no secrets), so it works on a server without the encryption key too. */
+export async function loadConnections() {
+  return getConnectionsView(await getActor(), await deps());
 }
 
 export async function loadLifeAreas() {
