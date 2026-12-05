@@ -1,0 +1,54 @@
+import { Suspense, type ReactNode } from "react";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { AddBar } from "@/components/layout/add-bar";
+import { FirstRun } from "@/components/layout/first-run";
+import { TopBar } from "@/components/layout/top-bar";
+import { DomainError } from "@/modules/shared/domain";
+import { isSignedIn, loadProfile } from "./data";
+
+// Signed-in pages read cookies and the database per request; they are never prerendered.
+export const instant = false;
+
+async function Chrome() {
+  let profile;
+  try {
+    profile = await loadProfile();
+  } catch (e) {
+    // Account deleted on another device: this session's JWT is valid until it expires.
+    if (!(e instanceof DomainError && e.code === "not_found")) throw e;
+  }
+  if (!profile) redirect("/sign-in"); // outside the try: redirect() throws
+  return (
+    <>
+      <TopBar displayName={profile.displayName} />
+      <FirstRun status={profile.onboardingStatus} />
+    </>
+  );
+}
+
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  await connection(); // auth reads the clock
+  if (!(await isSignedIn())) redirect("/sign-in");
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
+      <Suspense fallback={<TopBar displayName="" />}>
+        <Chrome />
+      </Suspense>
+      <main
+        id="main"
+        tabIndex={-1}
+        className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px]"
+      >
+        {children}
+      </main>
+      <AddBar />
+    </div>
+  );
+}

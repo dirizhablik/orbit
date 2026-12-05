@@ -1,0 +1,174 @@
+# Data Model
+
+The source of truth is the Zod schemas in `src/modules/*/domain/`
+([ADR 0007](./adr/0007-zod-schemas-as-domain-source-of-truth.md)). This document summarizes them;
+if the two disagree, the code is correct and this file needs fixing.
+
+> **v1 data model:** see [the v1 design spec](superpowers/specs/2026-12-04-orbit-v1-design.md).
+> Commitments, resources, time blocks and planning proposals below were dropped (§6.2).
+
+## Conventions
+
+| Concept      | Representation                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ids          | UUIDs branded per entity (`TaskId`, `UserId`, …) so different id types cannot be mixed up.                                                              |
+| Ownership    | `OwnedEntityFields` = `ownerId: UserId`, `createdAt`, `updatedAt` on every user-owned record.                                                           |
+| `Instant`    | ISO 8601 UTC string ending in `Z`. Maps to `timestamptz`.                                                                                               |
+| `LocalDate`  | `YYYY-MM-DD` with no zone. Used for all-day items and date-only deadlines. Maps to `date`.                                                              |
+| `LocalTime`  | `HH:MM` wall-clock time, always paired with a `TimeZoneId`.                                                                                             |
+| `TimeZoneId` | IANA region name, validated and canonicalized (`america/new_york` → `America/New_York`) via `Intl`. Fixed offsets (`+05:00`, `Etc/GMT+5`) are rejected. |
+| Ranges       | Half-open `[start, end)`. All-day end dates are exclusive.                                                                                              |
+| `Priority`   | Integer 1 (lowest) to 5 (highest).                                                                                                                      |
+| Text         | `TitleSchema` is trimmed, 1–200 characters. `NotesSchema` is ≤ 10,000 characters.                                                                       |
+| Color        | `#RRGGBB`.                                                                                                                                              |
+
+See [ADR 0004](./adr/0004-time-and-calendar-semantics.md) for the time semantics.
+
+## Entities
+
+### UserProfile (`profile`)
+
+| Field                    | Notes                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| `id: UserId`             | Equals the auth provider's user id. Identity data (email) stays with the auth provider. |
+| `displayName`            | 1–100 characters                                                                        |
+| `timeZone: TimeZoneId`   | Default zone for planning and display                                                   |
+| `preferences`            | `weekStartsOn` (monday/sunday), `timeFormat` (12h/24h)                                  |
+| `onboardingStatus`       | `not_started` / `in_progress` / `completed`                                             |
+| `createdAt`, `updatedAt` |                                                                                         |
+
+The profile has no `ownerId`. It _is_ the user, and authorization compares `id` with the actor.
+
+### LifeArea (`life-areas`)
+
+`id`, owned fields, `name`, `kind` (academics, career, fitness, relationships, clubs, hobbies,
+projects, wellbeing, custom), `color`, `description?`, `weight` 0–10 (0 = track only),
+`sortOrder`, `archivedAt?`. `DEFAULT_LIFE_AREAS` offers eight suggested templates during
+onboarding. They are not imposed.
+
+### Task (`tasks`)
+
+| Field                               | Notes                                                                                                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`, `notes?`                   |                                                                                                                                                           |
+| `status`                            | `todo`, `in_progress`, `blocked`, `done`, `cancelled`                                                                                                     |
+| `priority`                          | 1–5                                                                                                                                                       |
+| `deadline?`                         | `{kind:"instant", at}` or `{kind:"date", date, timeZone}`. A deadline is when the task is due, not when work is scheduled.                                |
+| `estimatedMinutes?`, `spentMinutes` | Remaining effort is derived (`remainingMinutes`), never stored.                                                                                           |
+| `lifeAreaId?`                       |                                                                                                                                                           |
+| `parentTaskId?`                     | One level of subtasks only. Self-parenting is rejected by the schema; "the parent has no parent" needs the parent record, so the M2 use case enforces it. |
+| `completedAt?`                      | Set when entering `done`, cleared when leaving it (`transitionTask`).                                                                                     |
+
+**Allowed status transitions:** `todo → in_progress | blocked | done | cancelled`;
+`in_progress → todo | blocked | done | cancelled`; `blocked → todo | in_progress | cancelled`;
+`done → todo`; `cancelled → todo`.
+
+### CalendarEvent (`events`)
+
+| Field                                | Notes                                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `title`, `description?`, `location?` |                                                                                                                                      |
+| `timing`                             | `timed {start, end, timeZone}` with `start < end`, or `all_day {startDate, endDate}` with an exclusive end and `startDate < endDate` |
+| `recurrence?`                        | `{ lines: string[] }`: 1–50 RFC 5545 lines (`RRULE`/`EXRULE`/`RDATE`/`EXDATE`), stored verbatim                                      |
+| `recurringEventId?`                  | Set on a modified occurrence; points to its series                                                                                   |
+| `availability`                       | `busy` / `free` / `tentative`                                                                                                        |
+| `status`                             | `confirmed` / `tentative` / `cancelled`                                                                                              |
+| `source`                             | `{provider:"orbit"}` or `{provider:"google", connectionId, externalCalendarId, externalEventId, etag?}`                              |
+| `lifeAreaId?`                        |                                                                                                                                      |
+
+Helpers: `blocksTime` (not cancelled and not free), `isExternalEvent`, and
+`eventInstantRange(timing, viewerZone)`, which resolves all-day dates at local midnight in the
+viewer's zone. External events are read-only mirrors in V1.
+
+### Goal (`goals`)
+
+`lifeAreaId?`, `title`, `description?`, `status` (active, paused, achieved, abandoned),
+`priority`, `targetDate?` (soft), `measure?` `{unit, target > 0, current ≥ 0}`, `achievedAt?`.
+`goalProgress` returns a value in [0, 1], or `null` when the goal has no measure.
+
+### Routine (`routines`)
+
+`lifeAreaId?`, `goalId?`, `title`, `notes?`, `durationMinutes > 0`, `optional`, `active`, and
+`cadence`:
+
+- `fixed`: `weekdays` (unique ISO 1–7, at least one), `startTime`, `timeZone`
+- `flexible`: `period` (day/week/month), `minTimes ≤ maxTimes`, `preferredWeekdays`
+
+### ProtectedTime (`planning`)
+
+`label`, `lifeAreaId?`, `rule` (`once {range}` or `weekly {window, timeZone}`), `strength`
+(`hard` = never suggest work; `soft` = suggest only with a warning).
+
+### PlanningPreference (`planning`)
+
+One record per user: `timeZone`, `workingWindows` (≤ 21 weekly windows), `bufferMinutes` ≤ 240,
+`minSessionMinutes ≤ maxSessionMinutes` (each 5–480), `maxPlannedMinutesPerDay`, and
+`lifeAreaWeights` (overrides keyed by area id, each 0–10).
+
+### CalendarConnection (`integrations`)
+
+`provider` (`google`), `accountLabel` (personal data), `grantedScopes` (restricted to the read-only V1 scopes), `status` (active,
+needs_reauth, revoked, error), `selectedCalendarIds`, `lastSyncedAt?`, `syncCursor?` (Google
+`syncToken`, server-only), `lastErrorCode?`.
+
+The full record stays server-side (it holds the sync cursor); clients receive
+`CalendarConnectionViewSchema`, which omits `syncCursor`. **OAuth tokens are deliberately absent
+from both.** They will live in a separate,
+server-only, encrypted store (see THREAT_MODEL T-OAUTH-2). V1 scopes:
+`calendar.calendarlist.readonly` and `calendar.events.readonly`.
+
+## Relationships
+
+```
+auth.users 1─1 profile
+user 1─* life_area
+
+life_area 1─* task / event / goal / routine / protected_time   (all optional links)
+goal 1─* routine
+task 1─* task (one level of subtasks)
+calendar_connection 1─* event (source.provider = google)
+```
+
+## Postgres mapping
+
+**Migrated (Stage 1)**, in `supabase/migrations/20261204000000_profiles_and_life_areas.sql`:
+
+- `profiles`: `id` (pk, references `auth.users` on delete cascade), `display_name` (1-100 chars),
+  `time_zone`, `week_starts_on`, `time_format`, `onboarding_status`, `ai_enabled` (default false),
+  timestamps. A trigger on `auth.users` creates the row at sign-up. Policies: owners select and
+  update only; `authenticated` has no insert or delete grant.
+- `life_areas`: owned table with `kind`, `color`, `weight` 0-10, `sort_order`, `archived_at`.
+  Unique active name per owner (case-insensitive) and an `(owner_id, sort_order)` index. Full
+  select/insert/update/delete policies for owners.
+- Both tables enable RLS in the same migration, `anon` has no access, and `updated_at` is kept by
+  a trigger.
+
+**Later stages** implement the remaining tables below. Rules for every user-owned table:
+
+- `id uuid primary key default gen_random_uuid()`
+- `owner_id uuid not null references auth.users(id) on delete cascade`
+- `created_at timestamptz not null default now()`, `updated_at timestamptz not null default now()`
+  maintained by a trigger
+- `alter table … enable row level security;` in the **same migration** that creates the table
+- Policies for `select`/`insert`/`update`/`delete` to role `authenticated` with
+  `owner_id = (select auth.uid())` (`using` and `with check`). No policies for `anon`. With RLS
+  enabled and no matching policy, access is denied by default.
+- An index on `owner_id`, plus composite indexes for hot queries (below)
+- Foreign keys to other user tables are composite (`(owner_id, x_id)`) or validated by trigger,
+  so a record cannot reference another user's row
+
+| Table                  | Notable columns and constraints                                                                                                                                                                                                               | Indexes                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `profiles`             | `id uuid pk references auth.users on delete cascade`, `time_zone text`, `preferences jsonb`, `onboarding_status` check                                                                                                                        | pk                                               |
+| `life_areas`           | `kind` check, `color` check `~ '^#[0-9a-fA-F]{6}$'`, `weight` check 0–10, `archived_at`                                                                                                                                                       | `(owner_id, sort_order)`                         |
+| `tasks`                | `status` check, `priority` 1–5, `deadline_at timestamptz` / `deadline_date date` + `deadline_tz` (exactly one kind), `estimated_minutes`, `spent_minutes >= 0`, `parent_task_id`                                                              | `(owner_id, status, deadline_at)`                |
+| `events`               | `timing_kind` check; `start_at`/`end_at`/`time_zone` or `start_date`/`end_date`; check `start < end`; `recurrence text[]`; `source_provider`; unique `(owner_id, connection_id, external_calendar_id, external_event_id)` for idempotent sync | `(owner_id, start_at)`, `(owner_id, start_date)` |
+| `goals`                | `status` check, `measure_*` columns with checks                                                                                                                                                                                               | `(owner_id, status)`                             |
+| `routines`             | `cadence jsonb` validated by the app, `duration_minutes > 0`                                                                                                                                                                                  | `(owner_id, active)`                             |
+| `protected_times`      | `rule jsonb`, `strength` check                                                                                                                                                                                                                | `(owner_id)`                                     |
+| `planning_preferences` | `owner_id` as pk (one per user)                                                                                                                                                                                                               | pk                                               |
+| `calendar_connections` | `provider` check, `status` check, `sync_cursor` (column privileges: not selectable by `authenticated`)                                                                                                                                        | `(owner_id, provider)`                           |
+| `oauth_tokens`         | **No policies for `authenticated`.** Only the server's elevated role can access it. Encrypted refresh token (app-level envelope encryption or Supabase Vault), `connection_id` fk on delete cascade                                           | `(connection_id)` unique                         |
+
+Decisions deferred to later migrations: soft-delete versus hard-delete per
+table (default is hard delete; see [SECURITY.md](./SECURITY.md) on retention).

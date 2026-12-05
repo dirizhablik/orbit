@@ -1,0 +1,57 @@
+name: Feature request
+description: Propose new or changed Orbit functionality.
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user need or pain point does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Today / week
+        - Calendar / events
+        - Tasks
+        - Life areas
+        - Goals / routines
+        - Planning
+        - Quick capture
+        - Integrations
+        - Settings / profile / data
+        - Developer experience / infrastructure
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: horizon
+    attributes:
+      label: Roadmap horizon (see docs/ROADMAP.md)
+      options:
+        - V1 — personal planner
+        - V2 — AI-assisted planning
+        - V3 — adaptive copilot
+        - Not sure
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Product principles
+      description: Confirm the request fits Orbit's principles (AGENTS.md).
+      options:
+        - label: Recommendations stay suggestions that the user explicitly approves.
+        - label: Works for non-students (no student-only assumptions).
+        - label: I have considered privacy implications for personal data.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

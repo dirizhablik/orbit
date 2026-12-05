@@ -1,0 +1,21 @@
+# Supply-chain hardening: refuse to resolve package versions published less
+# than 7 days ago (value is in minutes). See docs/adr/0006-dependency-policy.md.
+minimumReleaseAge: 10080
+# One-off exception for a Windows-only security fix in ESLint's cross-spawn
+# (7.1.1, published 2026-11-28). Remove after 2026-12-06, when it clears the window.
+minimumReleaseAgeExclude:
+  - cross-spawn
+
+# Only these packages may run install scripts. Review before adding more.
+# supabase: its postinstall downloads the CLI binary.
+onlyBuiltDependencies:
+  - supabase
+
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
+
+# Patched transitive versions for advisories in the lint toolchain (dev-only).
+overrides:
+  minimatch@>=7.0.0 <11.0.8: 11.0.9
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1

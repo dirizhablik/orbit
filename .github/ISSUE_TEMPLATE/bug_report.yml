@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Orbit behaves incorrectly.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security vulnerabilities must not be filed here.** Use private reporting as described in `docs/SECURITY.md`.
+        Please do not paste real personal schedule, task, or document contents. Use made-up examples.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Today / week
+        - Calendar / events
+        - Tasks
+        - Life areas
+        - Goals / routines
+        - Planning
+        - Quick capture
+        - Integrations (Google Calendar)
+        - Settings / profile / data
+        - Auth / security
+        - Infrastructure / CI / deploy
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the incorrect behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: time-zone
+    attributes:
+      label: Time zone (if time-related)
+      placeholder: e.g. America/New_York
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser and OS, device or viewport, and the deployment (local, staging, production) with its version from /api/health.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error reference or logs
+      description: An error digest or a redacted log excerpt. No tokens or personal content.
+      render: text
