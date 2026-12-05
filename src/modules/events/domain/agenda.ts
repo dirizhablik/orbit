@@ -81,7 +81,7 @@ export function buildAgenda(input: {
     .filter(({ event }) => {
       if (event.icalUid === null) return true;
       const t = event.timing;
-      const key = `${event.icalUid} ${t.kind === "timed" ? t.start : t.startDate}`;
+      const key = `${event.icalUid} ${t.kind === "timed" ? Date.parse(t.start) : t.startDate}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

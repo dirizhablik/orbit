@@ -32,6 +32,12 @@ describe("resolveAreaId", () => {
     expect(resolveAreaId("Dinner with Sam", { defaultLifeAreaId: null }, areas)).toBe(friends.id);
   });
 
+  it("matches the prototype's academics words, plurals included", () => {
+    for (const title of ["CHEM final exams", "Midterms", "Problem set 4"]) {
+      expect(resolveAreaId(title, { defaultLifeAreaId: null }, areas), title).toBe(lab.id);
+    }
+  });
+
   it("skips a keyword whose kind has no area, or only archived ones", () => {
     expect(resolveAreaId("Club dinner", { defaultLifeAreaId: null }, areas)).toBe(friends.id);
   });

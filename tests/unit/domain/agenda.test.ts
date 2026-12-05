@@ -197,6 +197,24 @@ describe("buildAgenda: zones and DST", () => {
       "2026-11-03": ["Late show"],
     });
   });
+  it("places items in the repeated hour and the last hour of the 25-hour fall-back day", () => {
+    // 2026-11-01 in New York runs 04:00Z to 05:00Z on 2 November; 01:00-02:00 happens twice.
+    const repeated = timed("Night shift", "2026-11-01T06:30:00Z", "2026-11-01T06:45:00Z"); // 01:30 EST
+    const late = timed("Late call", "2026-11-02T04:30:00Z", "2026-11-02T04:45:00Z"); // 23:30 EST
+    const days = agenda({
+      events: [late, repeated],
+      from: "2026-10-31",
+      to: "2026-11-03",
+      zone: newYork,
+    });
+
+    expect(titlesByDay(days)).toEqual({
+      "2026-10-31": [],
+      "2026-11-01": ["Night shift", "Late call"],
+      "2026-11-02": [],
+    });
+  });
+
   it("places items correctly on the 23-hour spring-forward day", () => {
     // 2026-03-08 in New York starts at 05:00Z and ends at 04:00Z on 9 March.
     const early = timed("Early run", "2026-03-08T07:30:00Z", "2026-03-08T08:00:00Z");
@@ -239,6 +257,24 @@ describe("buildAgenda", () => {
 
     expect(days[0]?.items).toHaveLength(1);
     expect(days[0]?.items[0]).toMatchObject({ key: `event:${onShared.id}`, lifeAreaId: area.id });
+  });
+
+  it("dedupes the same start instant written with and without milliseconds", () => {
+    const fromGoogle = timed("Team sync", "2026-11-04T15:00:00.000Z", "2026-11-04T16:00:00.000Z", {
+      icalUid: "invite-2@example.com",
+    });
+    const fromOther = timed("Team sync", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
+      calendarSourceId: shared.id,
+      icalUid: "invite-2@example.com",
+    });
+    const days = agenda({
+      events: [fromGoogle, fromOther],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+
+    expect(days[0]?.items.map((item) => item.key)).toEqual([`event:${fromGoogle.id}`]);
   });
 
   it("keeps each occurrence of a recurring series that shares one iCalUID", () => {

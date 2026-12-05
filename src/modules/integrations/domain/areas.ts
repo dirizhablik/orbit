@@ -2,10 +2,16 @@ import type { LifeArea, LifeAreaKind } from "@/modules/life-areas/domain";
 import type { LifeAreaId } from "@/modules/shared/domain";
 import type { CalendarSource, Provider } from "./calendar-connection";
 
-/** Title keywords that hint at an area kind, checked in order (spec §5.4). */
+/**
+ * Title keywords that hint at an area kind, checked in order (spec §5.4).
+ * Academics is the prototype's AREA_WORDS (docs/design/prototype.html), which matches plurals.
+ */
 export const KEYWORD_KINDS: ReadonlyArray<readonly [RegExp, LifeAreaKind]> = [
   [/\b(gym|lift|run|workout)/i, "fitness"],
-  [/\b(lecture|exam|quiz|midterm|final|class|homework|hw|lab|seminar)\b/i, "academics"],
+  [
+    /study|exam|final|homework|\bhw\b|problem set|pset|lecture|class|quiz|\blab\b|midterm|seminar/i,
+    "academics",
+  ],
   [/\b(club|practice|rehears|dance|taekwondo|tkd|team)/i, "clubs"],
   [/\b(interview|career fair|recruit|application)/i, "career"],
   [/\b(dinner|lunch|party|hang ?out|birthday)/i, "relationships"],
