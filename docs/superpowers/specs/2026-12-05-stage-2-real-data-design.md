@@ -1,6 +1,6 @@
 # Stage 2: Your real data (design)
 
-Status: approved by the developer · 2026-12-05 · 2026-12-05.
+Status: approved by the developer · 2026-12-05.
 Parent spec: `docs/superpowers/specs/2026-12-04-orbit-v1-design.md` (§6.2, §6.3, §7.1–7.3, §7.8, §8).
 This document narrows that spec for Stage 2 and records the calls the parent spec left open.
 
