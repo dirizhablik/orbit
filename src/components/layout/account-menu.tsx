@@ -1,6 +1,7 @@
 "use client";
 
 import type { Route } from "next";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { User } from "lucide-react";
 import {
@@ -15,12 +16,21 @@ import {
 const SETTINGS = "/settings/account" as Route;
 const PRIVACY = "/settings/privacy" as Route;
 
+const noop = () => () => {};
+
 export function AccountMenu({ displayName }: { displayName: string }) {
+  // Disabled until hydration so an early click is not lost.
+  const hydrated = useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          disabled={!hydrated}
           aria-label="Account and settings"
           aria-haspopup="menu"
           className="grid size-[34px] place-items-center rounded-full border bg-card text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground"

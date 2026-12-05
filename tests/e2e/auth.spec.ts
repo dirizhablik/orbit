@@ -43,7 +43,7 @@ test("export downloads JSON", async ({ page }) => {
   expect(data.profile.id).toBeTruthy();
 });
 
-test("deleting the account signs out everywhere", async ({ page, context }) => {
+test("deleting the account signs out this browser", async ({ page, context }) => {
   await signIn(page);
   const second = await context.newPage();
   await second.goto("/week");

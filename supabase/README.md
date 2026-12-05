@@ -2,10 +2,9 @@
 
 Database schema and local Supabase configuration.
 
-**`migrations/` is intentionally empty.** No tables exist yet. `supabase init` (which creates
-`config.toml`) and the first migration (`profiles`, `life_areas`) happen in milestone M1. See
-[docs/ROADMAP.md](../docs/ROADMAP.md) and the target schema in
-[docs/DATA_MODEL.md](../docs/DATA_MODEL.md#planned-postgres-mapping--not-yet-migrated).
+`migrations/` holds the schema (profiles, life areas, RLS); `config.jsonc` is the local stack config.
+Start it with `pnpm db:start`. Google sign-in credentials go in `supabase/.env` (git-ignored); see the
+README. Target schema: [docs/DATA_MODEL.md](../docs/DATA_MODEL.md).
 
 ## Conventions
 

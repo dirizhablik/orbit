@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 // eslint-disable-next-line no-restricted-imports, import/no-restricted-paths -- OAuth must start in the browser
 import { createBrowserSupabase } from "@/infrastructure/supabase/browser";
@@ -16,7 +16,15 @@ async function signInWithGoogle() {
   });
 }
 
+const noop = () => () => {};
+
 export function SignInForm() {
+  // False on the server and until hydration: before then a click would do nothing (CSP blocks the form action).
+  const hydrated = useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
   const [pending, startTransition] = useTransition();
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +41,12 @@ export function SignInForm() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Button variant="outline" size="lg" onClick={() => void signInWithGoogle()}>
+      <Button
+        variant="outline"
+        size="lg"
+        disabled={!hydrated}
+        onClick={() => void signInWithGoogle()}
+      >
         Continue with Google
       </Button>
       <form action={onSubmit} className="flex flex-col gap-3">
@@ -48,7 +61,7 @@ export function SignInForm() {
           autoComplete="email"
           className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         />
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" disabled={!hydrated || pending}>
           Email me a sign-in link
         </Button>
         {error && (

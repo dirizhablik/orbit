@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const exchangeCodeForSession = vi.fn();
 vi.mock("@/infrastructure/supabase/server", () => ({
@@ -15,6 +15,10 @@ const call = (qs: string) => GET(new NextRequest(`http://localhost:3000/auth/cal
 const location = (res: Response) => new URL(res.headers.get("location")!);
 
 describe("GET /auth/callback", () => {
+  afterEach(() => {
+    delete env.SITE_URL;
+  });
+
   it("redirects to sign-in when the code is missing", async () => {
     const res = await call("");
     expect(res.status).toBe(307);
@@ -40,7 +44,13 @@ describe("GET /auth/callback", () => {
     env.SITE_URL = "http://127.0.0.1:3100";
     exchangeCodeForSession.mockResolvedValue({ error: null });
     const res = await call("?code=c");
-    delete env.SITE_URL;
+    expect(location(res).href).toBe("http://127.0.0.1:3100/");
+  });
+
+  it("ignores an unsafe next with SITE_URL set", async () => {
+    env.SITE_URL = "http://127.0.0.1:3100";
+    exchangeCodeForSession.mockResolvedValue({ error: null });
+    const res = await call("?code=c&next=//evil.com");
     expect(location(res).href).toBe("http://127.0.0.1:3100/");
   });
 

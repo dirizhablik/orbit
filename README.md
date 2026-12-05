@@ -37,6 +37,8 @@ Optional. Until it is set up, "Continue with Google" leads to a Google error pag
    (for example in `supabase/.env`, which is git-ignored).
 4. Restart Supabase: `pnpm db:stop && pnpm db:start`.
 
+Auth rate limits in `supabase/config.jsonc` are local-only. Never run `supabase config push`; production limits are set in the Supabase dashboard.
+
 ## Scripts
 
 | Command                 | Purpose                                                                       |

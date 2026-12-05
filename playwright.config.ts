@@ -30,8 +30,8 @@ function supabaseEnv(): Record<string, string> {
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
-  // Local Supabase Auth times out sending sign-in emails when tests sign in concurrently.
-  workers: 1,
+  // Capped: local Supabase Auth gets slow when many tests sign in at once.
+  workers: 2,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   // A test that only passes on retry fails the run, so retries never hide flakiness.

@@ -59,23 +59,8 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: 3.4.0
+      # The keys it prints are the CLI's fixed local defaults, not secrets.
       - run: supabase start
-      # Local-only keys; masked so they never appear in logs.
-      - name: Export Supabase env
-        run: |
-          supabase status -o env > "$RUNNER_TEMP/supabase.env"
-          while IFS='=' read -r key value; do
-            value="${value%\"}"; value="${value#\"}"
-            case "$key" in
-              API_URL) name=NEXT_PUBLIC_SUPABASE_URL ;;
-              PUBLISHABLE_KEY) name=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ;;
-              SECRET_KEY) name=SUPABASE_SECRET_KEY ;;
-              *) continue ;;
-            esac
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done < "$RUNNER_TEMP/supabase.env"
-          rm "$RUNNER_TEMP/supabase.env"
       - run: pnpm test:integration
       - name: Generated DB types are up to date
         run: |
@@ -99,6 +84,7 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: 3.4.0
+      # The keys it prints are the CLI's fixed local defaults, not secrets.
       - run: supabase start
       # Local-only keys; masked so they never appear in logs.
       - name: Export Supabase env
