@@ -22,7 +22,7 @@ export function createSecretBox(keyBase64: string, keyVersion = 1) {
     open(sealed: Sealed): string {
       try {
         if (sealed.keyVersion !== keyVersion) throw new Error("key version");
-        const decipher = createDecipheriv("aes-256-gcm", key, sealed.iv);
+        const decipher = createDecipheriv("aes-256-gcm", key, sealed.iv, { authTagLength: 16 });
         decipher.setAuthTag(sealed.authTag);
         return Buffer.concat([decipher.update(sealed.ciphertext), decipher.final()]).toString(
           "utf8",

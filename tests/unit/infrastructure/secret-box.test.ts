@@ -37,4 +37,11 @@ describe("secret box", () => {
     const sealed = createSecretBox(k, 1).seal("secret");
     expect(() => createSecretBox(k, 2).open(sealed)).toThrow("Secret could not be opened");
   });
+
+  it("a truncated auth tag fails to open", () => {
+    const box = createSecretBox(key());
+    const sealed = box.seal("secret");
+    sealed.authTag = sealed.authTag.subarray(0, 4);
+    expect(() => box.open(sealed)).toThrow("Secret could not be opened");
+  });
 });
