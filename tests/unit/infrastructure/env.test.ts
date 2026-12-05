@@ -30,6 +30,23 @@ describe("server environment", () => {
     );
   });
 
+  it("requires Supabase URL and key in production", () => {
+    expect(() => parseServerEnv({ APP_ENV: "production" })).toThrow(/NEXT_PUBLIC_SUPABASE_URL/);
+    expect(() =>
+      parseServerEnv({ APP_ENV: "staging", NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co" }),
+    ).toThrow(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
+  });
+
+  it("allows missing Supabase in development", () => {
+    expect(() => parseServerEnv({ APP_ENV: "development" })).not.toThrow();
+  });
+
+  it("rejects the secret key under a public name", () => {
+    expect(() => parseServerEnv({ NEXT_PUBLIC_SUPABASE_SECRET_KEY: "sb_secret_x" })).toThrow(
+      EnvValidationError,
+    );
+  });
+
   it("refuses secrets exposed through NEXT_PUBLIC_ variables", () => {
     const source = {
       NEXT_PUBLIC_SUPABASE_SECRET_KEY: "sb_secret_x",

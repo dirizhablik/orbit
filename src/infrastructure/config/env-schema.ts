@@ -2,9 +2,8 @@ import { z } from "zod";
 
 /**
  * Environment contract. Pure (no `server-only`) so it can be unit tested; the
- * runtime entry point is ./server-env.ts. Every variable is optional for now so
- * the app runs locally and in CI with no credentials. Milestone M1 makes the
- * Supabase variables required outside `development` and `test`.
+ * runtime entry point is ./server-env.ts. Supabase variables are required in
+ * `staging` and `production`; locally and in CI everything is optional.
  */
 export const AppEnvironmentSchema = z.enum(["development", "test", "staging", "production"]);
 export type AppEnvironment = z.infer<typeof AppEnvironmentSchema>;
@@ -18,18 +17,34 @@ const optionalString = z
   .transform((value) => (value === "" ? undefined : value))
   .optional();
 
-export const ServerEnvSchema = z.object({
-  /** Resolved by `resolveAppEnv` before parsing; see below. */
-  APP_ENV: AppEnvironmentSchema,
-  LOG_LEVEL: LogLevelSchema.default("info"),
-  NEXT_PUBLIC_SUPABASE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: optionalString,
-  /** Elevated key. Server-only, used by narrowly scoped admin paths. Never NEXT_PUBLIC_. */
-  SUPABASE_SECRET_KEY: optionalString,
-  SENTRY_DSN: optionalString.pipe(z.url().optional()),
-  /** Injected by Vercel; surfaced (shortened) by the health check. */
-  VERCEL_GIT_COMMIT_SHA: optionalString,
-});
+export const ServerEnvSchema = z
+  .object({
+    /** Resolved by `resolveAppEnv` before parsing; see below. */
+    APP_ENV: AppEnvironmentSchema,
+    LOG_LEVEL: LogLevelSchema.default("info"),
+    NEXT_PUBLIC_SUPABASE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: optionalString,
+    /** Elevated key. Server-only, used by narrowly scoped admin paths. Never NEXT_PUBLIC_. */
+    SUPABASE_SECRET_KEY: optionalString,
+    SENTRY_DSN: optionalString.pipe(z.url().optional()),
+    /** Injected by Vercel; surfaced (shortened) by the health check. */
+    VERCEL_GIT_COMMIT_SHA: optionalString,
+  })
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV !== "staging" && env.APP_ENV !== "production") return;
+    for (const name of [
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ] as const) {
+      if (env[name] === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `${name} is required in ${env.APP_ENV}`,
+        });
+      }
+    }
+  });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
 
 /**
