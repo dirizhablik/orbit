@@ -3,6 +3,9 @@
 -- public.connection_secrets, public.connections; then re-grant update on public.profiles and
 -- public.life_areas to authenticated. Loses all synced data (re-syncable) and stored tokens.
 
+-- Same-owner composite foreign keys need a unique (owner_id, id) on Stage 1's table too.
+alter table public.life_areas add constraint life_areas_owner_id_id_key unique (owner_id, id);
+
 create table public.connections (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users (id) on delete cascade,
@@ -14,43 +17,50 @@ create table public.connections (
   sync_started_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (owner_id, provider)
+  unique (owner_id, provider),
+  unique (owner_id, id) -- target of same-owner composite foreign keys
 );
 
 -- Tokens and feed URLs, encrypted by the app. No policies: only the service role touches it.
 create table public.connection_secrets (
-  connection_id uuid primary key references public.connections (id) on delete cascade,
+  connection_id uuid primary key,
   owner_id uuid not null references auth.users (id) on delete cascade,
   ciphertext bytea not null,
   iv bytea not null,
   auth_tag bytea not null,
   key_version smallint not null,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  foreign key (owner_id, connection_id) references public.connections (owner_id, id) on delete cascade
 );
+create index connection_secrets_owner on public.connection_secrets (owner_id);
 
 create table public.calendar_sources (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users (id) on delete cascade,
-  connection_id uuid not null references public.connections (id) on delete cascade,
+  connection_id uuid not null,
   external_id text not null,
   name text not null,
   color text,
   time_zone text, -- the Google calendar's IANA zone; null for Canvas
   included boolean not null default false,
-  default_life_area_id uuid references public.life_areas (id) on delete set null,
+  default_life_area_id uuid,
   sync_token text,
   etag text, -- Canvas feed ETag
   last_synced_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (connection_id, external_id)
+  unique (connection_id, external_id),
+  unique (owner_id, id),
+  foreign key (owner_id, connection_id) references public.connections (owner_id, id) on delete cascade,
+  foreign key (owner_id, default_life_area_id) references public.life_areas (owner_id, id)
+    on delete set null (default_life_area_id)
 );
 
 create table public.events (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users (id) on delete cascade,
   source text not null check (source in ('orbit', 'google', 'canvas')),
-  calendar_source_id uuid references public.calendar_sources (id) on delete cascade,
+  calendar_source_id uuid,
   external_id text,
   ical_uid text,
   etag text,
@@ -64,7 +74,7 @@ create table public.events (
   location text,
   busy boolean not null default true,
   cancelled boolean not null default false,
-  life_area_id uuid references public.life_areas (id) on delete set null,
+  life_area_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   -- Exactly one timing shape: an instant range with a zone, or an all-day date range.
@@ -75,7 +85,15 @@ create table public.events (
     (start_date is not null and end_date is not null
       and start_at is null and end_at is null and time_zone is null and end_date > start_date)
   ),
-  unique (owner_id, calendar_source_id, external_id)
+  constraint events_source_consistent check (
+    (source = 'orbit' and calendar_source_id is null and external_id is null)
+    or (source <> 'orbit' and calendar_source_id is not null and external_id is not null)
+  ),
+  unique (owner_id, calendar_source_id, external_id),
+  foreign key (owner_id, calendar_source_id) references public.calendar_sources (owner_id, id)
+    on delete cascade,
+  foreign key (owner_id, life_area_id) references public.life_areas (owner_id, id)
+    on delete set null (life_area_id)
 );
 create index events_owner_start_at on public.events (owner_id, start_at);
 create index events_owner_start_date on public.events (owner_id, start_date);
@@ -92,9 +110,9 @@ create table public.tasks (
     check (status in ('todo', 'in_progress', 'blocked', 'done', 'cancelled')),
   completed_at timestamptz,
   source text not null check (source in ('orbit', 'canvas')),
-  calendar_source_id uuid references public.calendar_sources (id) on delete cascade,
+  calendar_source_id uuid,
   external_id text,
-  life_area_id uuid references public.life_areas (id) on delete set null,
+  life_area_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   -- Due is nothing, an instant, or a local date in a zone; never a mix.
@@ -103,7 +121,15 @@ create table public.tasks (
     or (due_at is not null and due_date is null and due_time_zone is null)
     or (due_at is null and due_date is not null and due_time_zone is not null)
   ),
-  unique (owner_id, calendar_source_id, external_id)
+  constraint tasks_source_consistent check (
+    (source = 'orbit' and calendar_source_id is null and external_id is null)
+    or (source <> 'orbit' and calendar_source_id is not null and external_id is not null)
+  ),
+  unique (owner_id, calendar_source_id, external_id),
+  foreign key (owner_id, calendar_source_id) references public.calendar_sources (owner_id, id)
+    on delete cascade,
+  foreign key (owner_id, life_area_id) references public.life_areas (owner_id, id)
+    on delete set null (life_area_id)
 );
 create index tasks_calendar_source on public.tasks (calendar_source_id);
 

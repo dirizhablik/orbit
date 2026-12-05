@@ -24,7 +24,7 @@ const admin = adminClient();
 async function seed(owner_id: string) {
   const conn = await admin
     .from("connections")
-    .insert({ owner_id, provider: "google" })
+    .insert({ owner_id, provider: "canvas" })
     .select()
     .single();
   expect(conn.error).toBeNull();
@@ -49,7 +49,7 @@ async function seed(owner_id: string) {
     .from("events")
     .insert({
       owner_id,
-      source: "google",
+      source: "canvas",
       calendar_source_id,
       external_id: "e1",
       title: "Lecture",
@@ -147,6 +147,79 @@ describe("connections and synced items", () => {
     const viaAdmin = await admin.from("connection_secrets").select("*").eq("owner_id", a.id);
     expect(viaAdmin.error).toBeNull();
     expect(viaAdmin.data).toHaveLength(1);
+  });
+
+  it("a source row pointing at another user's connection is rejected", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const { connection_id } = await seed(b.id);
+    const res = await a.client
+      .from("calendar_sources")
+      .insert({ owner_id: a.id, connection_id, external_id: "x", name: "x" });
+    expect(res.error?.code).toBe("23503");
+  });
+
+  it("an event pointing at another user's calendar source is rejected", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const { calendar_source_id } = await seed(b.id);
+    const res = await a.client.from("events").insert({
+      owner_id: a.id,
+      source: "canvas",
+      calendar_source_id,
+      external_id: "x",
+      title: "x",
+      start_date: "2026-12-07",
+      end_date: "2026-12-08",
+    });
+    expect(res.error?.code).toBe("23503");
+  });
+
+  it("a synced event without external_id is rejected", async () => {
+    const a = await newUser("a");
+    const { calendar_source_id } = await seed(a.id);
+    const res = await a.client.from("events").insert({
+      owner_id: a.id,
+      source: "canvas",
+      calendar_source_id,
+      title: "x",
+      start_date: "2026-12-07",
+      end_date: "2026-12-08",
+    });
+    expect(res.error?.code).toBe("23514");
+  });
+
+  it("deleting a life area nulls the event's area but keeps the row and owner", async () => {
+    const a = await newUser("a");
+    const area = await a.client
+      .from("life_areas")
+      .insert({
+        owner_id: a.id,
+        name: "School",
+        kind: "academics",
+        color: "#4f46e5",
+        weight: 5,
+        sort_order: 0,
+      })
+      .select()
+      .single();
+    const ev = await a.client
+      .from("events")
+      .insert({
+        owner_id: a.id,
+        source: "orbit",
+        title: "x",
+        start_date: "2026-12-07",
+        end_date: "2026-12-08",
+        life_area_id: area.data!.id,
+      })
+      .select()
+      .single();
+    expect(ev.error).toBeNull();
+    expect((await a.client.from("life_areas").delete().eq("id", area.data!.id)).error).toBeNull();
+    const after = await a.client
+      .from("events")
+      .select("owner_id, life_area_id")
+      .eq("id", ev.data!.id);
+    expect(after.data).toEqual([{ owner_id: a.id, life_area_id: null }]);
   });
 
   it("an event row has exactly one timing shape", async () => {

@@ -36,17 +36,17 @@ export type Database = {
                   }
                   Relationships: [
                     {
-      foreignKeyName: "calendar_sources_connection_id_fkey"
-      columns: ["connection_id"]
+      foreignKeyName: "calendar_sources_owner_id_connection_id_fkey"
+      columns: ["owner_id","connection_id"]
 isOneToOne: false
       referencedRelation: "connections"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     },{
-      foreignKeyName: "calendar_sources_default_life_area_id_fkey"
-      columns: ["default_life_area_id"]
+      foreignKeyName: "calendar_sources_owner_id_default_life_area_id_fkey"
+      columns: ["owner_id","default_life_area_id"]
 isOneToOne: false
       referencedRelation: "life_areas"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     }
                   ]
                 },"connection_secrets": {
@@ -62,11 +62,11 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "connection_secrets_connection_id_fkey"
-      columns: ["connection_id"]
-isOneToOne: true
+      foreignKeyName: "connection_secrets_owner_id_connection_id_fkey"
+      columns: ["owner_id","connection_id"]
+isOneToOne: false
       referencedRelation: "connections"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     }
                   ]
                 },"connections": {
@@ -96,17 +96,17 @@ isOneToOne: true
                   }
                   Relationships: [
                     {
-      foreignKeyName: "events_calendar_source_id_fkey"
-      columns: ["calendar_source_id"]
+      foreignKeyName: "events_owner_id_calendar_source_id_fkey"
+      columns: ["owner_id","calendar_source_id"]
 isOneToOne: false
       referencedRelation: "calendar_sources"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     },{
-      foreignKeyName: "events_life_area_id_fkey"
-      columns: ["life_area_id"]
+      foreignKeyName: "events_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
 isOneToOne: false
       referencedRelation: "life_areas"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     }
                   ]
                 },"life_areas": {
@@ -150,17 +150,17 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "tasks_calendar_source_id_fkey"
-      columns: ["calendar_source_id"]
+      foreignKeyName: "tasks_owner_id_calendar_source_id_fkey"
+      columns: ["owner_id","calendar_source_id"]
 isOneToOne: false
       referencedRelation: "calendar_sources"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     },{
-      foreignKeyName: "tasks_life_area_id_fkey"
-      columns: ["life_area_id"]
+      foreignKeyName: "tasks_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
 isOneToOne: false
       referencedRelation: "life_areas"
-      referencedColumns: ["id"]
+      referencedColumns: ["owner_id","id"]
     }
                   ]
                 }
