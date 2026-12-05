@@ -11,7 +11,11 @@ export function FirstRun({ status }: { status: string }) {
   useEffect(() => {
     if (status !== "not_started" || started.current) return;
     started.current = true;
-    void runFirstRun(Intl.DateTimeFormat().resolvedOptions().timeZone).then(() => router.refresh());
+    // On failure, do nothing: the status stays not_started, so the next page load retries.
+    runFirstRun(Intl.DateTimeFormat().resolvedOptions().timeZone).then(
+      () => router.refresh(),
+      () => {},
+    );
   }, [status, router]);
   return null;
 }
