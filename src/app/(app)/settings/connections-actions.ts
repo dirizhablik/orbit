@@ -49,8 +49,10 @@ async function run<T>(
     }
     logger().warn(`connections.${action}_failed`, { userId: actor.userId, code });
     return { ok: false, message: connectionErrorMessage(code) };
+  } finally {
+    // Also after a failure: the use case may have written before throwing (a save, then its sync).
+    revalidatePath("/settings/connections");
   }
-  revalidatePath("/settings/connections");
   return { ok: true };
 }
 

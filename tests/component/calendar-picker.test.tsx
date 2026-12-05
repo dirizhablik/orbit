@@ -43,7 +43,7 @@ describe("CalendarPicker", () => {
         connections={[google]}
         areas={areas}
         now={"2026-12-05T15:00:00.000Z" as Instant}
-        errorCode={null}
+        errorMessage={null}
         picked
       />,
     );

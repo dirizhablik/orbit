@@ -149,16 +149,15 @@ function Row({
 
 function ConfirmDisconnect({
   provider,
-  pending,
-  onConfirm,
+  onResult,
   onClose,
 }: {
   provider: Provider;
-  pending: boolean;
-  onConfirm: (formData: FormData) => void;
+  onResult: (result: ConnectionActionResult) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [pending, start] = useTransition();
   useEffect(() => {
     // The native modal gives focus trapping, Escape and an inert page for free.
     if (ref.current && !ref.current.open) ref.current.showModal();
@@ -174,7 +173,18 @@ function ConfirmDisconnect({
         Disconnect {PROVIDERS[provider].name}?
       </h2>
       <p className="text-sm text-muted-foreground">{DISCONNECT_COPY}</p>
-      <form action={onConfirm} className="mt-5 flex justify-end gap-2">
+      <form
+        action={(formData) =>
+          start(async () => {
+            const result = await disconnectAction(formData);
+            // close() returns focus to the Disconnect button and fires onClose; the modal must be
+            // gone before a failure shows, or the alert region sits behind it.
+            ref.current?.close();
+            onResult(result);
+          })
+        }
+        className="mt-5 flex justify-end gap-2"
+      >
         <input type="hidden" name="provider" value={provider} />
         <Button type="button" variant="ghost" onClick={() => ref.current?.close()}>
           Cancel
@@ -191,14 +201,14 @@ export function ConnectionsPanel({
   connections,
   areas,
   now,
-  errorCode,
+  errorMessage,
   picked,
 }: {
   connections: ConnectionView[];
   areas: { id: LifeAreaId; name: string }[];
   now: Instant;
-  /** From `?error=`: untrusted, so only its mapped copy is ever shown. */
-  errorCode: string | null;
+  /** Copy for `?error=`, mapped on the server so the raw value never reaches the browser. */
+  errorMessage: string | null;
   picked: boolean;
 }) {
   // Before hydration a click would do nothing (CSP blocks the form action).
@@ -208,7 +218,7 @@ export function ConnectionsPanel({
     () => false,
   );
   const [pending, start] = useTransition();
-  const [message, setMessage] = useState(errorCode ? connectionErrorMessage(errorCode) : "");
+  const [message, setMessage] = useState(errorMessage ?? "");
   const google = connections.find((c) => c.provider === "google");
   const canvas = connections.find((c) => c.provider === "canvas");
   const [pickerOpen, setPickerOpen] = useState(picked && google !== undefined);
@@ -222,18 +232,26 @@ export function ConnectionsPanel({
     return result.ok;
   }
 
-  const syncButton = (
+  // Both rows can show these at once, so the accessible names say which provider.
+  const syncButton = (provider: Provider) => (
     <Button
       size="sm"
       variant="outline"
       disabled={busy}
+      aria-label={`Sync ${PROVIDERS[provider].name} now`}
       onClick={() => start(async () => void report(await syncNowAction()))}
     >
       Sync now
     </Button>
   );
   const disconnectButton = (provider: Provider) => (
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(provider)}>
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={busy}
+      aria-label={`Disconnect ${PROVIDERS[provider].name}`}
+      onClick={() => setConfirming(provider)}
+    >
       Disconnect
     </Button>
   );
@@ -264,11 +282,12 @@ export function ConnectionsPanel({
           size="sm"
           variant="outline"
           aria-expanded={pickerOpen}
+          disabled={!hydrated}
           onClick={() => setPickerOpen((open) => !open)}
         >
           Choose calendars
         </Button>
-        {syncButton}
+        {syncButton("google")}
         {disconnectButton("google")}
       </>
     );
@@ -276,7 +295,7 @@ export function ConnectionsPanel({
 
   const canvasActions = canvas ? (
     <>
-      {syncButton}
+      {syncButton("canvas")}
       {disconnectButton("canvas")}
     </>
   ) : (
@@ -330,15 +349,8 @@ export function ConnectionsPanel({
       {confirming && (
         <ConfirmDisconnect
           provider={confirming}
-          pending={pending}
           onClose={() => setConfirming(null)}
-          onConfirm={(formData) =>
-            start(async () => {
-              const result = await disconnectAction(formData);
-              setConfirming(null); // closes the modal, so a failure shows in the alert region
-              report(result);
-            })
-          }
+          onResult={report}
         />
       )}
     </section>

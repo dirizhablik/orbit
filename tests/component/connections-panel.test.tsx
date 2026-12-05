@@ -1,24 +1,36 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ConnectionView } from "@/modules/integrations/application/views";
 import type { Instant } from "@/modules/shared/domain";
 
-const disconnectAction = vi.fn(async (_: FormData) => ({ ok: true as const }));
+type Result = { ok: true } | { ok: false; message: string };
+const disconnectAction = vi.fn(async (_: FormData): Promise<Result> => ({ ok: true }));
+const syncNowAction = vi.fn(async (): Promise<Result> => ({ ok: true }));
 vi.mock("@/app/(app)/settings/connections-actions", () => ({
   connectCanvasAction: vi.fn(),
   disconnectAction: (formData: FormData) => disconnectAction(formData),
-  syncNowAction: vi.fn(),
+  syncNowAction: () => syncNowAction(),
   saveCalendarSourcesAction: vi.fn(),
 }));
 
+import { connectionErrorMessage } from "@/components/settings/connection-errors";
 import { ConnectionsPanel } from "@/components/settings/connections-panel";
 
 beforeAll(() => {
-  // jsdom has no showModal; the browser's version opens the dialog as modal.
+  // jsdom has no showModal or close; the browser's versions also trap and restore focus.
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute("open", "");
   };
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+});
+
+afterEach(() => {
+  disconnectAction.mockClear();
+  syncNowAction.mockClear();
 });
 
 const NOW = "2026-12-05T15:00:00.000Z" as Instant;
@@ -43,7 +55,7 @@ function renderPanel(props: Partial<Parameters<typeof ConnectionsPanel>[0]> = {}
       connections={[]}
       areas={[]}
       now={NOW}
-      errorCode={null}
+      errorMessage={null}
       picked={false}
       {...props}
     />,
@@ -85,7 +97,11 @@ describe("ConnectionsPanel", () => {
     renderPanel({ connections: [google()] });
     const row = screen.getByRole("region", { name: "Google Calendar" });
     expect(within(row).getByText("Synced 3 min ago. 2 calendars.")).toBeVisible();
-    for (const name of ["Choose calendars", "Sync now", "Disconnect"]) {
+    for (const name of [
+      "Choose calendars",
+      "Sync Google Calendar now",
+      "Disconnect Google Calendar",
+    ]) {
       expect(within(row).getByRole("button", { name })).toBeVisible();
     }
   });
@@ -102,7 +118,32 @@ describe("ConnectionsPanel", () => {
       "href",
       "/api/connections/google/start",
     );
-    expect(within(row).queryByRole("button", { name: "Sync now" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Sync Google Calendar now" })).toBeNull();
+  });
+
+  it("Canvas keeps its actions when Google needs reauth", async () => {
+    const canvas: ConnectionView = {
+      provider: "canvas",
+      status: "active",
+      accountLabel: null,
+      lastSyncedAt: "2026-12-05T14:00:00.000Z" as Instant,
+      lastErrorCode: null,
+      sources: [],
+    };
+    renderPanel({
+      connections: [google({ status: "needs_reauth", lastErrorCode: "google_reauth" }), canvas],
+    });
+    const googleRow = screen.getByRole("region", { name: "Google Calendar" });
+    expect(
+      within(googleRow).getByRole("link", { name: "Reconnect Google Calendar" }),
+    ).toBeVisible();
+    expect(within(googleRow).queryByRole("button", { name: /^Sync/ })).toBeNull();
+
+    const canvasRow = screen.getByRole("region", { name: "Canvas" });
+    expect(within(canvasRow).getByText("Synced 1 hr ago.")).toBeVisible();
+    expect(within(canvasRow).getByRole("button", { name: "Disconnect Canvas" })).toBeEnabled();
+    await userEvent.click(within(canvasRow).getByRole("button", { name: "Sync Canvas now" }));
+    await waitFor(() => expect(syncNowAction).toHaveBeenCalledTimes(1));
   });
 
   it("canvas connect opens the feed link field with the help copy", async () => {
@@ -115,7 +156,7 @@ describe("ConnectionsPanel", () => {
 
   it("disconnect asks for confirmation with the dialog copy", async () => {
     renderPanel({ connections: [google()] });
-    await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect Google Calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Disconnect Google Calendar?" });
     expect(
       within(dialog).getByText(
@@ -129,18 +170,24 @@ describe("ConnectionsPanel", () => {
     expect(disconnectAction.mock.calls[0]![0].get("provider")).toBe("google");
   });
 
+  it("a failed disconnect closes the dialog first, then shows the message", async () => {
+    disconnectAction.mockResolvedValueOnce({ ok: false, message: "Couldn't finish. Try again." });
+    const close = vi.spyOn(HTMLDialogElement.prototype, "close");
+    renderPanel({ connections: [google()] });
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect Google Calendar" }));
+    const dialog = screen.getByRole("dialog", { name: "Disconnect Google Calendar?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't finish. Try again.");
+  });
+
+  // The page maps `?error=` with connectionErrorMessage on the server; only the copy comes here.
   it("error query shows the mapped message", () => {
-    renderPanel({ errorCode: "google_denied" });
+    renderPanel({ errorMessage: connectionErrorMessage("google_denied") });
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Google sign-in didn't finish. Try connecting again.",
     );
-  });
-
-  it("never renders an unknown error code", () => {
-    renderPanel({ errorCode: "<b>pwned</b>" });
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Something went wrong syncing. Orbit will try again.",
-    );
-    expect(screen.queryByText(/pwned/)).toBeNull();
   });
 });

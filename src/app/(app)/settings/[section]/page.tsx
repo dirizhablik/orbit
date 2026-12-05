@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { AccountForm } from "@/components/settings/account-form";
+import { connectionErrorMessage } from "@/components/settings/connection-errors";
 import { ConnectionsPanel } from "@/components/settings/connections-panel";
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
 import { InstantSchema } from "@/modules/shared/domain";
@@ -32,7 +33,8 @@ export default async function SettingsSectionPage({
         connections={connections}
         areas={areas.map(({ id, name }) => ({ id, name }))}
         now={InstantSchema.parse(new Date().toISOString())}
-        errorCode={typeof error === "string" ? error : null}
+        // Mapped here: the raw query value must not reach the client, not even in the RSC payload.
+        errorMessage={typeof error === "string" ? connectionErrorMessage(error) : null}
         picked={picked === "google"}
       />
     );

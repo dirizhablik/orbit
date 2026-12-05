@@ -86,7 +86,14 @@ describe("connections actions", () => {
       code: "canvas_blocked_address",
     });
     expect(JSON.stringify(warn.mock.calls)).not.toContain("instructure");
-    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the panel even when the use case fails after writing", async () => {
+    // e.g. the picker's choices are saved, then the re-sync throws
+    setCalendarSources.mockRejectedValue(new DomainError("storage_failed", "sync failed"));
+    const result = await saveCalendarSourcesAction(form({ sources: "[]" }));
+    expect(result.ok).toBe(false);
+    expect(revalidatePath).toHaveBeenCalledWith("/settings/connections");
   });
 
   it("a malformed feed link maps to the Canvas copy", async () => {
