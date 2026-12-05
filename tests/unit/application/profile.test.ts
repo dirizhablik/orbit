@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   completeFirstRun,
   getProfile,
@@ -33,6 +33,14 @@ describe("profile use cases", () => {
     await expect(updateProfile(actor, { timeZone: "+05:00" }, setup())).rejects.toMatchObject({
       code: "validation_failed",
     });
+  });
+
+  it("updateProfile with an empty patch reads without updating", async () => {
+    const deps = setup();
+    const update = vi.spyOn(deps.profiles, "update");
+    const profile = await updateProfile(actor, {}, deps);
+    expect(profile.id).toBe(USER_ID);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("updateProfile applies name and preferences", async () => {
@@ -71,7 +79,7 @@ describe("profile use cases", () => {
     const deps = setup();
     await deps.areas.insertMany(
       USER_ID,
-      [{ kind: "custom" as never, name: "Mine", color: "#000000", weight: 5 }],
+      [{ kind: "academics", name: "Mine", color: "#000000", weight: 5 }],
       NOW,
     );
     await completeFirstRun(actor, "UTC", deps, NOW);

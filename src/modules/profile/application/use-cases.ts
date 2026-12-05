@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
+// Deliberate cross-module port import: first run seeds areas alongside the profile.
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import { DomainError, TimeZoneIdSchema, type Instant } from "@/modules/shared/domain";
@@ -33,6 +34,8 @@ export async function updateProfile(
   const { userId } = requireActor(actor);
   const parsed = ProfileUpdateSchema.safeParse(input);
   if (!parsed.success) throw new DomainError("validation_failed", "Invalid profile update");
+  // An empty patch reads instead of sending a no-column UPDATE.
+  if (Object.values(parsed.data).every((v) => v === undefined)) return getProfile(actor, deps);
   const { displayName, timeZone, weekStartsOn, timeFormat } = parsed.data;
   return deps.profiles.update(userId, {
     ...(displayName !== undefined && { displayName }),
