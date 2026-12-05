@@ -29,6 +29,6 @@ export async function saveAccount(formData: FormData): Promise<{ ok: boolean }> 
 
 export async function confirmDeleteAccount(formData: FormData): Promise<void> {
   await deleteAccount(await getActor(), formData.get("confirmation"), await deps());
-  await (await createServerSupabase()).auth.signOut();
+  await (await createServerSupabase()).auth.signOut({ scope: "local" });
   redirect("/sign-in?deleted=1");
 }

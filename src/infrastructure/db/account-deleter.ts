@@ -8,6 +8,10 @@ import { DomainError, type UserId } from "@/modules/shared/domain";
 export class SupabaseAccountDeleter implements AccountDeleter {
   async deleteUser(userId: UserId): Promise<void> {
     const { error } = await createAdminSupabase().auth.admin.deleteUser(userId);
-    if (error) throw new DomainError("storage_failed", "Account deletion failed");
+    if (error)
+      throw new DomainError(
+        "storage_failed",
+        `Account deletion failed: ${error.code ?? error.status}`,
+      );
   }
 }

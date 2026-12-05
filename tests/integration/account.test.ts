@@ -20,6 +20,7 @@ describe("account deletion", () => {
       weight: 5,
       sort_order: 0,
     });
+    expect((await a.client.from("profiles").select("id")).data).toHaveLength(1);
     expect((await a.client.from("life_areas").select("id")).data).toHaveLength(1);
 
     await new SupabaseAccountDeleter().deleteUser(UserIdSchema.parse(a.id));

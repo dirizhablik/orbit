@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useFormStatus } from "react-dom";
 import { confirmDeleteAccount } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
 
@@ -21,6 +22,15 @@ function Row({
       </div>
       {children}
     </div>
+  );
+}
+
+function DeleteButton({ confirmed }: { confirmed: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <Button type="submit" variant="destructive" disabled={!confirmed || pending}>
+      Delete account
+    </Button>
   );
 }
 
@@ -46,22 +56,19 @@ export function PrivacyPanel() {
           hint="This deletes your account and everything in it. It can't be undone."
         >
           <form action={confirmDeleteAccount} className="flex items-center gap-2">
+            <label htmlFor="confirmation" className="sr-only">
+              Type delete to confirm
+            </label>
             <input
+              id="confirmation"
               name="confirmation"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              aria-label="Type delete to confirm"
               placeholder="Type delete to confirm"
               autoComplete="off"
               className="h-8 w-48 rounded-md border bg-card px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={typed.trim().toLowerCase() !== "delete"}
-            >
-              Delete account
-            </Button>
+            <DeleteButton confirmed={typed.trim().toLowerCase() === "delete"} />
           </form>
         </Row>
       </div>
