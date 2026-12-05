@@ -119,6 +119,13 @@ export interface SyncedItemRepository {
     keepExternalIds: string[],
     now: Instant,
   ): Promise<number>;
+  /** Deletes the source's events overlapping `range` whose external id is not in `keepExternalIds`. */
+  deleteEventsMissingInRange(
+    ownerId: UserId,
+    sourceId: CalendarSourceId,
+    keepExternalIds: string[],
+    range: InstantRange,
+  ): Promise<number>;
   deleteBySource(ownerId: UserId, sourceId: CalendarSourceId): Promise<void>;
   listRange(
     ownerId: UserId,

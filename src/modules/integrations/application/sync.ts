@@ -121,13 +121,16 @@ async function syncGoogleSource(
     deps.google.listEvents(accessToken, source.externalId, query);
 
   let page;
+  const token = source.syncToken;
+  let windowPull = token === null;
   try {
-    page = await list(source.syncToken === null ? window : { syncToken: source.syncToken });
+    page = await list(token === null ? window : { syncToken: token });
   } catch (error) {
     // A 410: the token is gone, so re-pull the window; upserts by external id keep it duplicate-free.
-    if (errorCode(error) !== "google_sync_token_expired" || source.syncToken === null) throw error;
+    if (errorCode(error) !== "google_sync_token_expired" || token === null) throw error;
     await deps.sources.update(ownerId, source.id, { syncToken: null });
     page = await list(window);
+    windowPull = true;
   }
 
   const upserts: SyncedEventDraft[] = [];
@@ -137,9 +140,19 @@ async function syncGoogleSource(
     if (mapped.kind === "upsert") upserts.push(mapped.draft);
     if (mapped.kind === "cancel") cancels.push(mapped.externalId);
   }
-  const count =
+  let count =
     (await deps.items.upsertEvents(ownerId, source, upserts, now)) +
     (await deps.items.cancelEvents(ownerId, source.id, cancels, now));
+  // A window pull lists every live event in the window, so anything else stored there was
+  // deleted at Google (e.g. while a dead token hid the deletion). Skipped ids still exist.
+  if (windowPull) {
+    count += await deps.items.deleteEventsMissingInRange(
+      ownerId,
+      source.id,
+      page.items.flatMap(rawId),
+      { start: window.timeMin, end: window.timeMax },
+    );
+  }
   await deps.sources.update(ownerId, source.id, {
     syncToken: page.nextSyncToken,
     lastSyncedAt: now,
@@ -158,6 +171,7 @@ async function syncCanvas(
     deps.sources.list(ownerId, connection.id),
   ]);
   if (secret === null || source === undefined) throw new IntegrationError("sync_failed");
+  if (!source.included) return { changed: false, failure: null };
 
   const feed = await deps.canvas.fetch(parseCanvasFeedUrl(secret), source.etag);
   if (feed.status === "not_modified") return { changed: false, failure: null };
@@ -203,10 +217,11 @@ async function syncEach(
   const connections = (await deps.connections.list(userId)).filter(
     (c) => c.status !== "needs_reauth" && due(c),
   );
-  const results = await Promise.all(
+  // allSettled: one connection's storage failure must not hide another's changes.
+  const results = await Promise.allSettled(
     connections.map((c) => syncConnection(userId, c.id, deps, now)),
   );
-  return { changed: results.some((r) => r.changed) };
+  return { changed: results.some((r) => r.status === "fulfilled" && r.value.changed) };
 }
 
 async function zoneOf(ownerId: UserId, deps: Pick<SyncDeps, "profiles">): Promise<TimeZoneId> {
@@ -217,3 +232,9 @@ async function zoneOf(ownerId: UserId, deps: Pick<SyncDeps, "profiles">): Promis
 
 const shiftDays = (at: Instant, days: number): Instant =>
   InstantSchema.parse(new Date(Date.parse(at) + days * DAY_MS).toISOString());
+
+/** The Google event id of a raw item, whatever the mapper made of it. */
+function rawId(raw: unknown): string[] {
+  const id = typeof raw === "object" && raw !== null ? (raw as { id?: unknown }).id : undefined;
+  return typeof id === "string" ? [id] : [];
+}

@@ -95,7 +95,7 @@ const SourceChoicesSchema = z.array(
   }),
 );
 
-/** The calendar picker's save. Unticked calendars lose their synced events; Google then re-syncs. */
+/** The calendar picker's save. Unticked calendars lose their synced items; Google then re-syncs. */
 export async function setCalendarSources(
   actor: Actor | null,
   choices: unknown,
@@ -118,12 +118,13 @@ export async function setCalendarSources(
   }
 
   for (const { sourceId, included, defaultLifeAreaId } of parsed.data) {
-    const unticked = owned.get(sourceId)!.included && !included;
-    if (unticked) await deps.items.deleteBySource(userId, sourceId);
+    const toggled = owned.get(sourceId)!.included !== included;
+    if (toggled && !included) await deps.items.deleteBySource(userId, sourceId);
+    // Any toggle drops the token, so a re-ticked calendar re-pulls its window.
     await deps.sources.update(userId, sourceId, {
       included,
       defaultLifeAreaId,
-      ...(unticked && { syncToken: null }),
+      ...(toggled && { syncToken: null }),
     });
   }
 

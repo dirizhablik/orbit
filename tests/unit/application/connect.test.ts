@@ -5,6 +5,7 @@ import {
   setCalendarSources,
 } from "@/modules/integrations/application/connect";
 import { IntegrationError } from "@/modules/integrations/application/ports";
+import { syncConnection } from "@/modules/integrations/application/sync";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
 import type { Actor } from "@/modules/shared/application";
 import { LocalDateSchema, type UserId } from "@/modules/shared/domain";
@@ -246,5 +247,54 @@ describe("setCalendarSources", () => {
       defaultLifeAreaId: null,
     });
     expect(deps.google.listEventsCalls.map((c) => c.calendarId)).toEqual(["gym-cal"]);
+  });
+
+  it("ticking a calendar again drops its stale token and re-pulls the window", async () => {
+    await completeGoogleConnect(actor, INPUT, deps, NOW);
+    await deps.sources.update(USER_ID, source("gym-cal").id, { syncToken: "stale" });
+    deps.google.pages.set("sam@example.com", [{ items: [], nextSyncToken: "p1" }]);
+    deps.google.pages.set("gym-cal", [{ items: [], nextSyncToken: "g1" }]);
+
+    await setCalendarSources(
+      actor,
+      [{ sourceId: source("gym-cal").id, included: true, defaultLifeAreaId: null }],
+      deps,
+      NOW,
+    );
+
+    const gymCall = deps.google.listEventsCalls.find((c) => c.calendarId === "gym-cal");
+    expect(gymCall?.query).toEqual(expect.objectContaining({ timeMin: expect.any(String) }));
+    expect(source("gym-cal").syncToken).toBe("g1");
+  });
+
+  it("unticking Canvas deletes its items and later syncs leave it alone", async () => {
+    const feed = {
+      status: "ok" as const,
+      etag: null,
+      items: [
+        {
+          uid: "event-assignment-1",
+          summary: "Essay [ENG101]",
+          description: null,
+          url: null,
+          start: { at: instant("2026-12-10T23:59:00Z"), timeZone: zone("UTC") },
+          end: null,
+        },
+      ],
+    };
+    deps.canvas.results = [feed, feed, feed];
+    const connection = await connectCanvas(actor, FEED, deps, NOW);
+    expect(deps.items.tasks).toHaveLength(1);
+
+    await setCalendarSources(
+      actor,
+      [{ sourceId: source("feed").id, included: false, defaultLifeAreaId: null }],
+      deps,
+      NOW,
+    );
+    await syncConnection(USER_ID, connection.id, deps, instant("2026-12-04T11:00:00Z"));
+
+    expect(deps.items.tasks).toEqual([]);
+    expect(deps.canvas.calls).toHaveLength(2);
   });
 });

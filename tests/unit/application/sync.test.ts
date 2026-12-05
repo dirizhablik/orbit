@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IntegrationError } from "@/modules/integrations/application/ports";
 import { syncConnection, syncIfStale, syncNow } from "@/modules/integrations/application/sync";
 import type { CanvasIcalItem, Connection } from "@/modules/integrations/domain";
@@ -147,26 +147,85 @@ describe("syncConnection: Google", () => {
   });
 
   it("a 410 clears the token and re-pulls without duplicates", async () => {
-    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    const connection = await seedGoogle([
+      { externalId: "primary", included: true },
+      { externalId: "other", included: true },
+    ]);
     const e1 = gEvent("e1", "2026-12-05T15:00:00Z", "2026-12-05T16:00:00Z");
     const e2 = gEvent("e2", "2026-12-06T15:00:00Z", "2026-12-06T16:00:00Z");
+    const o1 = gEvent("o1", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z");
     deps.google.pages.set("primary", [
       { items: [e1], nextSyncToken: "old" },
       new IntegrationError("google_sync_token_expired"),
       { items: [e1, e2], nextSyncToken: "fresh" },
     ]);
+    deps.google.pages.set("other", [
+      { items: [o1], nextSyncToken: "o-1" },
+      { items: [], nextSyncToken: "o-2" },
+    ]);
 
     await syncConnection(USER_ID, connection.id, deps, NOW);
     await syncConnection(USER_ID, connection.id, deps, LATER);
 
-    expect(deps.google.listEventsCalls.map((c) => c.query)).toEqual([
+    const queries = (calendarId: string) =>
+      deps.google.listEventsCalls.filter((c) => c.calendarId === calendarId).map((c) => c.query);
+    expect(queries("primary")).toEqual([
       expect.objectContaining({ timeMin: expect.any(String) }),
       { syncToken: "old" },
       expect.objectContaining({ timeMin: expect.any(String) }),
     ]);
-    expect(deps.items.events.map((e) => e.externalId).sort()).toEqual(["e1", "e2"]);
+    expect(deps.items.events.map((e) => e.externalId).sort()).toEqual(["e1", "e2", "o1"]);
     expect(source("primary").syncToken).toBe("fresh");
     expect(deps.connections.rows[0]?.status).toBe("active");
+    // The other calendar is untouched by primary's 410.
+    expect(queries("other")).toEqual([
+      expect.objectContaining({ timeMin: expect.any(String) }),
+      { syncToken: "o-1" },
+    ]);
+    expect(source("other").syncToken).toBe("o-2");
+    expect(deps.items.events.find((e) => e.externalId === "o1")?.cancelled).toBe(false);
+  });
+
+  it("a 410 re-pull deletes window events Google no longer has, keeping older history", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    const e0 = gEvent("e0", "2026-12-05T15:00:00Z", "2026-12-05T16:00:00Z");
+    const e1 = gEvent("e1", "2026-12-06T15:00:00Z", "2026-12-06T16:00:00Z");
+    const w = gEvent("w", "2026-12-07T09:00:00Z", "2026-12-07T17:00:00Z");
+    deps.google.pages.set("primary", [
+      { items: [e0, e1, w], nextSyncToken: "old" },
+      new IntegrationError("google_sync_token_expired"),
+      // e0 was deleted while the token was dead; w is now a skipped type but still exists.
+      { items: [e1, { ...w, eventType: "workingLocation" }], nextSyncToken: "fresh" },
+    ]);
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+    await deps.items.upsertEvents(
+      USER_ID,
+      source("primary"),
+      [
+        {
+          externalId: "ancient",
+          icalUid: null,
+          etag: null,
+          timing: {
+            kind: "timed",
+            start: instant("2026-09-01T15:00:00Z"),
+            end: instant("2026-09-01T16:00:00Z"),
+            timeZone: zone("UTC"),
+          },
+          title: "Old lecture",
+          notes: null,
+          location: null,
+          busy: true,
+          cancelled: false,
+        },
+      ],
+      NOW,
+    );
+
+    const result = await syncConnection(USER_ID, connection.id, deps, LATER);
+
+    expect(result).toEqual({ changed: true });
+    expect(deps.items.events.map((e) => e.externalId).sort()).toEqual(["ancient", "e1", "w"]);
   });
 
   it("invalid_grant sets needs_reauth and stops", async () => {
@@ -388,6 +447,21 @@ describe("syncIfStale / syncNow", () => {
 
     expect(deps.canvas.calls).toHaveLength(1);
     expect(deps.google.listEventsCalls).toEqual([]);
+  });
+
+  it("one connection's storage failure doesn't hide another's changes", async () => {
+    const google = await seedGoogle([{ externalId: "primary", included: true }]);
+    await seedCanvas();
+    deps.canvas.results = [
+      { status: "ok", etag: null, items: [assignment("a1", "2026-12-10T23:59:00Z")] },
+    ];
+    const tryStart = deps.connections.tryStartSync.bind(deps.connections);
+    vi.spyOn(deps.connections, "tryStartSync").mockImplementation((owner, id, at, lease) =>
+      id === google.id ? Promise.reject(new Error("storage down")) : tryStart(owner, id, at, lease),
+    );
+
+    expect(await syncNow(actor, deps, NOW)).toEqual({ changed: true });
+    expect(deps.items.tasks).toHaveLength(1);
   });
 
   it("requires an actor", async () => {

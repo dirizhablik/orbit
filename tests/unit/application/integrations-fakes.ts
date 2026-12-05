@@ -256,6 +256,33 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
     return before - this.events.length - this.tasks.length;
   }
 
+  async deleteEventsMissingInRange(
+    ownerId: UserId,
+    sourceId: CalendarSourceId,
+    keepExternalIds: string[],
+    range: InstantRange,
+  ) {
+    const [start, end] = [Date.parse(range.start), Date.parse(range.end)];
+    // shortcut: all-day events count as UTC days; the adapter uses the real rule.
+    const span = ({ timing: t }: StoredEvent): [number, number] =>
+      t.kind === "timed"
+        ? [Date.parse(t.start), Date.parse(t.end)]
+        : [Date.parse(t.startDate), Date.parse(t.endDate)];
+    const doomed = (e: Owned<StoredEvent>) => {
+      const [s, f] = span(e);
+      return (
+        e.ownerId === ownerId &&
+        e.calendarSourceId === sourceId &&
+        !keepExternalIds.includes(e.externalId) &&
+        s < end &&
+        f > start
+      );
+    };
+    const before = this.events.length;
+    this.events = this.events.filter((e) => !doomed(e));
+    return before - this.events.length;
+  }
+
   async deleteBySource(ownerId: UserId, sourceId: CalendarSourceId) {
     const keep = (item: Owned<{ calendarSourceId: CalendarSourceId }>) =>
       !(item.ownerId === ownerId && item.calendarSourceId === sourceId);
