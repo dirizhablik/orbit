@@ -12,7 +12,12 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/components/ui/**", "src/app/**/layout.tsx", "**/index.ts"],
+      exclude: [
+        "src/infrastructure/db/database.types.ts",
+        "src/components/ui/**",
+        "src/app/**/layout.tsx",
+        "**/index.ts",
+      ],
       reporter: ["text-summary", "html", "lcov"],
       // Enforced for pure logic, where coverage is cheap and meaningful.
       thresholds: {
@@ -43,6 +48,18 @@ export default defineConfig({
           environment: "jsdom",
           include: ["tests/component/**/*.test.tsx"],
           setupFiles: ["tests/component/setup.ts"],
+        },
+      },
+      {
+        resolve: { alias },
+        test: {
+          name: "integration",
+          globals: false,
+          environment: "node",
+          include: ["tests/integration/**/*.test.ts"],
+          globalSetup: ["tests/integration/global-setup.ts"],
+          fileParallelism: false,
+          testTimeout: 20000,
         },
       },
     ],

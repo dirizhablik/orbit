@@ -11,3 +11,5 @@ next-env.d.ts
 learn
 docs/design/prototype.html
 docs/superpowers
+src/infrastructure/db/database.types.ts
+supabase/config.jsonc
