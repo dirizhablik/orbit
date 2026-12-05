@@ -61,7 +61,7 @@ begin
   insert into public.profiles (id, display_name)
   values (
     new.id,
-    coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(new.email, '@', 1))
+    left(coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(new.email, '@', 1)), 100)
   );
   return new;
 end;
@@ -85,3 +85,10 @@ create policy "owners update" on public.life_areas for update to authenticated
   using ((select auth.uid()) = owner_id) with check ((select auth.uid()) = owner_id);
 create policy "owners delete" on public.life_areas for delete to authenticated
   using ((select auth.uid()) = owner_id);
+
+-- Least privilege: RLS filters rows, grants limit operations. Supabase grants ALL by default.
+revoke all on public.profiles, public.life_areas from anon;
+revoke truncate, references, trigger on public.profiles, public.life_areas from authenticated;
+revoke insert, delete on public.profiles from authenticated;
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.set_updated_at() from public, anon, authenticated;

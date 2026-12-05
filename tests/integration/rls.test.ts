@@ -12,8 +12,11 @@ async function newUser(label: string): Promise<TestUser> {
 
 afterEach(async () => {
   const admin = adminClient();
-  // Ignore "user not found": the deletion test removes its own user.
-  await Promise.all(created.splice(0).map((id) => admin.auth.admin.deleteUser(id)));
+  const results = await Promise.all(created.splice(0).map((id) => admin.auth.admin.deleteUser(id)));
+  // "Not found" is fine: the deletion test removes its own user.
+  for (const { error } of results) {
+    if (error && error.status !== 404 && error.code !== "user_not_found") throw error;
+  }
 });
 
 function area(owner_id: string, name = "School") {
@@ -79,12 +82,17 @@ describe("row level security", () => {
   });
 
   it("anonymous clients see nothing", async () => {
-    await newUser("a");
+    const a = await newUser("a");
+    const insert = await a.client.from("life_areas").insert(area(a.id));
+    expect(insert.error).toBeNull();
     const anon = anonClient();
     const profiles = await anon.from("profiles").select("*");
     const areas = await anon.from("life_areas").select("*");
-    expect(profiles.data).toEqual([]);
-    expect(areas.data).toEqual([]);
+    // anon has no grants at all: denied outright, and no data ever returned.
+    expect(profiles.data).toBeNull();
+    expect(profiles.error?.code).toBe("42501");
+    expect(areas.data).toBeNull();
+    expect(areas.error?.code).toBe("42501");
   });
 
   it("duplicate active area names are rejected", async () => {
@@ -97,7 +105,8 @@ describe("row level security", () => {
 
   it("deleting the auth user deletes everything", async () => {
     const a = await newUser("a");
-    await a.client.from("life_areas").insert(area(a.id));
+    const insert = await a.client.from("life_areas").insert(area(a.id));
+    expect(insert.error).toBeNull();
 
     const admin = adminClient();
     const del = await admin.auth.admin.deleteUser(a.id);
@@ -107,5 +116,45 @@ describe("row level security", () => {
     const areas = await admin.from("life_areas").select("id").eq("owner_id", a.id);
     expect(profiles.data).toEqual([]);
     expect(areas.data).toEqual([]);
+  });
+
+  it("users cannot update each other's profile", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const before = await adminClient().from("profiles").select("display_name").eq("id", b.id);
+    const upd = await a.client
+      .from("profiles")
+      .update({ display_name: "x" })
+      .eq("id", b.id)
+      .select();
+    expect(upd.error).toBeNull();
+    expect(upd.data).toEqual([]);
+    const after = await adminClient().from("profiles").select("display_name").eq("id", b.id);
+    expect(after.data).toEqual(before.data);
+  });
+
+  it("authenticated users cannot insert or delete profiles", async () => {
+    const a = await newUser("a");
+    const ins = await a.client
+      .from("profiles")
+      .insert({ id: crypto.randomUUID(), display_name: "x" });
+    expect(ins.error?.code).toBe("42501");
+    const del = await a.client.from("profiles").delete().eq("id", a.id).select();
+    expect(del.error?.code).toBe("42501");
+    const check = await adminClient().from("profiles").select("id").eq("id", a.id);
+    expect(check.data).toHaveLength(1);
+  });
+
+  it("a very long full_name is truncated to 100 characters", async () => {
+    const admin = adminClient();
+    const { data, error } = await admin.auth.admin.createUser({
+      email: `rls-long-${crypto.randomUUID().slice(0, 8)}@example.test`,
+      email_confirm: true,
+      user_metadata: { full_name: "n".repeat(150) },
+    });
+    expect(error).toBeNull();
+    const id = data.user?.id ?? "";
+    created.push(id);
+    const profile = await admin.from("profiles").select("display_name").eq("id", id).single();
+    expect(profile.data?.display_name).toHaveLength(100);
   });
 });
