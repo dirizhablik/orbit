@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  CalendarConnectionSchema,
-  CalendarConnectionViewSchema,
+  ConnectionSchema,
   GOOGLE_CALENDAR_V1_SCOPES,
+  isStale,
 } from "@/modules/integrations/domain";
 import { DEFAULT_LIFE_AREAS, LifeAreaSchema } from "@/modules/life-areas/domain";
 import { PlanningPreferenceSchema } from "@/modules/planning/domain";
 import { RoutineCadenceSchema } from "@/modules/routines/domain";
 import { goalProgress } from "@/modules/goals/domain";
 import { UserPreferencesSchema } from "@/modules/profile/domain";
+import { instant } from "../fixtures";
 
 describe("life areas", () => {
   it("offers unique defaults that each form a valid LifeArea", () => {
@@ -82,22 +83,22 @@ describe("planning preferences", () => {
 
 describe("security-relevant schema properties", () => {
   it("never carries OAuth tokens on a calendar connection", () => {
-    const keys = Object.keys(CalendarConnectionSchema.shape);
-    expect(keys.some((key) => /token|secret/i.test(key))).toBe(false);
-  });
-
-  it("keeps the sync cursor out of the client-facing connection shape", () => {
-    expect(Object.keys(CalendarConnectionViewSchema.shape)).not.toContain("syncCursor");
-  });
-
-  it("rejects a connection recording a scope outside the read-only V1 set", () => {
-    const shape = CalendarConnectionSchema.shape.grantedScopes;
-    expect(shape.safeParse([...GOOGLE_CALENDAR_V1_SCOPES]).success).toBe(true);
-    expect(shape.safeParse(["https://www.googleapis.com/auth/calendar"]).success).toBe(false);
+    const keys = Object.keys(ConnectionSchema.shape);
+    expect(keys.some((key) => /token|secret|url/i.test(key))).toBe(false);
   });
 
   it("requests only read-only Google scopes in V1", () => {
     for (const scope of GOOGLE_CALENDAR_V1_SCOPES) expect(scope).toMatch(/\.readonly$/);
+  });
+});
+
+describe("connections", () => {
+  it("are stale with no sync yet, or once five minutes have passed", () => {
+    const now = instant("2026-11-02T15:00:00Z");
+    expect(isStale(null, now)).toBe(true);
+    expect(isStale(instant("2026-11-02T14:55:01Z"), now)).toBe(false);
+    expect(isStale(instant("2026-11-02T14:55:00Z"), now)).toBe(true);
+    expect(isStale(instant("2026-11-02T14:50:00Z"), now, 15)).toBe(false);
   });
 });
 

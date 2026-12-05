@@ -1,0 +1,96 @@
+{
+  "kind": "calendar#events",
+  "etag": "\"p32c9b1kqm0vso0g\"",
+  "summary": "student@example.com",
+  "timeZone": "America/Chicago",
+  "nextSyncToken": "CPjF4fHq3JEDEPjF4fHq3JEDGAUg0ovL7wI=",
+  "items": [
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345678\"",
+      "id": "timed1abc",
+      "status": "confirmed",
+      "summary": "Chem lab",
+      "description": "Bring goggles",
+      "location": "Science Hall 120",
+      "start": { "dateTime": "2026-11-02T09:00:00-06:00", "timeZone": "America/Chicago" },
+      "end": { "dateTime": "2026-11-02T10:30:00-06:00", "timeZone": "America/Chicago" },
+      "iCalUID": "timed1abc@google.com",
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345679\"",
+      "id": "allday2def",
+      "status": "confirmed",
+      "summary": "Fall break trip",
+      "start": { "date": "2026-11-05" },
+      "end": { "date": "2026-11-08" },
+      "transparency": "transparent",
+      "iCalUID": "allday2def@google.com",
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345680\"",
+      "id": "declined3ghi",
+      "status": "confirmed",
+      "summary": "Study group",
+      "start": { "dateTime": "2026-11-03T18:00:00-06:00", "timeZone": "America/Chicago" },
+      "end": { "dateTime": "2026-11-03T19:00:00-06:00", "timeZone": "America/Chicago" },
+      "iCalUID": "declined3ghi@google.com",
+      "attendees": [
+        { "email": "organizer@example.com", "organizer": true, "responseStatus": "accepted" },
+        { "email": "student@example.com", "self": true, "responseStatus": "declined" }
+      ],
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345681\"",
+      "id": "workloc4jkl",
+      "status": "confirmed",
+      "summary": "Home",
+      "start": { "date": "2026-11-04" },
+      "end": { "date": "2026-11-05" },
+      "transparency": "transparent",
+      "iCalUID": "workloc4jkl@google.com",
+      "eventType": "workingLocation",
+      "workingLocationProperties": { "type": "homeOffice", "homeOffice": {} }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345682\"",
+      "id": "birthday5mno",
+      "status": "confirmed",
+      "summary": "Sam's birthday",
+      "start": { "date": "2026-11-09" },
+      "end": { "date": "2026-11-10" },
+      "transparency": "transparent",
+      "recurringEventId": "birthday5mno",
+      "iCalUID": "birthday5mno@google.com",
+      "eventType": "birthday"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345683\"",
+      "id": "freebusy6pqr",
+      "status": "confirmed",
+      "start": { "dateTime": "2026-11-03T12:00:00-06:00", "timeZone": "America/Chicago" },
+      "end": { "dateTime": "2026-11-03T13:00:00-06:00", "timeZone": "America/Chicago" },
+      "iCalUID": "freebusy6pqr@google.com",
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345684\"",
+      "id": "nozone7stu",
+      "status": "confirmed",
+      "summary": "Office hours",
+      "start": { "dateTime": "2026-11-04T20:00:00Z" },
+      "end": { "dateTime": "2026-11-04T21:00:00Z" },
+      "iCalUID": "nozone7stu@google.com",
+      "eventType": "default"
+    }
+  ]
+}
