@@ -35,6 +35,9 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
   return (error as IntegrationError).code;
 }
 
+const SCOPE =
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly";
+
 const window = {
   timeMin: "2026-10-10T00:00:00.000Z" as Instant,
   timeMax: "2027-06-05T00:00:00.000Z" as Instant,
@@ -43,7 +46,7 @@ const window = {
 describe("FetchGoogleCalendarClient", () => {
   it("exchanges a code with the verifier and client secret", async () => {
     const { client, calls } = stubFetch(
-      json({ access_token: "a1", refresh_token: "r1", expires_in: 3599 }),
+      json({ access_token: "a1", refresh_token: "r1", expires_in: 3599, scope: SCOPE }),
     );
     const result = await client.exchangeCode("code-1", "verifier-1", "https://orbit.test/cb");
 
@@ -64,7 +67,7 @@ describe("FetchGoogleCalendarClient", () => {
   it("reads the email from id_token claims when present", async () => {
     const claims = Buffer.from(JSON.stringify({ email: "sam@example.com" })).toString("base64url");
     const { client } = stubFetch(
-      json({ access_token: "a1", refresh_token: "r1", id_token: `h.${claims}.s` }),
+      json({ access_token: "a1", refresh_token: "r1", id_token: `h.${claims}.s`, scope: SCOPE }),
     );
     expect((await client.exchangeCode("c", "v", "https://orbit.test/cb")).email).toBe(
       "sam@example.com",
@@ -72,10 +75,23 @@ describe("FetchGoogleCalendarClient", () => {
   });
 
   it("a token response without a refresh token throws google_denied", async () => {
-    const { client } = stubFetch(json({ access_token: "a1" }));
+    const { client } = stubFetch(json({ access_token: "a1", scope: SCOPE }));
     expect(await codeOf(client.exchangeCode("c", "v", "https://orbit.test/cb"))).toBe(
       "google_denied",
     );
+  });
+
+  it("a token response missing a granted read-only scope throws google_denied", async () => {
+    for (const scope of [
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+      "https://www.googleapis.com/auth/calendar.events.readonly openid",
+      undefined,
+    ]) {
+      const { client } = stubFetch(json({ access_token: "a1", refresh_token: "r1", scope }));
+      expect(await codeOf(client.exchangeCode("c", "v", "https://orbit.test/cb"))).toBe(
+        "google_denied",
+      );
+    }
   });
 
   it("mints an access token from the refresh token", async () => {
@@ -131,6 +147,31 @@ describe("FetchGoogleCalendarClient", () => {
     expect(await codeOf(client.listEvents("a1", "primary", window))).toBe("google_unavailable");
   });
 
+  it("a repeated page token stops with google_unavailable", async () => {
+    const { client, calls } = stubFetch(
+      json({ items: [], nextPageToken: "p2" }),
+      json({ items: [], nextPageToken: "p2" }),
+    );
+    expect(await codeOf(client.listEvents("a1", "primary", window))).toBe("google_unavailable");
+    expect(calls).toHaveLength(2);
+
+    const calendars = stubFetch(
+      json({ items: [], nextPageToken: "c2" }),
+      json({ items: [], nextPageToken: "c2" }),
+    );
+    expect(await codeOf(calendars.client.listCalendars("a1"))).toBe("google_unavailable");
+    expect(calendars.calls).toHaveLength(2);
+  });
+
+  it("paging stops with google_unavailable after 100 pages", async () => {
+    const pages = Array.from({ length: 101 }, (_, i) =>
+      json({ items: [], nextPageToken: `p${i + 1}` }),
+    );
+    const { client, calls } = stubFetch(...pages);
+    expect(await codeOf(client.listEvents("a1", "primary", window))).toBe("google_unavailable");
+    expect(calls).toHaveLength(100);
+  });
+
   it("a last page without nextSyncToken throws", async () => {
     const { client } = stubFetch(json({ items: [{ id: "e1" }] }));
     expect(await codeOf(client.listEvents("a1", "primary", window))).toBe("google_unavailable");
@@ -178,7 +219,20 @@ describe("FetchGoogleCalendarClient", () => {
         stubFetch(json({ error: "invalid_grant" }, 400)).client.accessToken("revoked-token"),
       ),
     ).toBe("google_reauth");
+    // An API 401 is the user's grant; a token-endpoint 401 is our client credentials.
     expect(await run(json({ error: { code: 401 } }, 401))).toBe("google_reauth");
+    expect(
+      await codeOf(stubFetch(json({ error: "invalid_client" }, 401)).client.accessToken("r1")),
+    ).toBe("google_unavailable");
+    expect(
+      await codeOf(
+        stubFetch(json({ error: "invalid_client" }, 401)).client.exchangeCode(
+          "c",
+          "v",
+          "https://orbit.test/cb",
+        ),
+      ),
+    ).toBe("google_unavailable");
     expect(await run(json({ error: { code: 410 } }, 410))).toBe("google_sync_token_expired");
     expect(await run(json({ error: { code: 429 } }, 429))).toBe("google_rate_limited");
     expect(await run(json({ error: { errors: [{ reason: "userRateLimitExceeded" }] } }, 403))).toBe(

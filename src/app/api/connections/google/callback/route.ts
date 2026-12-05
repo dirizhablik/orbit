@@ -38,6 +38,7 @@ async function connect(request: NextRequest, origin: string): Promise<string> {
 
   const actor = await getActor();
   if (!actor) return "/sign-in";
+  if (actor.userId !== saved.userId) return settings("error=google_state");
 
   try {
     await completeGoogleConnect(

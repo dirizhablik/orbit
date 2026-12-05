@@ -41,7 +41,11 @@ function callbackRequest(qs: string, cookie?: string) {
     headers: cookie === undefined ? {} : { cookie: `${COOKIE}=${encodeURIComponent(cookie)}` },
   });
 }
-const goodCookie = JSON.stringify({ state: "state-1", verifier: "verifier-1" });
+const goodCookie = JSON.stringify({
+  state: "state-1",
+  verifier: "verifier-1",
+  userId: actor.userId,
+});
 
 function expectCookieCleared(res: Awaited<ReturnType<typeof callback>>) {
   const cleared = res.cookies.get(COOKIE);
@@ -87,7 +91,12 @@ describe("GET /api/connections/google/start", () => {
       path: "/api/connections/google",
       maxAge: 600,
     });
-    const { state, verifier } = JSON.parse(cookie.value) as { state: string; verifier: string };
+    const { state, verifier, userId } = JSON.parse(cookie.value) as {
+      state: string;
+      verifier: string;
+      userId: string;
+    };
+    expect(userId).toBe(actor.userId);
 
     const url = location(res);
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
@@ -132,7 +141,10 @@ describe("GET /api/connections/google/callback", () => {
       await callback(callbackRequest("?state=state-1&code=c")),
       await callback(callbackRequest("?state=state-1&code=c", "not json")),
       await callback(
-        callbackRequest("?state=state-1&code=c", JSON.stringify({ state: "state-1" })),
+        callbackRequest(
+          "?state=state-1&code=c",
+          JSON.stringify({ state: "state-1", verifier: "verifier-1" }),
+        ),
       ),
     ]) {
       expect(pathAndQuery(res)).toBe("/settings/connections?error=google_state");
@@ -154,6 +166,17 @@ describe("GET /api/connections/google/callback", () => {
     getActor.mockResolvedValue(null);
     const res = await callback(callbackRequest("?state=state-1&code=c", goodCookie));
     expect(pathAndQuery(res)).toBe("/sign-in");
+    expectCookieCleared(res);
+    expect(completeGoogleConnect).not.toHaveBeenCalled();
+  });
+
+  it("callback for a different signed-in user than the one who started redirects with google_state", async () => {
+    getActor.mockResolvedValue({
+      kind: "user",
+      userId: "22222222-2222-4222-8222-222222222222" as UserId,
+    });
+    const res = await callback(callbackRequest("?state=state-1&code=c", goodCookie));
+    expect(pathAndQuery(res)).toBe("/settings/connections?error=google_state");
     expectCookieCleared(res);
     expect(completeGoogleConnect).not.toHaveBeenCalled();
   });

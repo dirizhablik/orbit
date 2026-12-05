@@ -11,7 +11,8 @@ const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 /** Connect Google Calendar: remember state + PKCE verifier in a short cookie, then send to consent. */
 export async function GET(request: NextRequest) {
   const origin = siteOrigin(request);
-  if (!(await getActor())) return NextResponse.redirect(new URL("/sign-in", origin));
+  const actor = await getActor();
+  if (!actor) return NextResponse.redirect(new URL("/sign-in", origin));
 
   const env = serverEnv();
   if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET) {
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   }).toString();
 
   const response = NextResponse.redirect(consent);
-  response.cookies.set(OAUTH_COOKIE, JSON.stringify({ state, verifier }), {
+  response.cookies.set(OAUTH_COOKIE, JSON.stringify({ state, verifier, userId: actor.userId }), {
     httpOnly: true,
     secure: env.APP_ENV !== "development",
     sameSite: "lax",

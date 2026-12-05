@@ -5,17 +5,20 @@ import {
   type GoogleCalendar,
   type GoogleCalendarClient,
 } from "@/modules/integrations/application/ports";
+import { GOOGLE_CALENDAR_V1_SCOPES } from "@/modules/integrations/domain";
 import { TimeZoneIdSchema, type Instant } from "@/modules/shared/domain";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const API = "https://www.googleapis.com/calendar/v3";
 const TIMEOUT_MS = 15_000;
+const MAX_PAGES = 100;
 
 const TokenSchema = z.object({
   access_token: z.string().min(1),
   refresh_token: z.string().min(1).optional(),
   id_token: z.string().optional(),
+  scope: z.string().optional(),
 });
 const ClaimsSchema = z.object({ email: z.string() });
 const CalendarListSchema = z.object({
@@ -46,10 +49,11 @@ const fail = (code: string) => new IntegrationError(code);
  * Google's error body is matched for a reason code only; it is never logged or returned,
  * and neither are URLs, since they can carry sync and page tokens.
  */
-async function failureOf(res: Response): Promise<IntegrationError> {
+async function failureOf(res: Response, fromApi: boolean): Promise<IntegrationError> {
   const body = await res.text().catch(() => "");
   if (res.status === 410) return fail("google_sync_token_expired");
-  if (res.status === 401 || (res.status === 400 && /"invalid_grant"/.test(body))) {
+  // A token-endpoint 401 is `invalid_client`: our credentials, not the user's, so not reauth.
+  if ((fromApi && res.status === 401) || (res.status === 400 && /"invalid_grant"/.test(body))) {
     return fail("google_reauth");
   }
   if (res.status === 429 || (res.status === 403 && /rateLimitExceeded|quotaExceeded/i.test(body))) {
@@ -84,8 +88,11 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
       code_verifier: verifier,
       redirect_uri: redirectUri,
     });
-    // Without a refresh token Orbit can never sync again, so the connect is refused.
-    if (!token.refresh_token) throw fail("google_denied");
+    // Without a refresh token, or with a scope unticked on consent, sync can't work: refuse.
+    const granted = new Set(token.scope?.split(" "));
+    if (!token.refresh_token || !GOOGLE_CALENDAR_V1_SCOPES.every((s) => granted.has(s))) {
+      throw fail("google_denied");
+    }
     return { refreshToken: token.refresh_token, email: emailFrom(token.id_token) };
   }
 
@@ -95,27 +102,21 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
   }
 
   async listCalendars(accessToken: string): Promise<GoogleCalendar[]> {
-    const calendars: GoogleCalendar[] = [];
-    let pageToken: string | undefined;
-    do {
-      const query = pageToken ? `?${new URLSearchParams({ pageToken })}` : "";
-      const page = await this.get(
-        CalendarListSchema,
-        `${API}/users/me/calendarList${query}`,
-        accessToken,
-      );
-      for (const item of page.items) {
-        calendars.push({
-          externalId: item.id,
-          name: item.summaryOverride ?? item.summary ?? item.id,
-          color: item.backgroundColor ?? null,
-          primary: item.primary ?? false,
-          timeZone: item.timeZone,
-        });
-      }
-      pageToken = page.nextPageToken;
-    } while (pageToken);
-    return calendars;
+    const pages = await this.allPages(
+      CalendarListSchema,
+      (pageToken) =>
+        `${API}/users/me/calendarList${pageToken ? `?${new URLSearchParams({ pageToken })}` : ""}`,
+      accessToken,
+    );
+    return pages
+      .flatMap((page) => page.items)
+      .map((item) => ({
+        externalId: item.id,
+        name: item.summaryOverride ?? item.summary ?? item.id,
+        color: item.backgroundColor ?? null,
+        primary: item.primary ?? false,
+        timeZone: item.timeZone,
+      }));
   }
 
   /** Reads every page; any page failing throws, so callers never see a partial listing. */
@@ -124,21 +125,19 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
     calendarId: string,
     query: { syncToken: string } | { timeMin: Instant; timeMax: Instant },
   ) {
-    const items: unknown[] = [];
     const url = `${API}/calendars/${encodeURIComponent(calendarId)}/events`;
-    let pageToken: string | undefined;
-    for (;;) {
-      const params = new URLSearchParams({ singleEvents: "true", maxResults: "2500", ...query });
-      if (pageToken) params.set("pageToken", pageToken);
-      const page = await this.get(EventsPageSchema, `${url}?${params}`, accessToken);
-      items.push(...page.items);
-      if (page.nextPageToken) {
-        pageToken = page.nextPageToken;
-        continue;
-      }
-      if (!page.nextSyncToken) throw fail("google_unavailable");
-      return { items, nextSyncToken: page.nextSyncToken };
-    }
+    const pages = await this.allPages(
+      EventsPageSchema,
+      (pageToken) => {
+        const params = new URLSearchParams({ singleEvents: "true", maxResults: "2500", ...query });
+        if (pageToken) params.set("pageToken", pageToken);
+        return `${url}?${params}`;
+      },
+      accessToken,
+    );
+    const nextSyncToken = pages.at(-1)?.nextSyncToken;
+    if (!nextSyncToken) throw fail("google_unavailable");
+    return { items: pages.flatMap((page) => page.items), nextSyncToken };
   }
 
   async revoke(refreshToken: string): Promise<void> {
@@ -160,6 +159,26 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
     });
   }
 
+  private async allPages<T extends { nextPageToken?: string | undefined }>(
+    schema: z.ZodType<T>,
+    urlFor: (pageToken: string | undefined) => string,
+    accessToken: string,
+  ): Promise<T[]> {
+    const pages: T[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await this.get(schema, urlFor(pageToken), accessToken);
+      pages.push(page);
+      // A repeated page token, or paging without end, must not loop forever.
+      const next = page.nextPageToken;
+      if (next && (next === pageToken || pages.length >= MAX_PAGES)) {
+        throw fail("google_unavailable");
+      }
+      pageToken = next;
+    } while (pageToken);
+    return pages;
+  }
+
   private get<T>(schema: z.ZodType<T>, url: string, accessToken: string) {
     return this.send(schema, url, { headers: { authorization: `Bearer ${accessToken}` } });
   }
@@ -171,7 +190,7 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
     } catch {
       throw fail("google_unavailable");
     }
-    if (!res.ok) throw await failureOf(res);
+    if (!res.ok) throw await failureOf(res, url.startsWith(API));
     const parsed = schema.safeParse(await res.json().catch(() => undefined));
     if (!parsed.success) throw fail("google_unavailable");
     return parsed.data;

@@ -142,8 +142,9 @@ export interface GoogleCalendar {
 }
 
 /**
- * Throws `IntegrationError` with `google_reauth`, `google_sync_token_expired`,
- * `google_rate_limited` or `google_unavailable`.
+ * Throws `IntegrationError` with `google_denied` (exchange: no refresh token or a scope not
+ * granted), `google_reauth`, `google_sync_token_expired`, `google_rate_limited` or
+ * `google_unavailable`.
  */
 export interface GoogleCalendarClient {
   exchangeCode(
