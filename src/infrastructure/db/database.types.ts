@@ -23,7 +23,93 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "life_areas": {
+            "calendar_sources": {
+                  Row: {
+                    "color": string | null,"connection_id": string,"created_at": string,"default_life_area_id": string | null,"etag": string | null,"external_id": string,"id": string,"included": boolean,"last_synced_at": string | null,"name": string,"owner_id": string,"sync_token": string | null,"time_zone": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "color"?: string | null,"connection_id": string,"created_at"?: string,"default_life_area_id"?: string | null,"etag"?: string | null,"external_id": string,"id"?: string,"included"?: boolean,"last_synced_at"?: string | null,"name": string,"owner_id": string,"sync_token"?: string | null,"time_zone"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "color"?: string | null,"connection_id"?: string,"created_at"?: string,"default_life_area_id"?: string | null,"etag"?: string | null,"external_id"?: string,"id"?: string,"included"?: boolean,"last_synced_at"?: string | null,"name"?: string,"owner_id"?: string,"sync_token"?: string | null,"time_zone"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "calendar_sources_connection_id_fkey"
+      columns: ["connection_id"]
+isOneToOne: false
+      referencedRelation: "connections"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "calendar_sources_default_life_area_id_fkey"
+      columns: ["default_life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"connection_secrets": {
+                  Row: {
+                    "auth_tag": string,"ciphertext": string,"connection_id": string,"iv": string,"key_version": number,"owner_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth_tag": string,"ciphertext": string,"connection_id": string,"iv": string,"key_version": number,"owner_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "auth_tag"?: string,"ciphertext"?: string,"connection_id"?: string,"iv"?: string,"key_version"?: number,"owner_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "connection_secrets_connection_id_fkey"
+      columns: ["connection_id"]
+isOneToOne: true
+      referencedRelation: "connections"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"connections": {
+                  Row: {
+                    "account_label": string | null,"created_at": string,"id": string,"last_error_code": string | null,"last_synced_at": string | null,"owner_id": string,"provider": string,"status": string,"sync_started_at": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_label"?: string | null,"created_at"?: string,"id"?: string,"last_error_code"?: string | null,"last_synced_at"?: string | null,"owner_id": string,"provider": string,"status"?: string,"sync_started_at"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "account_label"?: string | null,"created_at"?: string,"id"?: string,"last_error_code"?: string | null,"last_synced_at"?: string | null,"owner_id"?: string,"provider"?: string,"status"?: string,"sync_started_at"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"events": {
+                  Row: {
+                    "busy": boolean,"calendar_source_id": string | null,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"etag": string | null,"external_id": string | null,"ical_uid": string | null,"id": string,"life_area_id": string | null,"location": string | null,"notes": string | null,"owner_id": string,"source": string,"start_at": string | null,"start_date": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "busy"?: boolean,"calendar_source_id"?: string | null,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"etag"?: string | null,"external_id"?: string | null,"ical_uid"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"owner_id": string,"source": string,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "busy"?: boolean,"calendar_source_id"?: string | null,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"etag"?: string | null,"external_id"?: string | null,"ical_uid"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"owner_id"?: string,"source"?: string,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "events_calendar_source_id_fkey"
+      columns: ["calendar_source_id"]
+isOneToOne: false
+      referencedRelation: "calendar_sources"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "events_life_area_id_fkey"
+      columns: ["life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"life_areas": {
                   Row: {
                     "archived_at": string | null,"color": string,"created_at": string,"description": string | null,"id": string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at": string,"weight": number
                   }
@@ -50,6 +136,32 @@ export type Database = {
                   }
                   Relationships: [
                     
+                  ]
+                },"tasks": {
+                  Row: {
+                    "calendar_source_id": string | null,"completed_at": string | null,"created_at": string,"due_at": string | null,"due_date": string | null,"due_time_zone": string | null,"external_id": string | null,"id": string,"life_area_id": string | null,"owner_id": string,"source": string,"status": string,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_source_id"?: string | null,"completed_at"?: string | null,"created_at"?: string,"due_at"?: string | null,"due_date"?: string | null,"due_time_zone"?: string | null,"external_id"?: string | null,"id"?: string,"life_area_id"?: string | null,"owner_id": string,"source": string,"status"?: string,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "calendar_source_id"?: string | null,"completed_at"?: string | null,"created_at"?: string,"due_at"?: string | null,"due_date"?: string | null,"due_time_zone"?: string | null,"external_id"?: string | null,"id"?: string,"life_area_id"?: string | null,"owner_id"?: string,"source"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tasks_calendar_source_id_fkey"
+      columns: ["calendar_source_id"]
+isOneToOne: false
+      referencedRelation: "calendar_sources"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tasks_life_area_id_fkey"
+      columns: ["life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["id"]
+    }
                   ]
                 }
           }
