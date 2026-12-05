@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+// eslint-disable-next-line no-restricted-imports, import/no-restricted-paths -- OAuth must start in the browser
 import { createBrowserSupabase } from "@/infrastructure/supabase/browser";
 import { sendMagicLink } from "./actions";
 

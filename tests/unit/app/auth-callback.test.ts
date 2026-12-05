@@ -21,6 +21,8 @@ describe("GET /auth/callback", () => {
   it("redirects to sign-in when the exchange fails", async () => {
     exchangeCodeForSession.mockResolvedValue({ error: { code: "bad" } });
     const res = await call("?code=c");
+    expect(res.status).toBe(307);
+    expect(location(res).pathname).toBe("/sign-in");
     expect(location(res).search).toBe("?error=link_expired");
   });
 

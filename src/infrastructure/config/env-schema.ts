@@ -26,6 +26,8 @@ export const ServerEnvSchema = z
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: optionalString,
     /** Elevated key. Server-only, used by narrowly scoped admin paths. Never NEXT_PUBLIC_. */
     SUPABASE_SECRET_KEY: optionalString,
+    /** Public origin of this deployment (no trailing slash). Magic-link redirects are built from it, never from request headers. */
+    SITE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
     SENTRY_DSN: optionalString.pipe(z.url().optional()),
     /** Injected by Vercel; surfaced (shortened) by the health check. */
     VERCEL_GIT_COMMIT_SHA: optionalString,
@@ -35,6 +37,7 @@ export const ServerEnvSchema = z
     for (const name of [
       "NEXT_PUBLIC_SUPABASE_URL",
       "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      "SITE_URL",
     ] as const) {
       if (env[name] === undefined) {
         ctx.addIssue({

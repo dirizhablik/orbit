@@ -112,11 +112,6 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    // The browser Supabase client (publishable key only) is how OAuth redirects start.
-    files: ["src/app/sign-in/sign-in-form.tsx"],
-    rules: { "no-restricted-imports": "off", "import/no-restricted-paths": "off" },
-  },
-  {
     files: ["src/infrastructure/logging/**/*.ts"],
     rules: { "no-console": "off" },
   },

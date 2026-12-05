@@ -37,6 +37,19 @@ describe("server environment", () => {
     ).toThrow(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
   });
 
+  it("requires SITE_URL in production and staging, and names it", () => {
+    const supabase = {
+      NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "k",
+    };
+    expect(() => parseServerEnv({ APP_ENV: "production", ...supabase })).toThrow(/SITE_URL/);
+    expect(() => parseServerEnv({ APP_ENV: "staging", ...supabase })).toThrow(/SITE_URL/);
+    expect(
+      parseServerEnv({ APP_ENV: "production", ...supabase, SITE_URL: "https://orbit.app" })
+        .SITE_URL,
+    ).toBe("https://orbit.app");
+  });
+
   it("allows missing Supabase in development", () => {
     expect(() => parseServerEnv({ APP_ENV: "development" })).not.toThrow();
   });
@@ -113,6 +126,7 @@ describe("APP_ENV resolution (fails closed)", () => {
     const local = {
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "k",
+      SITE_URL: "https://orbit.app",
     };
     expect(() => parseServerEnv({ ...local, APP_ENV: "development" })).not.toThrow();
     expect(() => parseServerEnv({ ...local, APP_ENV: "staging" })).toThrow(/https/);

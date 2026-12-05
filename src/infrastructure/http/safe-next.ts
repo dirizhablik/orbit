@@ -4,7 +4,10 @@ export function safeNextPath(next: string | null): string {
   try {
     const base = "http://orbit.invalid";
     const url = new URL(next, base);
-    return url.origin === base ? next : "/";
+    if (url.origin !== base) return "/";
+    // Dot segments can normalize to "//host" (protocol-relative), so re-check the result.
+    const path = url.pathname + url.search + url.hash;
+    return path.startsWith("//") ? "/" : path;
   } catch {
     return "/";
   }

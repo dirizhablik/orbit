@@ -2,25 +2,30 @@
 
 import { headers } from "next/headers";
 import { z } from "zod";
+import { serverEnv } from "@/infrastructure/config/server-env";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 
 export type SendMagicLinkResult = { ok: true } | { ok: false; message: string };
 
-/** Origin comes from the request's own headers: a server action POST always carries `origin`. */
-async function requestOrigin(): Promise<string | null> {
+/**
+ * The redirect origin is SITE_URL (required outside development), never request headers
+ * an attacker could set. Only in development without SITE_URL do we fall back to the request.
+ */
+async function redirectOrigin(): Promise<string | null> {
+  const { SITE_URL } = serverEnv();
+  if (SITE_URL) return new URL(SITE_URL).origin;
   const h = await headers();
   const origin = h.get("origin");
   if (origin) return origin;
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!host) return null;
-  return `${h.get("x-forwarded-proto") ?? "http"}://${host}`;
+  const host = h.get("host");
+  return host ? `http://${host}` : null;
 }
 
 export async function sendMagicLink(formData: FormData): Promise<SendMagicLinkResult> {
   const email = z.email().safeParse(formData.get("email"));
   if (!email.success) return { ok: false, message: "Enter a valid email address." };
 
-  const origin = await requestOrigin();
+  const origin = await redirectOrigin();
   if (!origin) return { ok: false, message: "Something went wrong. Try again." };
 
   const supabase = await createServerSupabase();

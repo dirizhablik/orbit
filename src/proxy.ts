@@ -8,12 +8,14 @@ const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export async function proxy(request: NextRequest) {
   const refreshed: { name: string; value: string; options: object }[] = [];
+  let cacheHeaders: Record<string, string> = {};
 
   if (supabaseUrl && supabaseKey) {
     const supabase = createServerClient(supabaseUrl, supabaseKey, {
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll(cookiesToSet) {
+        setAll(cookiesToSet, headers) {
+          cacheHeaders = headers; // Cache-Control etc.: keep refreshed-session responses out of shared caches
           for (const c of cookiesToSet) {
             request.cookies.set(c.name, c.value); // so this request's render sees the new session
             refreshed.push(c);
@@ -33,6 +35,7 @@ export async function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   for (const { name, value, options } of refreshed) response.cookies.set(name, value, options);
+  for (const [k, v] of Object.entries(cacheHeaders)) response.headers.set(k, v);
   response.headers.set("Content-Security-Policy", csp);
   return response;
 }

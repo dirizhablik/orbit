@@ -11,6 +11,11 @@ describe("safeNextPath", () => {
     ["/\\evil.com", "/"],
     ["https://evil.com", "/"],
     ["week", "/"],
+    ["/\t/evil.com", "/"],
+    ["/%2F%2Fevil.com", "/%2F%2Fevil.com"],
+    ["/.//evil", "/"],
+    ["/..//evil.com", "/"],
+    ["/javascript:alert(1)", "/javascript:alert(1)"],
   ])("%j -> %j", (input, expected) => {
     expect(safeNextPath(input)).toBe(expected);
   });

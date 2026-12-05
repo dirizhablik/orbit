@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -17,7 +18,12 @@ export const metadata: Metadata = {
 // --background token in globals.css; update both together.
 export const viewport: Viewport = { themeColor: "#fafafc" };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+// The CSP nonce only reaches scripts rendered per request, so no route may be prerendered:
+// opt the whole app out of static shells and wait for the request.
+export const instant = false;
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  await connection();
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
       <body>
