@@ -15,7 +15,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# No job needs secrets or external services. Actions are pinned to commit SHAs
+# No job needs secrets; integration and e2e use a local Supabase stack started in the job. Actions are pinned to commit SHAs
 # (docs/adr/0006-dependency-and-supply-chain-policy.md); Dependabot bumps them.
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -42,6 +42,46 @@ jobs:
       - run: pnpm test:coverage
       - run: pnpm build
 
+  integration:
+    name: Integration tests (local Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.4.0
+      - run: supabase start
+      # Local-only keys; masked so they never appear in logs.
+      - name: Export Supabase env
+        run: |
+          supabase status -o env > "$RUNNER_TEMP/supabase.env"
+          while IFS='=' read -r key value; do
+            value="${value%\"}"; value="${value#\"}"
+            case "$key" in
+              API_URL) name=NEXT_PUBLIC_SUPABASE_URL ;;
+              PUBLISHABLE_KEY) name=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ;;
+              SECRET_KEY) name=SUPABASE_SECRET_KEY ;;
+              *) continue ;;
+            esac
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done < "$RUNNER_TEMP/supabase.env"
+          rm "$RUNNER_TEMP/supabase.env"
+      - run: pnpm test:integration
+      - name: Generated DB types are up to date
+        run: |
+          pnpm db:types
+          git diff --exit-code src/infrastructure/db/database.types.ts
+
   e2e:
     name: End-to-end (Playwright)
     runs-on: ubuntu-latest
@@ -56,8 +96,28 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.4.0
+      - run: supabase start
+      # Local-only keys; masked so they never appear in logs.
+      - name: Export Supabase env
+        run: |
+          supabase status -o env > "$RUNNER_TEMP/supabase.env"
+          while IFS='=' read -r key value; do
+            value="${value%\"}"; value="${value#\"}"
+            case "$key" in
+              API_URL) name=NEXT_PUBLIC_SUPABASE_URL ;;
+              PUBLISHABLE_KEY) name=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ;;
+              SECRET_KEY) name=SUPABASE_SECRET_KEY ;;
+              *) continue ;;
+            esac
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done < "$RUNNER_TEMP/supabase.env"
+          rm "$RUNNER_TEMP/supabase.env"
       - run: pnpm test:e2e:install
-      - run: pnpm build
+      # Playwright builds and starts the app itself (see playwright.config.ts).
       - run: pnpm test:e2e
       - name: Upload Playwright report
         if: failure()

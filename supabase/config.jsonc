@@ -190,7 +190,7 @@
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["http://localhost:3000/auth/callback"],
+    "additional_redirect_urls": ["http://localhost:3000/auth/callback", "http://127.0.0.1:3100/auth/callback"],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.
@@ -226,6 +226,7 @@
     //   "rp_origins": ["http://127.0.0.1:3000"]
     // },
 
+    // Raised for local/CI only: every E2E test signs in a fresh user, well over the default 30 per 5 minutes.
     "rate_limit": {
       // Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
       "email_sent": 2,
@@ -236,9 +237,9 @@
       // Number of sessions that can be refreshed in a 5 minute interval per IP address.
       "token_refresh": 150,
       // Number of sign up and sign-in requests that can be made in a 5 minute interval per IP address (excludes anonymous users).
-      "sign_in_sign_ups": 30,
+      "sign_in_sign_ups": 1000,
       // Number of OTP / Magic link verifications that can be made in a 5 minute interval per IP address.
-      "token_verifications": 30,
+      "token_verifications": 1000,
       // Number of Web3 logins that can be made in a 5 minute interval per IP address.
       "web3": 30
     },

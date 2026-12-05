@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { AccountForm } from "@/components/settings/account-form";
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
 import { loadProfile } from "../../data";
@@ -15,6 +16,7 @@ export default async function SettingsSectionPage({
   if (section === "privacy") return <PrivacyPanel />;
   if (section !== "account") notFound();
 
+  await connection(); // auth reads the clock
   const profile = await loadProfile();
   // The default zone (UTC) is not always in the platform list, so always include the current one.
   const zones = Intl.supportedValuesOf("timeZone");

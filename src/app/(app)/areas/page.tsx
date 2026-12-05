@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
 import { loadLifeAreas } from "../data";
 
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "Areas" };
 export const instant = false;
 
 export default async function AreasPage() {
+  await connection(); // auth reads the clock; a prefetch must not try to prerender it
   const areas = await loadLifeAreas();
   return (
     <>

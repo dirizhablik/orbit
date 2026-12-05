@@ -1,5 +1,10 @@
 # Engineering Roadmap
 
+> **Current plan:** the v1 stages are in
+> [docs/superpowers/specs/2026-12-04-orbit-v1-design.md](superpowers/specs/2026-12-04-orbit-v1-design.md)
+> section 8. **Stage 1 (foundation) is done.** The milestones below are the earlier engineering
+> outline and are kept for reference.
+
 Milestone ids (`M0`…`M5`) are referenced in the UI's placeholder states. Keep them stable.
 
 | Milestone | Theme                                   | Status  |

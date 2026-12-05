@@ -6,6 +6,9 @@ vi.mock("@/infrastructure/supabase/server", () => ({
   createServerSupabase: async () => ({ auth: { exchangeCodeForSession } }),
 }));
 
+const env: { SITE_URL?: string } = {};
+vi.mock("@/infrastructure/config/server-env", () => ({ serverEnv: () => env }));
+
 import { GET } from "@/app/auth/callback/route";
 
 const call = (qs: string) => GET(new NextRequest(`http://localhost:3000/auth/callback${qs}`));
@@ -31,6 +34,14 @@ describe("GET /auth/callback", () => {
     const res = await call("?code=c&next=//evil.com");
     expect(res.status).toBe(307);
     expect(location(res).href).toBe("http://localhost:3000/");
+  });
+
+  it("redirects to SITE_URL when set, not the request origin", async () => {
+    env.SITE_URL = "http://127.0.0.1:3100";
+    exchangeCodeForSession.mockResolvedValue({ error: null });
+    const res = await call("?code=c");
+    delete env.SITE_URL;
+    expect(location(res).href).toBe("http://127.0.0.1:3100/");
   });
 
   it("follows a safe next on success", async () => {
