@@ -51,7 +51,15 @@ export default defineConfig({
         },
       },
       {
-        resolve: { alias },
+        // server-only throws outside Next; the account deleter test needs the real admin client.
+        resolve: {
+          alias: {
+            ...alias,
+            "server-only": fileURLToPath(
+              new URL("./node_modules/server-only/empty.js", import.meta.url),
+            ),
+          },
+        },
         test: {
           name: "integration",
           globals: false,
