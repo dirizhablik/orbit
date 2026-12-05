@@ -31,6 +31,14 @@ describe("isPublicAddress", () => {
     "::ffff:127.0.0.1",
     "::ffff:169.254.169.254",
     "::ffff:a00:5", // 10.0.0.5, hex spelling
+    "64:ff9b::a00:5", // NAT64
+    "64:ff9b::808:808",
+    "2002:a00:5::1", // 6to4
+    "2002:808:808::1",
+    "::10.0.0.5", // IPv4-compatible
+    "::808:808",
+    "fec0::1", // site-local
+    "feff::1",
     "not-an-ip",
     "",
   ])("%s is not public", (ip) => {

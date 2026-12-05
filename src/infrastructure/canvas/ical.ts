@@ -6,6 +6,7 @@ import {
   InstantSchema,
   LocalDateSchema,
   TimeZoneIdSchema,
+  utcMs,
   zoneOffsetMs,
 } from "@/modules/shared/domain";
 
@@ -38,6 +39,11 @@ export function parseCanvasIcs(text: string): CanvasIcalItem[] {
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : null);
 
+/**
+ * Reads only the wall-clock fields: ical.js never resolves zones here, because expanding a
+ * feed's VTIMEZONE rules is unbounded work (a MINUTELY rule since 1970 hangs the server).
+ * An IANA TZID is converted with tzdb; any other TZID, or a floating time, counts as UTC.
+ */
 function timeOf(property: ICAL.Property | null): CanvasIcalItem["start"] | null {
   const time = property?.getFirstValue();
   if (!(time instanceof ICAL.Time)) return null;
@@ -45,13 +51,10 @@ function timeOf(property: ICAL.Property | null): CanvasIcalItem["start"] | null 
 
   const tzid = property?.getParameter("tzid");
   const zone = typeof tzid === "string" ? canonicalTimeZone(tzid) : null;
-  // UTC and the feed's VTIMEZONEs resolve here. ical.js calls an unresolved zone "local" but reads it as UTC.
-  let epochMs = time.toUnixTime() * 1000;
-  if (time.zone === ICAL.Timezone.localTimezone && zone !== null) {
-    epochMs = wallTimeToEpoch(epochMs, zone);
-  }
+  const wallMs = utcMs(time.year, time.month, time.day, time.hour, time.minute, time.second);
+  const utc = time.zone === ICAL.Timezone.utcTimezone || zone === null;
   return {
-    at: InstantSchema.parse(new Date(epochMs).toISOString()),
+    at: InstantSchema.parse(new Date(utc ? wallMs : wallTimeToEpoch(wallMs, zone)).toISOString()),
     timeZone: TimeZoneIdSchema.parse(zone ?? "UTC"),
   };
 }

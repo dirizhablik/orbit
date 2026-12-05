@@ -3,7 +3,7 @@ import { promises as dns } from "node:dns";
 import http, { type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
 import https from "node:https";
 import type { LookupAddress } from "node:dns";
-import type { LookupFunction } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { IntegrationError, type CanvasFeedClient } from "@/modules/integrations/application/ports";
 import { isPublicAddress } from "../net/public-address";
 import { parseCanvasIcs } from "./ical";
@@ -60,7 +60,7 @@ export class GuardedCanvasFeedClient implements CanvasFeedClient {
           const items = parseCanvasIcs(await readCapped(res));
           return { status: "ok" as const, etag: res.headers.etag ?? null, items };
         }
-        res.resume();
+        res.destroy();
         if (status === 304) return { status: "not_modified" as const };
         if (status < 300 || status >= 400) throw fail("canvas_unreachable");
 
@@ -88,6 +88,10 @@ export class GuardedCanvasFeedClient implements CanvasFeedClient {
 
   private send(url: URL, headers: OutgoingHttpHeaders, signal: AbortSignal) {
     const fixture = this.isFixture(url) ? this.fixture : null;
+    // Node skips `lookup` for an IP host, so the guard below would never see it.
+    if (!fixture && isIP(url.hostname.replace(/^\[|\]$/g, ""))) {
+      return Promise.reject(fail("canvas_blocked_address"));
+    }
     const target = fixture ? new URL(`${url.pathname}${url.search}`, fixture.origin) : url;
     const request = this.request ?? (target.protocol === "http:" ? http.request : https.request);
     return new Promise<IncomingMessage>((resolve, reject) => {

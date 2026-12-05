@@ -18,6 +18,10 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ["::", 128],
   ["::1", 128],
+  ["::", 96], // IPv4-compatible
+  ["64:ff9b::", 96], // NAT64
+  ["2002::", 16], // 6to4
+  ["fec0::", 10], // site-local
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8],

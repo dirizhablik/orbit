@@ -99,6 +99,17 @@ describe("GuardedCanvasFeedClient", () => {
     expect(lookup).toHaveBeenCalledWith("school.instructure.com");
   });
 
+  it.each([
+    "https://169.254.169.254/feeds/calendars/x.ics",
+    "https://[::1]/feeds/calendars/x.ics",
+    "https://[::ffff:127.0.0.1]/feeds/calendars/x.ics",
+  ])("blocks the IP-literal host of %s, which Node never looks up", async (href) => {
+    const lookup = vi.fn(resolvesTo("8.8.8.8"));
+    const client = new GuardedCanvasFeedClient({ lookup });
+    expect(await codeOf(client.fetch(new URL(href), null))).toBe("canvas_blocked_address");
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
   it("blocks when any of several addresses is private", async () => {
     const { request } = fakeRequest(ok());
     const client = new GuardedCanvasFeedClient({
@@ -364,20 +375,46 @@ describe("parseCanvasIcs", () => {
     ]);
   });
 
-  it("resolves TZID through the feed's VTIMEZONE across DST", () => {
+  it("ignores the feed's VTIMEZONE rules: tzdb decides", () => {
+    const lying = NEW_YORK_VTIMEZONE.map((line) =>
+      line.replace(/TZOFFSET(FROM|TO):-0[45]00/, "TZOFFSET$1:+0900"),
+    );
     const items = parseCanvasIcs(
       vcal(
-        ...NEW_YORK_VTIMEZONE,
+        ...lying,
         ...vevent("summer", "DTSTART;TZID=America/New_York:20260710T090000"),
         ...vevent("winter", "DTSTART;TZID=America/New_York:20261210T090000"),
-        ...vevent("after-spring-forward", "DTSTART;TZID=America/New_York:20260308T030000"),
+        ...vevent("fall-back-overlap", "DTSTART;TZID=America/New_York:20261101T013000"),
       ),
     );
     expect(items.map((i) => i.start)).toEqual([
       { at: "2026-07-10T13:00:00.000Z", timeZone: "America/New_York" },
       { at: "2026-12-10T14:00:00.000Z", timeZone: "America/New_York" },
-      { at: "2026-03-08T07:00:00.000Z", timeZone: "America/New_York" },
+      { at: "2026-11-01T05:30:00.000Z", timeZone: "America/New_York" },
     ]);
+  });
+
+  it("doesn't expand a hostile VTIMEZONE (MINUTELY rule since 1970)", () => {
+    const started = performance.now();
+    const items = parseCanvasIcs(
+      vcal(
+        "BEGIN:VTIMEZONE",
+        "TZID:X/Y",
+        "BEGIN:STANDARD",
+        "DTSTART:19700101T000000",
+        "RRULE:FREQ=MINUTELY",
+        "TZOFFSETFROM:+0000",
+        "TZOFFSETTO:+0100",
+        "END:STANDARD",
+        "END:VTIMEZONE",
+        ...vevent("e", "DTSTART;TZID=X/Y:20260101T090000", "DTEND;TZID=X/Y:20260101T100000"),
+      ),
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(items[0]).toMatchObject({
+      start: { at: "2026-01-01T09:00:00.000Z", timeZone: "UTC" },
+      end: { at: "2026-01-01T10:00:00.000Z", timeZone: "UTC" },
+    });
   });
 
   it("resolves an IANA TZID with no VTIMEZONE, independent of the machine zone", () => {
