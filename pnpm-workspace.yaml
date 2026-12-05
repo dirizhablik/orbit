@@ -10,3 +10,7 @@ onlyBuiltDependencies:
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+
+# Patched transitive versions for advisories in the lint toolchain (dev-only).
+overrides:
+  minimatch@>=7.0.0 <11.0.8: 11.0.9
