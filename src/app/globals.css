@@ -8,9 +8,9 @@
  * foreground/background pair targets WCAG AA contrast.
  */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-geist-sans);
+  --font-sans: var(--font-general-sans), system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: var(--font-general-sans), system-ui, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -32,6 +32,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-faint: var(--faint);
 
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -60,41 +61,52 @@
 :root {
   --radius: 0.625rem;
 
-  --background: oklch(0.985 0.002 270);
-  --foreground: oklch(0.2 0.02 270);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.02 270);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.02 270);
-  --primary: oklch(0.5 0.2 275);
-  --primary-foreground: oklch(0.985 0.005 275);
-  --secondary: oklch(0.955 0.01 275);
-  --secondary-foreground: oklch(0.28 0.04 275);
-  --muted: oklch(0.96 0.005 270);
-  --muted-foreground: oklch(0.48 0.02 270);
-  --accent: oklch(0.95 0.025 275);
-  --accent-foreground: oklch(0.32 0.12 275);
-  --destructive: oklch(0.55 0.22 27);
+  /* Prototype tokens (docs/design/prototype.html) mapped onto the shadcn semantic names. */
+  --background: #f6f6f4;
+  --foreground: #1a1d24;
+  --card: #ffffff;
+  --card-foreground: #1a1d24;
+  --popover: #ffffff;
+  --popover-foreground: #1a1d24;
+  --primary: #1a1d24;
+  --primary-foreground: #ffffff;
+  --secondary: #efefec;
+  --secondary-foreground: #1a1d24;
+  --muted: #efefec;
+  --muted-foreground: #5f6470;
+  --accent: #efefec;
+  --accent-foreground: #1a1d24;
+  --destructive: #c8352b;
   --success: oklch(0.56 0.14 155);
   --warning: oklch(0.68 0.16 70);
-  --border: oklch(0.915 0.008 270);
-  --input: oklch(0.9 0.01 270);
-  --ring: oklch(0.55 0.18 275);
+  --border: #e4e4e0;
+  --input: #e4e4e0;
+  --ring: #3563d9;
+  --faint: #8a8f99;
 
-  --sidebar: oklch(0.975 0.004 270);
-  --sidebar-foreground: oklch(0.3 0.02 270);
-  --sidebar-primary: oklch(0.5 0.2 275);
-  --sidebar-primary-foreground: oklch(0.985 0.005 275);
-  --sidebar-accent: oklch(0.935 0.02 275);
-  --sidebar-accent-foreground: oklch(0.25 0.06 275);
-  --sidebar-border: oklch(0.915 0.008 270);
-  --sidebar-ring: oklch(0.55 0.18 275);
+  --sidebar: #f6f6f4;
+  --sidebar-foreground: #1a1d24;
+  --sidebar-primary: #1a1d24;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #efefec;
+  --sidebar-accent-foreground: #1a1d24;
+  --sidebar-border: #e4e4e0;
+  --sidebar-ring: #3563d9;
 
-  --chart-1: oklch(0.55 0.2 275);
-  --chart-2: oklch(0.6 0.14 235);
-  --chart-3: oklch(0.62 0.16 150);
-  --chart-4: oklch(0.6 0.2 10);
-  --chart-5: oklch(0.7 0.15 70);
+  --chart-1: #3563d9;
+  --chart-2: #0e8fa0;
+  --chart-3: #2e9e6a;
+  --chart-4: #c2459a;
+  --chart-5: #e06c1f;
+
+  /* Color is for life areas only. */
+  --area-school: #3563d9;
+  --area-taekwondo: #e06c1f;
+  --area-dance: #c2459a;
+  --area-gym: #2e9e6a;
+  --area-career: #9a7412;
+  --area-friends: #0e8fa0;
+  --area-hobbies: #7a63d6;
 }
 
 @layer base {
@@ -107,7 +119,6 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "cv11", "ss01";
   }
   @media (prefers-reduced-motion: reduce) {
     *,

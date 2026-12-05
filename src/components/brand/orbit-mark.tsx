@@ -1,36 +1,26 @@
 import { cn } from "@/lib/utils";
 
-/** Orbit logomark: a planet with an inclined orbit and a satellite. Decorative by default. */
+/** Orbit logomark, as the prototype's ORB: a planet ring, its core and a moon. Decorative. */
 export function OrbitMark({ className }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 32 32"
-      fill="none"
+      viewBox="0 0 20 20"
       aria-hidden="true"
       focusable="false"
-      className={cn("size-7", className)}
+      className={cn("size-5", className)}
     >
-      <rect width="32" height="32" rx="9" className="fill-primary" />
-      <ellipse
-        cx="16"
-        cy="16"
-        rx="11"
-        ry="5"
-        transform="rotate(-24 16 16)"
-        className="stroke-primary-foreground/45"
-        strokeWidth="1.6"
-      />
-      <circle cx="16" cy="16" r="4.5" className="fill-primary-foreground" />
-      <circle cx="25.4" cy="11.6" r="2" className="fill-primary-foreground" />
+      <circle cx="10" cy="10" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <circle cx="10" cy="10" r="2.4" fill="currentColor" />
+      <circle cx="14.7" cy="5.3" r="2.3" fill="currentColor" />
     </svg>
   );
 }
 
 export function OrbitWordmark({ className }: { className?: string }) {
   return (
-    <span className={cn("flex items-center gap-2.5", className)}>
+    <span className={cn("inline-flex items-center gap-2 text-[17px] font-semibold", className)}>
       <OrbitMark />
-      <span className="text-[15px] font-semibold tracking-tight">Orbit</span>
+      Orbit
     </span>
   );
 }

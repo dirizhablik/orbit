@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { PRIMARY_NAV, SECONDARY_NAV, isActivePath } from "@/components/layout/navigation";
+import { PRIMARY_NAV, isActivePath } from "@/components/layout/navigation";
 
 describe("navigation", () => {
-  it("has unique routes and labels", () => {
-    const items = [...PRIMARY_NAV, ...SECONDARY_NAV];
-    expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
-    expect(new Set(items.map((i) => i.label)).size).toBe(items.length);
+  it("lists the five tabs in order with unique routes", () => {
+    expect(PRIMARY_NAV.map((i) => [i.label, i.href])).toEqual([
+      ["Today", "/"],
+      ["Week", "/week"],
+      ["Areas", "/areas"],
+      ["Inbox", "/inbox"],
+      ["Me", "/me"],
+    ]);
   });
 
   it("matches nested routes but not prefixes of other words", () => {
-    expect(isActivePath("/tasks", "/tasks")).toBe(true);
-    expect(isActivePath("/tasks/123", "/tasks")).toBe(true);
-    expect(isActivePath("/tasks-archive", "/tasks")).toBe(false);
+    expect(isActivePath("/week", "/week")).toBe(true);
+    expect(isActivePath("/week/2026-12-07", "/week")).toBe(true);
+    expect(isActivePath("/week-archive", "/week")).toBe(false);
   });
 
-  it("matches the dashboard only at the root", () => {
+  it("matches Today only at the root", () => {
     expect(isActivePath("/", "/")).toBe(true);
-    expect(isActivePath("/calendar", "/")).toBe(false);
+    expect(isActivePath("/week", "/")).toBe(false);
   });
 });
