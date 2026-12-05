@@ -1,0 +1,250 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  completeGoogleConnect,
+  connectCanvas,
+  setCalendarSources,
+} from "@/modules/integrations/application/connect";
+import { IntegrationError } from "@/modules/integrations/application/ports";
+import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
+import type { Actor } from "@/modules/shared/application";
+import { LocalDateSchema, type UserId } from "@/modules/shared/domain";
+import { instant, zone } from "../fixtures";
+import { NOW, USER_ID } from "./fakes";
+import { makeIntegrationDeps, type FakeIntegrationDeps } from "./integrations-fakes";
+
+const actor: Actor = { kind: "user", userId: USER_ID };
+const OTHER = "1c9d8e7f-6a5b-4c3d-8e2f-0a1b2c3d4e5f" as UserId;
+const FEED = "https://school.instructure.com/feeds/calendars/user_abc123.ics";
+const date = (value: string) => LocalDateSchema.parse(value);
+const INPUT = { code: "c", verifier: "v", redirectUri: "https://orbit.test/cb" };
+
+let deps: FakeIntegrationDeps;
+beforeEach(async () => {
+  deps = makeIntegrationDeps();
+  await deps.areas.insertMany(USER_ID, DEFAULT_LIFE_AREAS, NOW);
+  deps.google.calendars = [
+    {
+      externalId: "sam@example.com",
+      name: "Sam",
+      color: "#123456",
+      primary: true,
+      timeZone: zone("America/New_York"),
+    },
+    {
+      externalId: "gym-cal",
+      name: "Gym sessions",
+      color: null,
+      primary: false,
+      timeZone: zone("UTC"),
+    },
+  ];
+});
+
+const areaId = async (kind: string) =>
+  (await deps.areas.list(USER_ID)).find((a) => a.kind === kind)!.id;
+const source = (externalId: string) => deps.sources.rows.find((s) => s.externalId === externalId)!;
+
+describe("completeGoogleConnect", () => {
+  it("Google connect stores the refresh token and includes only the primary calendar", async () => {
+    const connection = await completeGoogleConnect(actor, INPUT, deps, NOW);
+
+    expect(connection).toMatchObject({ provider: "google", accountLabel: "sam@example.com" });
+    expect(await deps.secrets.get(USER_ID, connection.id)).toBe("refresh-1");
+    expect(source("sam@example.com")).toMatchObject({
+      included: true,
+      timeZone: "America/New_York",
+      color: "#123456",
+    });
+    expect(source("gym-cal")).toMatchObject({
+      included: false,
+      defaultLifeAreaId: await areaId("fitness"),
+    });
+  });
+
+  it("reconnect keeps existing calendar choices", async () => {
+    await completeGoogleConnect(actor, INPUT, deps, NOW);
+    await deps.sources.update(USER_ID, source("sam@example.com").id, { included: false });
+    await deps.sources.update(USER_ID, source("gym-cal").id, {
+      included: true,
+      defaultLifeAreaId: null,
+    });
+    deps.google.calendars.push({
+      externalId: "club",
+      name: "Dance club",
+      color: null,
+      primary: false,
+      timeZone: zone("UTC"),
+    });
+
+    await completeGoogleConnect(actor, INPUT, deps, NOW);
+
+    expect(deps.sources.rows).toHaveLength(3);
+    expect(source("sam@example.com").included).toBe(false);
+    expect(source("gym-cal")).toMatchObject({ included: true, defaultLifeAreaId: null });
+    expect(source("club")).toMatchObject({
+      included: false,
+      defaultLifeAreaId: await areaId("clubs"),
+    });
+  });
+
+  it("requires an actor", async () => {
+    await expect(completeGoogleConnect(null, INPUT, deps, NOW)).rejects.toMatchObject({
+      code: "unauthenticated",
+    });
+  });
+});
+
+describe("connectCanvas", () => {
+  it("Canvas connect rejects a non-feed URL before any fetch", async () => {
+    await expect(
+      connectCanvas(actor, "https://evil.example/x.ics", deps, NOW),
+    ).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+    expect(deps.canvas.calls).toEqual([]);
+    expect(deps.connections.rows).toEqual([]);
+  });
+
+  it("Canvas connect maps fetch errors to their code", async () => {
+    deps.canvas.results = [new IntegrationError("canvas_blocked_address")];
+
+    await expect(connectCanvas(actor, FEED, deps, NOW)).rejects.toMatchObject({
+      code: "canvas_blocked_address",
+    });
+    expect(deps.connections.rows).toEqual([]);
+    expect(deps.secrets.values.size).toBe(0);
+  });
+
+  it("Canvas connect stores the URL, one academic source, then syncs", async () => {
+    const feed = {
+      status: "ok" as const,
+      etag: "e1",
+      items: [
+        {
+          uid: "event-assignment-1",
+          summary: "Essay [ENG101]",
+          description: null,
+          url: null,
+          start: { at: instant("2026-12-10T23:59:00Z"), timeZone: zone("UTC") },
+          end: null,
+        },
+      ],
+    };
+    deps.canvas.results = [feed, feed];
+
+    const connection = await connectCanvas(actor, ` ${FEED} `, deps, NOW);
+
+    expect(connection).toMatchObject({ provider: "canvas", status: "active", lastSyncedAt: NOW });
+    expect(await deps.secrets.get(USER_ID, connection.id)).toBe(FEED);
+    expect(deps.sources.rows).toEqual([
+      expect.objectContaining({
+        externalId: "feed",
+        name: "Canvas",
+        included: true,
+        timeZone: null,
+        defaultLifeAreaId: await areaId("academics"),
+      }),
+    ]);
+    expect(deps.items.tasks).toHaveLength(1);
+  });
+});
+
+describe("setCalendarSources", () => {
+  async function connectWithEvent() {
+    const connection = await completeGoogleConnect(actor, INPUT, deps, NOW);
+    const primary = source("sam@example.com");
+    await deps.sources.update(USER_ID, primary.id, { syncToken: "t1" });
+    await deps.items.upsertEvents(
+      USER_ID,
+      primary,
+      [
+        {
+          externalId: "e1",
+          icalUid: null,
+          etag: null,
+          timing: { kind: "all_day", startDate: date("2026-12-05"), endDate: date("2026-12-06") },
+          title: "Lecture",
+          notes: null,
+          location: null,
+          busy: true,
+          cancelled: false,
+        },
+      ],
+      NOW,
+    );
+    return connection;
+  }
+
+  it("setCalendarSources rejects another user's source", async () => {
+    const otherConnection = await deps.connections.upsert(OTHER, "google", null, NOW);
+    await deps.sources.upsertMany(OTHER, otherConnection.id, [
+      {
+        externalId: "x",
+        name: "X",
+        color: null,
+        timeZone: null,
+        included: true,
+        defaultLifeAreaId: null,
+      },
+    ]);
+    const foreign = source("x");
+
+    await expect(
+      setCalendarSources(
+        actor,
+        [{ sourceId: foreign.id, included: false, defaultLifeAreaId: null }],
+        deps,
+        NOW,
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(source("x").included).toBe(true);
+  });
+
+  it("rejects another user's area and malformed input", async () => {
+    await completeGoogleConnect(actor, INPUT, deps, NOW);
+    await deps.areas.insertMany(OTHER, DEFAULT_LIFE_AREAS.slice(0, 1), NOW);
+    const foreignArea = (await deps.areas.list(OTHER))[0]!.id;
+    const id = source("gym-cal").id;
+
+    await expect(
+      setCalendarSources(
+        actor,
+        [{ sourceId: id, included: true, defaultLifeAreaId: foreignArea }],
+        deps,
+        NOW,
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      setCalendarSources(actor, [{ sourceId: "nope" }], deps, NOW),
+    ).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+    expect(source("gym-cal").included).toBe(false);
+  });
+
+  it("unticking a calendar deletes its events", async () => {
+    await connectWithEvent();
+    const primary = source("sam@example.com");
+    const gym = source("gym-cal");
+    deps.google.pages.set("gym-cal", [{ items: [], nextSyncToken: "g1" }]);
+
+    await setCalendarSources(
+      actor,
+      [
+        { sourceId: primary.id, included: false, defaultLifeAreaId: null },
+        { sourceId: gym.id, included: true, defaultLifeAreaId: null },
+      ],
+      deps,
+      NOW,
+    );
+
+    expect(deps.items.events).toEqual([]);
+    expect(source("sam@example.com")).toMatchObject({ included: false, syncToken: null });
+    expect(source("gym-cal")).toMatchObject({
+      included: true,
+      syncToken: "g1",
+      defaultLifeAreaId: null,
+    });
+    expect(deps.google.listEventsCalls.map((c) => c.calendarId)).toEqual(["gym-cal"]);
+  });
+});
