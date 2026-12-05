@@ -238,7 +238,7 @@ export function ConnectionsPanel({
       size="sm"
       variant="outline"
       disabled={busy}
-      aria-label={`Sync ${PROVIDERS[provider].name} now`}
+      aria-label={`Sync now, ${PROVIDERS[provider].name}`}
       onClick={() => start(async () => void report(await syncNowAction()))}
     >
       Sync now
@@ -249,7 +249,7 @@ export function ConnectionsPanel({
       size="sm"
       variant="outline"
       disabled={busy}
-      aria-label={`Disconnect ${PROVIDERS[provider].name}`}
+      aria-label={`Disconnect, ${PROVIDERS[provider].name}`}
       onClick={() => setConfirming(provider)}
     >
       Disconnect

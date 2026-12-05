@@ -99,8 +99,8 @@ describe("ConnectionsPanel", () => {
     expect(within(row).getByText("Synced 3 min ago. 2 calendars.")).toBeVisible();
     for (const name of [
       "Choose calendars",
-      "Sync Google Calendar now",
-      "Disconnect Google Calendar",
+      "Sync now, Google Calendar",
+      "Disconnect, Google Calendar",
     ]) {
       expect(within(row).getByRole("button", { name })).toBeVisible();
     }
@@ -118,7 +118,7 @@ describe("ConnectionsPanel", () => {
       "href",
       "/api/connections/google/start",
     );
-    expect(within(row).queryByRole("button", { name: "Sync Google Calendar now" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Sync now, Google Calendar" })).toBeNull();
   });
 
   it("Canvas keeps its actions when Google needs reauth", async () => {
@@ -141,8 +141,8 @@ describe("ConnectionsPanel", () => {
 
     const canvasRow = screen.getByRole("region", { name: "Canvas" });
     expect(within(canvasRow).getByText("Synced 1 hr ago.")).toBeVisible();
-    expect(within(canvasRow).getByRole("button", { name: "Disconnect Canvas" })).toBeEnabled();
-    await userEvent.click(within(canvasRow).getByRole("button", { name: "Sync Canvas now" }));
+    expect(within(canvasRow).getByRole("button", { name: "Disconnect, Canvas" })).toBeEnabled();
+    await userEvent.click(within(canvasRow).getByRole("button", { name: "Sync now, Canvas" }));
     await waitFor(() => expect(syncNowAction).toHaveBeenCalledTimes(1));
   });
 
@@ -156,7 +156,7 @@ describe("ConnectionsPanel", () => {
 
   it("disconnect asks for confirmation with the dialog copy", async () => {
     renderPanel({ connections: [google()] });
-    await userEvent.click(screen.getByRole("button", { name: "Disconnect Google Calendar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect, Google Calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Disconnect Google Calendar?" });
     expect(
       within(dialog).getByText(
@@ -174,7 +174,7 @@ describe("ConnectionsPanel", () => {
     disconnectAction.mockResolvedValueOnce({ ok: false, message: "Couldn't finish. Try again." });
     const close = vi.spyOn(HTMLDialogElement.prototype, "close");
     renderPanel({ connections: [google()] });
-    await userEvent.click(screen.getByRole("button", { name: "Disconnect Google Calendar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect, Google Calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Disconnect Google Calendar?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
 
