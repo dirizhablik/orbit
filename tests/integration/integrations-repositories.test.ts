@@ -408,6 +408,87 @@ describe("integration repositories", () => {
     expect(await store.get(other.id as UserId, ctx.connection.id)).toBeNull();
   });
 
+  it("under the service role, another owner's id never reaches B's rows", async () => {
+    const [a, b] = [await setup("canvas", ["feed"]), await setup("canvas", ["feed"])];
+    const [aSource, bSource] = [a.source("feed"), b.source("feed")];
+    for (const ctx of [a, b]) {
+      const source = ctx.source("feed");
+      await ctx.items.upsertEvents(
+        ctx.ownerId,
+        source,
+        [
+          timed("upcoming", "2026-12-07T15:00:00.000Z", "2026-12-07T16:00:00.000Z"),
+          allDay("day", "2026-12-08", "2026-12-09"),
+        ],
+        NOW,
+      );
+      await ctx.items.upsertTasks(ctx.ownerId, source, [task("t1", dueOn("2026-12-12"))], NOW);
+    }
+    // The cron route runs these adapters on the admin client, where RLS hides nothing.
+    const admin = adminClient();
+    const items = new SupabaseSyncedItemRepository(admin);
+    const sources = new SupabaseCalendarSourceRepository(admin);
+    const connections = new SupabaseConnectionRepository(admin);
+    const range = { start: at("2026-12-01T00:00:00.000Z"), end: at("2026-12-31T00:00:00.000Z") };
+    const bRows = async () => {
+      const [events, tasks, source, connection] = await Promise.all([
+        admin.from("events").select("*").eq("owner_id", b.ownerId).order("external_id"),
+        admin.from("tasks").select("*").eq("owner_id", b.ownerId),
+        admin.from("calendar_sources").select("*").eq("owner_id", b.ownerId),
+        admin.from("connections").select("*").eq("owner_id", b.ownerId),
+      ]);
+      return [events.data, tasks.data, source.data, connection.data];
+    };
+    const before = await bRows();
+    expect(before[0]).toHaveLength(2);
+
+    expect(await items.deleteUpcomingMissing(a.ownerId, bSource.id, [], NOW)).toBe(0);
+    expect(await items.deleteEventsMissingInRange(a.ownerId, bSource.id, [], range)).toBe(0);
+    expect(await items.cancelEvents(a.ownerId, bSource.id, ["upcoming", "day"], NOW)).toBe(0);
+    await items.deleteBySource(a.ownerId, bSource.id);
+    // The id-chunk delete is private; it is reached directly with B's primary keys.
+    const bEventIds = (before[0] as Array<{ id: string }>).map((row) => row.id);
+    const chunkDelete = items as unknown as {
+      deleteIds(table: "events", ownerId: UserId, ids: string[]): Promise<number>;
+    };
+    expect(await chunkDelete.deleteIds("events", a.ownerId, bEventIds)).toBe(0);
+    await sources.update(a.ownerId, bSource.id, { included: false, syncToken: "stolen" });
+    expect(await connections.tryStartSync(a.ownerId, b.connection.id, NOW, 300)).toBe(false);
+    await connections.finishSync(a.ownerId, b.connection.id, {
+      ok: false,
+      code: "x",
+      status: "error",
+    });
+    await connections.delete(a.ownerId, b.connection.id);
+    expect(await items.listRange(a.ownerId, range)).toMatchObject({
+      events: expect.not.arrayContaining([
+        expect.objectContaining({ calendarSourceId: bSource.id }),
+      ]),
+    });
+    expect(await sources.list(a.ownerId)).toEqual([aSource]);
+
+    expect(await bRows()).toEqual(before);
+    // Control: the same calls with A's own ids do change A's rows on this client.
+    expect(await items.deleteUpcomingMissing(a.ownerId, aSource.id, [], NOW)).toBe(3);
+  });
+
+  it("the secret store rejects another owner's connection and leaves its secret alone", async () => {
+    const [a, b] = [await setup("canvas", ["feed"]), await setup("canvas", ["feed"])];
+    const store = new SupabaseSecretStore(createSecretBox(randomBytes(32).toString("base64")));
+    await store.put(b.ownerId, b.connection.id, "b-secret");
+    const row = () =>
+      adminClient().from("connection_secrets").select("*").eq("connection_id", b.connection.id);
+    const before = (await row()).data;
+
+    await expect(store.put(a.ownerId, b.connection.id, "a-overwrite")).rejects.toThrow(
+      "connection_secrets upsert failed: 23503",
+    );
+
+    expect((await row()).data).toEqual(before);
+    expect(await store.get(b.ownerId, b.connection.id)).toBe("b-secret");
+    expect(await store.get(a.ownerId, b.connection.id)).toBeNull();
+  });
+
   it("listRange returns timed and all-day items overlapping the range", async () => {
     const ctx = await setup("canvas", ["feed"]);
     const source = ctx.source("feed");

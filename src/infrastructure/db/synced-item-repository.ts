@@ -18,7 +18,7 @@ import {
 import type { Database } from "./database.types";
 import { eventToRow, storedEventFromRow, storedTaskFromRow, taskToRow } from "./mappers";
 
-/** Must not exceed PostgREST's max_rows (1000), or a short page would look like the last one. */
+/** Rows asked for per page; a server max_rows below this only means more pages. */
 const PAGE = 1000;
 /** Ids per `in.(…)` filter, keeping the request URL well under proxy limits. */
 const CHUNK = 100;
@@ -42,17 +42,18 @@ function lastPerExternalId<T extends { externalId: string }>(drafts: readonly T[
   return [...new Map(drafts.map((draft) => [draft.externalId, draft])).values()];
 }
 
-/** Reads every page, so a large calendar is never silently cut at max_rows. */
-async function readAll<T>(
+/** Reads until an empty page, so a large calendar is never cut at max_rows, whatever it is. */
+export async function readAll<T>(
   what: string,
   page: (from: number, to: number) => PromiseLike<Result<T>>,
 ): Promise<T[]> {
   const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
+  // Offsets advance by rows received, so a page capped below PAGE still skips nothing.
+  for (let from = 0; ; from = rows.length) {
     const { data, error } = await page(from, from + PAGE - 1);
     if (error) throw new DomainError("storage_failed", `${what} failed: ${error.code}`);
-    rows.push(...(data ?? []));
-    if ((data ?? []).length < PAGE) return rows;
+    if (!data?.length) return rows;
+    rows.push(...data);
   }
 }
 
