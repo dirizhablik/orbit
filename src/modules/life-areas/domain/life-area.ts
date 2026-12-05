@@ -45,14 +45,13 @@ export type LifeAreaTemplate = Readonly<
   Pick<LifeArea, "name" | "color" | "weight"> & { kind: Exclude<LifeAreaKind, "custom"> }
 >;
 
-/** Suggested starting areas. Neutral wording: Orbit must not assume every user is a student. */
+/** Suggested starting areas, in display order (a template's sort order is its index). */
 export const DEFAULT_LIFE_AREAS: readonly LifeAreaTemplate[] = [
-  { kind: "academics", name: "Learning", color: "#4f46e5", weight: 6 },
-  { kind: "career", name: "Career", color: "#0284c7", weight: 6 },
-  { kind: "fitness", name: "Fitness", color: "#16a34a", weight: 5 },
-  { kind: "relationships", name: "Relationships", color: "#e11d48", weight: 6 },
-  { kind: "clubs", name: "Clubs & community", color: "#d97706", weight: 4 },
-  { kind: "hobbies", name: "Hobbies", color: "#9333ea", weight: 4 },
-  { kind: "projects", name: "Personal projects", color: "#0d9488", weight: 4 },
-  { kind: "wellbeing", name: "Well-being & rest", color: "#64748b", weight: 7 },
+  { kind: "academics", name: "School", color: "#3563d9", weight: 7 },
+  { kind: "career", name: "Career", color: "#9a7412", weight: 6 },
+  { kind: "fitness", name: "Gym", color: "#2e9e6a", weight: 5 },
+  { kind: "relationships", name: "Friends", color: "#0e8fa0", weight: 6 },
+  { kind: "clubs", name: "Clubs", color: "#c2459a", weight: 4 },
+  { kind: "hobbies", name: "Hobbies", color: "#7a63d6", weight: 4 },
+  { kind: "wellbeing", name: "Rest", color: "#8a8f99", weight: 7 },
 ];
