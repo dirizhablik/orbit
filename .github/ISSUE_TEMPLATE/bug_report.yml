@@ -12,12 +12,12 @@ body:
     attributes:
       label: Area
       options:
-        - Dashboard
+        - Today / week
         - Calendar / events
         - Tasks
-        - Life areas / commitments
+        - Life areas
         - Goals / routines
-        - Planner / proposals
+        - Planning
         - Quick capture
         - Integrations (Google Calendar)
         - Settings / profile / data

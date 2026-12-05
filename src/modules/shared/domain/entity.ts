@@ -15,7 +15,7 @@ export const OwnedEntityFields = {
 export const OwnedEntitySchema = z.object(OwnedEntityFields);
 export type OwnedEntity = z.infer<typeof OwnedEntitySchema>;
 
-/** Hex color used to tint life areas and commitments in the UI. */
+/** Hex color used to tint life areas in the UI. */
 export const ColorTokenSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 export const TitleSchema = z.string().trim().min(1).max(200);

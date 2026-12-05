@@ -1,3 +1,5 @@
+> Superseded by docs/superpowers/specs/2026-12-04-orbit-v1-design.md; kept for history.
+
 # Orbit — Product Requirements Summary
 
 > **Orbit — Your Life, In Motion.** A personal life-planning platform that helps people understand,

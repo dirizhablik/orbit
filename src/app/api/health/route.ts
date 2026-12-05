@@ -5,7 +5,7 @@ import { logger } from "@/infrastructure/logging/server-logger";
 /**
  * Liveness check for uptime monitors and post-deploy verification.
  * Reports no configuration values, only that the process is up and its
- * environment validates. Dependency (database) readiness arrives with M1.
+ * environment validates. It does not check the database.
  */
 export async function GET(): Promise<Response> {
   await connection();

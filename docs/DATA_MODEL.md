@@ -33,7 +33,7 @@ See [ADR 0004](./adr/0004-time-and-calendar-semantics.md) for the time semantics
 | `id: UserId`             | Equals the auth provider's user id. Identity data (email) stays with the auth provider. |
 | `displayName`            | 1–100 characters                                                                        |
 | `timeZone: TimeZoneId`   | Default zone for planning and display                                                   |
-| `preferences`            | `weekStartsOn` (monday/sunday), `timeFormat` (12h/24h), `theme` (system/light/dark)     |
+| `preferences`            | `weekStartsOn` (monday/sunday), `timeFormat` (12h/24h)                                  |
 | `onboardingStatus`       | `not_started` / `in_progress` / `completed`                                             |
 | `createdAt`, `updatedAt` |                                                                                         |
 
@@ -129,13 +129,21 @@ task 1─* task (one level of subtasks)
 calendar_connection 1─* event (source.provider = google)
 ```
 
-## Planned Postgres mapping — **NOT yet migrated**
+## Postgres mapping
 
-No tables exist. `supabase/migrations/` is intentionally empty until M1. This section is the
-target design that M1 and M2 migrations will implement and review with the `orbit-db-migration`
-skill.
+**Migrated (Stage 1)**, in `supabase/migrations/20261204000000_profiles_and_life_areas.sql`:
 
-**Every user-owned table:**
+- `profiles`: `id` (pk, references `auth.users` on delete cascade), `display_name` (1-100 chars),
+  `time_zone`, `week_starts_on`, `time_format`, `onboarding_status`, `ai_enabled` (default false),
+  timestamps. A trigger on `auth.users` creates the row at sign-up. Policies: owners select and
+  update only; `authenticated` has no insert or delete grant.
+- `life_areas`: owned table with `kind`, `color`, `weight` 0-10, `sort_order`, `archived_at`.
+  Unique active name per owner (case-insensitive) and an `(owner_id, sort_order)` index. Full
+  select/insert/update/delete policies for owners.
+- Both tables enable RLS in the same migration, `anon` has no access, and `updated_at` is kept by
+  a trigger.
+
+**Later stages** implement the remaining tables below. Rules for every user-owned table:
 
 - `id uuid primary key default gen_random_uuid()`
 - `owner_id uuid not null references auth.users(id) on delete cascade`
@@ -162,5 +170,5 @@ skill.
 | `calendar_connections` | `provider` check, `status` check, `sync_cursor` (column privileges: not selectable by `authenticated`)                                                                                                                                        | `(owner_id, provider)`                           |
 | `oauth_tokens`         | **No policies for `authenticated`.** Only the server's elevated role can access it. Encrypted refresh token (app-level envelope encryption or Supabase Vault), `connection_id` fk on delete cascade                                           | `(connection_id)` unique                         |
 
-Decisions deferred to the migration milestones: soft-delete versus hard-delete per
+Decisions deferred to later migrations: soft-delete versus hard-delete per
 table (default is hard delete; see [SECURITY.md](./SECURITY.md) on retention).

@@ -64,7 +64,7 @@ const eslintConfig = defineConfig([
             {
               group: ["@/infrastructure/*"],
               message:
-                "UI must reach infrastructure through application use cases or route handlers.",
+                "Pages and components never import infrastructure. Wire adapters in a server-only .ts composition root: src/app/**/data.ts, actions.ts, *-action.ts or route.ts.",
             },
           ],
         },
@@ -98,7 +98,7 @@ const eslintConfig = defineConfig([
               target: ["./src/components", "./src/app/**/*.tsx"],
               from: "./src/infrastructure",
               message:
-                "UI must reach infrastructure through route handlers or application use cases.",
+                "Pages and components never import infrastructure. Wire adapters in a server-only .ts composition root: src/app/**/data.ts, actions.ts, *-action.ts or route.ts.",
             },
           ],
         },

@@ -64,8 +64,8 @@ src/
   modules/<module>/  Domain (pure Zod schemas + logic) and application (use cases, ports) per module.
   infrastructure/    Adapters: config/env validation, structured logging (later: DB, Google, Sentry).
   lib/               Small framework-agnostic utilities.
-tests/               unit/, component/, integration/ (from M1), e2e/
-supabase/            Database migrations (empty until M1)
+tests/               unit/, component/, integration/ (local Supabase), e2e/
+supabase/            Database migrations (profiles, life_areas)
 docs/                Product, architecture, security, testing, operations, ADRs
 .agents/skills/      Orbit-specific agent skills; see AGENTS.md
 ```

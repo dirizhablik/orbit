@@ -6,12 +6,12 @@ or Google.
 
 ## Layout
 
-| Suite       | Location             | Runner                         | Environment                | Scope                                                                             |
-| ----------- | -------------------- | ------------------------------ | -------------------------- | --------------------------------------------------------------------------------- |
-| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Pure domain logic and infrastructure helpers (env, logger, redaction)             |
-| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: navigation state, accessibility attributes, interactions       |
-| Integration | `tests/integration/` | Vitest (from M1)               | Local Supabase (Docker)    | Repositories, RLS policies, migrations. Currently a README placeholder.           |
-| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Critical journeys, routing, responsive navigation, security headers, health check |
+| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                |
+| ----------- | -------------------- | ------------------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions        |
+| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state; accessibility and interactions         |
+| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                      |
+| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check |
 
 Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromium). Only Chromium
 is installed in CI, to keep it fast.
@@ -24,6 +24,7 @@ is installed in CI, to keep it fast.
 | `pnpm test:watch`       | Watch mode                                             |
 | `pnpm test:coverage`    | With V8 coverage (`coverage/`)                         |
 | `pnpm test:e2e:install` | Install Playwright Chromium and system dependencies    |
+| `pnpm test:integration` | Integration suite (needs `pnpm db:start`)              |
 | `pnpm test:e2e`         | Build-and-start the app, then run Playwright           |
 | `pnpm typecheck`        | `next typegen && tsc --noEmit` (includes typed routes) |
 | `pnpm check`            | typecheck, lint, format check, and tests               |
@@ -44,7 +45,7 @@ is installed in CI, to keep it fast.
 - **E2E:** each primary route renders, navigation works on desktop and mobile, `/api/health`
   returns `200` with `Cache-Control: no-store`, and the security headers are set.
 
-## Integration tests (from M1)
+## Integration tests
 
 - Run against `supabase start` (local Docker) with migrations applied from scratch.
 - Create two users. For each table, assert that user B cannot select, insert, update, or delete
@@ -55,7 +56,7 @@ is installed in CI, to keep it fast.
 
 ## Conventions
 
-- Test names state the behavior: `"rejects approving an expired proposal"`.
+- Test names state the behavior: `"rejects a life area name that is already in use"`.
 - No real clock in domain tests: pass `now` explicitly. Use fixed instants.
 - No network in unit or component tests.
 - Fix flaky tests or quarantine them with an issue link. Playwright retries once in CI, but

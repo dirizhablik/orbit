@@ -69,7 +69,7 @@ export type DurationMinutes = z.infer<typeof DurationMinutesSchema>;
 
 /**
  * The one "end after start" rule, reused by every schema with a time range
- * (events, time blocks, proposals) so they all validate and report alike.
+ * (events, protected time) so they all validate and report alike.
  */
 export function endsAfterStart(range: { readonly start: string; readonly end: string }): boolean {
   return Date.parse(range.start) < Date.parse(range.end);

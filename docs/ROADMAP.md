@@ -5,7 +5,7 @@
 > section 8. **Stage 1 (foundation) is done.** The milestones below are the earlier engineering
 > outline and are kept for reference.
 
-Milestone ids (`M0`…`M5`) are referenced in the UI's placeholder states. Keep them stable.
+Milestone ids (`M0`…`M5`) are historical labels from the earlier outline; the UI no longer uses them.
 
 | Milestone | Theme                                   | Status  |
 | --------- | --------------------------------------- | ------- |
@@ -19,7 +19,7 @@ Milestone ids (`M0`…`M5`) are referenced in the UI's placeholder states. Keep 
 
 ## M0 — Foundation (done)
 
-Next.js app shell with responsive navigation and themes; strict TypeScript; lint, format, and test
+Next.js app shell with responsive navigation; strict TypeScript; lint, format, and test
 tooling; Zod domain model for all core entities; authorization helpers; env validation; redacting
 logger; health check; security headers; CI; documentation and ADRs; `AGENTS.md` and five Orbit
 skills.

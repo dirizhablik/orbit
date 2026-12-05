@@ -20,12 +20,12 @@ body:
     attributes:
       label: Area
       options:
-        - Dashboard
+        - Today / week
         - Calendar / events
         - Tasks
-        - Life areas / commitments
+        - Life areas
         - Goals / routines
-        - Planner / proposals
+        - Planning
         - Quick capture
         - Integrations
         - Settings / profile / data
@@ -38,7 +38,7 @@ body:
     attributes:
       label: Roadmap horizon (see docs/ROADMAP.md)
       options:
-        - V1 — foundational planner
+        - V1 — personal planner
         - V2 — AI-assisted planning
         - V3 — adaptive copilot
         - Not sure
@@ -46,7 +46,7 @@ body:
     id: principles
     attributes:
       label: Product principles
-      description: Confirm the proposal fits Orbit's principles (AGENTS.md).
+      description: Confirm the request fits Orbit's principles (AGENTS.md).
       options:
         - label: Recommendations stay suggestions that the user explicitly approves.
         - label: Works for non-students (no student-only assumptions).

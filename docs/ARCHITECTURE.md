@@ -14,20 +14,22 @@ organized into modules with explicit layer boundaries. The reasons are recorded 
 └──────────┘          │ server actions             │             └───────────────────┘
                       │                            │  OAuth/REST ┌───────────────────┐
                       │                            │ ──────────▶ │ Google Calendar   │
-                      └────────────────────────────┘  (M5)       └───────────────────┘
+                      └────────────────────────────┘  (later)    └───────────────────┘
 ```
 
-**Current state (M0):** only the Next.js application exists. Supabase, authentication, and Google
-integration are designed but not implemented (see [ROADMAP.md](./ROADMAP.md)).
+**Current state (Stage 1):** the Next.js app, Supabase Auth (email magic link), the `profiles` and
+`life_areas` tables with RLS, account export and account deletion are built. Google Calendar and the
+remaining entities are designed but not implemented (see [ROADMAP.md](./ROADMAP.md) and the
+[v1 spec](./superpowers/specs/2026-12-04-orbit-v1-design.md) section 8).
 
 ## Layers
 
-| Layer          | Location                            | Responsibility                                                              | May depend on                         |
-| -------------- | ----------------------------------- | --------------------------------------------------------------------------- | ------------------------------------- |
-| Presentation   | `src/app/`, `src/components/`       | Routes, layouts, UI components, client interaction.                         | Application, domain (types/constants) |
-| Application    | `src/modules/<module>/application/` | Use cases, orchestration, authorization, transaction boundaries, ports.     | Domain                                |
-| Domain         | `src/modules/<module>/domain/`      | Entities (Zod schemas + types), invariants, pure policies and calculations. | `zod`, other domain modules only      |
-| Infrastructure | `src/infrastructure/`               | Config, logging, and later DB repositories, Google adapter, monitoring.     | Application ports, domain             |
+| Layer          | Location                            | Responsibility                                                                      | May depend on                         |
+| -------------- | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------- |
+| Presentation   | `src/app/`, `src/components/`       | Routes, layouts, UI components, client interaction.                                 | Application, domain (types/constants) |
+| Application    | `src/modules/<module>/application/` | Use cases, orchestration, authorization, transaction boundaries, ports.             | Domain                                |
+| Domain         | `src/modules/<module>/domain/`      | Entities (Zod schemas + types), invariants, pure policies and calculations.         | `zod`, other domain modules only      |
+| Infrastructure | `src/infrastructure/`               | Config, logging, auth (`getActor`), Supabase clients, DB repositories, CSP helpers. | Application ports, domain             |
 
 Shared, framework-free primitives (ids, time, interval math, errors, owned-entity fields) live in
 `src/modules/shared/domain`. Cross-cutting application concerns (`Actor`, authorization) live in
@@ -42,13 +44,24 @@ file path, so relative imports such as `../../../infrastructure/...` cannot bypa
 
 - `src/modules/*/domain/**`: no imports from `react`, `next`, `@supabase/*`, `@/infrastructure/*`,
   `@/app/*`, `@/components/*`, or any `application` layer.
-- `src/components/**` and `src/app/**/*.tsx`: no direct `@/infrastructure/*` imports. UI reaches
-  infrastructure through application use cases, route handlers, or server actions.
+- `src/components/**` and `src/app/**/*.tsx`: no direct `@/infrastructure/*` imports. Pages and
+  components never import infrastructure. Adapters are wired in a server-only `.ts` composition root
+  (see below).
 - `src/modules/*/application/**`: no presentation-layer imports and no `react`, `next`, or
   `@supabase/*`.
 
-Route handlers (`src/app/**/route.ts`) act as composition roots and may wire up infrastructure,
-for example `api/health/route.ts` uses the logger and env.
+### The composition-root rule
+
+Pages and components never import infrastructure. Wire adapters in a server-only `.ts` composition
+root: `src/app/**/data.ts`, `actions.ts`, `*-action.ts` or `route.ts`. The lint rule matches `.tsx`
+files, so these `.ts` files are the only place in `src/app` that connects a concrete adapter (for
+example `SupabaseProfileRepository`) to a use case. Why: a page then can't reach around the
+application layer, and swapping or faking an adapter touches one file. `(app)/data.ts` is the main
+one: its `deps()` builds the repositories for the current request.
+
+The Supabase **admin** client (service-role key, bypasses RLS) is used by exactly one file,
+`infrastructure/db/account-deleter.ts`, because deleting an auth user needs it. Everything else uses
+the per-request client, which carries the user's session so RLS applies.
 
 ### Rules
 
@@ -77,38 +90,59 @@ for example `api/health/route.ts` uses the logger and env.
 | `goals`        | `Goal`, `goalProgress`                                                                                                    |
 | `routines`     | `Routine`, fixed/flexible cadence                                                                                         |
 | `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                     |
-| `capture`      | README only; parser planned for M3                                                                                        |
+| `capture`      | README only; parser planned                                                                                               |
 | `integrations` | `CalendarConnection` (token-free), `GOOGLE_CALENDAR_V1_SCOPES`                                                            |
 
 ## Presentation
 
-- App Router with a `(app)` route group whose layout renders `AppShell`: a fixed sidebar at `lg`
-  and up, and a top bar with a slide-over `Sheet` below `lg`. Includes a skip link and
-  `aria-current` on the active link.
-- Routes: `/` (dashboard), `/calendar`, `/tasks`, `/life`, `/planner`, `/settings`, and
+- App Router with a tabs shell. The `(app)` route group layout renders a top bar with tab
+  navigation (`TabNav`), an account menu in the avatar, a first-run card and a bottom add bar on
+  mobile. It includes a skip link and `aria-current` on the active tab.
+- Routes: `/` (today), `/week`, `/areas`, `/inbox`, `/me`, `/settings/[section]`, `/sign-in`,
+  `/auth/callback` and `/auth/sign-out` (route handlers), `/api/export` (account data download) and
   `/api/health`.
-- Placeholder pages use `EmptyState`, which names the milestone that delivers each surface
-  instead of showing fabricated data.
-- Design tokens are CSS variables in `src/app/globals.css` (light and `.dark`). Components use
-  semantic tokens only. Theme switching uses `next-themes` with a class strategy.
+- Placeholder tabs use `EmptyState` instead of fabricated data.
+- The design is light only. Tokens are CSS variables in `src/app/globals.css`; components use
+  semantic tokens only. There is no theme switching.
 - UI primitives come from shadcn/ui (radix-nova style) in `src/components/ui/`. They are vendored
   source and may be edited.
-- **Server/client boundary:** client components receive serializable props only. For example,
-  `SidebarNav` takes a `section` key rather than icon components.
+- **Server/client boundary:** client components receive serializable props only.
 
 ### Rendering model
 
-`cacheComponents` is enabled, so nothing is cached unless marked `use cache`. Request-time data
-(cookies, headers) must sit inside `<Suspense>`, and synchronous IO such as `new Date()` cannot
-run in the prerendered shell. All current pages prerender statically. `/api/health` opts into
-request time with `await connection()`. Once auth lands (M1), authenticated content renders inside
-Suspense boundaries.
+Every route is dynamic. The root layout sets `export const instant = false` and awaits
+`connection()`. Why: the Content-Security-Policy uses a per-request nonce, and Next only puts that
+nonce on scripts that are rendered per request. A prerendered static shell would ship scripts
+without it, and the browser would block them. Opting the whole app out of static shells is simpler
+and safer than deciding route by route. Route handlers that read the clock or session also call
+`connection()`. The `(app)` layout adds its own `instant = false`, and `Chrome` (top bar, profile
+load) sits in `<Suspense>` so the page body can stream while the profile loads.
+
+## Request path
+
+```
+Browser
+  → src/proxy.ts            refreshes the Supabase session cookie; sets the nonce CSP
+  → getActor()              verifies the JWT (getClaims) and returns an Actor or null
+  → (app)/layout.tsx        gate: no actor → redirect("/sign-in")
+  → data.ts / server actions / route handlers
+                            parse input with Zod, build adapters via deps()
+  → use case                requireActor(actor), then the business rule
+  → adapter                 Supabase repository, always scoped to the owner
+  → Postgres RLS            re-checks ownership, even if an earlier layer was wrong
+```
+
+Each step assumes the one before it could be wrong. The proxy only refreshes the session; it never
+authorizes. The layout gate is a convenience redirect. The use case is where authorization
+actually happens, and RLS is the last line of defense. If an account is deleted on another device,
+its JWT stays valid until it expires, so the `(app)` layout treats a missing profile
+(`not_found`) as signed out and redirects to `/sign-in`.
 
 ## Configuration and environment
 
 - `src/infrastructure/config/env-schema.ts` holds the pure Zod contract.
   `server-env.ts` (`server-only`) validates `process.env` lazily on first use.
-- Every variable is optional in M0. Validation refuses browser-exposed secrets: any secret-looking
+- Every variable is optional. Validation refuses browser-exposed secrets: any secret-looking
   `NEXT_PUBLIC_*` name (including every `*_KEY` except the publishable/anon key) and any secret-looking
   value (`sb_secret_…`, PEM private keys, service-role JWTs). `next.config.ts` runs this check at
   build time, so the build fails before a secret can be inlined into a client bundle. It also
@@ -119,12 +153,12 @@ Suspense boundaries.
 
 ## Extension points (deliberately small)
 
-| Future capability    | Where it plugs in                                                                                                     |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Persistence (M1–M2)  | Implement repository ports in `src/infrastructure/db/`, one adapter per aggregate.                                    |
-| Planning engine (M4) | Pure functions in `planning/domain` that emit suggestions; stored proposals were dropped in v1.                       |
-| Google Calendar (M5) | `src/infrastructure/google/` adapter mapping to `CalendarEvent` with `source.provider = "google"`.                    |
-| LLM features (V2)    | New adapters behind application ports that produce the same draft and proposal types; the deterministic path remains. |
+| Future capability | Where it plugs in                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Persistence       | Implement repository ports in `src/infrastructure/db/`, one adapter per aggregate (profiles and life areas exist).    |
+| Planning engine   | Pure functions in `planning/domain` that emit suggestions; stored proposals were dropped in v1.                       |
+| Google Calendar   | `src/infrastructure/google/` adapter mapping to `CalendarEvent` with `source.provider = "google"`.                    |
+| LLM features (V2) | New adapters behind application ports that produce the same draft and proposal types; the deterministic path remains. |
 
 ## Explicitly avoided
 
