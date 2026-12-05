@@ -49,7 +49,7 @@ test.describe("HTTP security baseline", () => {
     expect(nonce).toBeTruthy();
     // Read the raw document: browsers hide the nonce attribute from the DOM.
     const html = (await response?.text()) ?? "";
-    const tags = html.match(/<script\b[^>]*>/g) ?? [];
+    const tags = html.match(/<script\b[^>]*>/gi) ?? [];
     expect(tags.length).toBeGreaterThan(0);
     for (const tag of tags) expect(tag).toContain(`nonce="${nonce}"`);
   }

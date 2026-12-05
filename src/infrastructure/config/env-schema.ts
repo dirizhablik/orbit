@@ -56,7 +56,8 @@ export type ServerEnv = z.infer<typeof ServerEnvSchema>;
  * `*_KEY` is secret unless explicitly browser-safe) and values against known
  * secret formats, so a secret pasted into an allowed name is caught too.
  */
-const SECRET_NAME_PATTERN = /SECRET|SERVICE_ROLE|PRIVATE|PASSWORD|TOKEN|REFRESH|CREDENTIAL|_KEY$/i;
+const SECRET_WORDS = /SECRET|SERVICE_ROLE|PRIVATE|PASSWORD|TOKEN|REFRESH|CREDENTIAL/i;
+const isSecretName = (name: string) => SECRET_WORDS.test(name) || /_KEY$/i.test(name);
 const BROWSER_SAFE_NAMES = new Set([
   "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
@@ -87,7 +88,7 @@ export function findLeakedPublicSecrets(source: Record<string, string | undefine
   return Object.entries(source)
     .filter(([name, value]) => {
       if (!name.startsWith("NEXT_PUBLIC_")) return false;
-      const secretName = SECRET_NAME_PATTERN.test(name) && !BROWSER_SAFE_NAMES.has(name);
+      const secretName = isSecretName(name) && !BROWSER_SAFE_NAMES.has(name);
       return secretName || (value !== undefined && looksLikeSecretValue(value));
     })
     .map(([name]) => name)

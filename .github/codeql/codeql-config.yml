@@ -1,0 +1,4 @@
+name: Orbit CodeQL config
+# The prototype is a throwaway design reference, never shipped or served.
+paths-ignore:
+  - docs/design
