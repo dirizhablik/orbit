@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   completeGoogleConnect,
   connectCanvas,
@@ -270,7 +270,7 @@ describe("setCalendarSources", () => {
   it("unticking Canvas deletes its items and later syncs leave it alone", async () => {
     const feed = {
       status: "ok" as const,
-      etag: null,
+      etag: "e1",
       items: [
         {
           uid: "event-assignment-1",
@@ -296,5 +296,22 @@ describe("setCalendarSources", () => {
 
     expect(deps.items.tasks).toEqual([]);
     expect(deps.canvas.calls).toHaveLength(2);
+
+    // Re-ticking must fetch without the old etag, or the feed answers not_modified.
+    deps.canvas.results = [{ status: "not_modified" }];
+    const etagFed = deps.canvas.fetch.bind(deps.canvas);
+    vi.spyOn(deps.canvas, "fetch").mockImplementation((url, etag) =>
+      etag === null ? Promise.resolve(feed) : etagFed(url, etag),
+    );
+    await setCalendarSources(
+      actor,
+      [{ sourceId: source("feed").id, included: true, defaultLifeAreaId: null }],
+      deps,
+      NOW,
+    );
+    await syncConnection(USER_ID, connection.id, deps, instant("2026-12-04T12:00:00Z"));
+
+    expect(deps.canvas.fetch).toHaveBeenLastCalledWith(expect.any(URL), null);
+    expect(deps.items.tasks).toHaveLength(1);
   });
 });

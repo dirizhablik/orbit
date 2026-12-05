@@ -120,11 +120,11 @@ export async function setCalendarSources(
   for (const { sourceId, included, defaultLifeAreaId } of parsed.data) {
     const toggled = owned.get(sourceId)!.included !== included;
     if (toggled && !included) await deps.items.deleteBySource(userId, sourceId);
-    // Any toggle drops the token, so a re-ticked calendar re-pulls its window.
+    // Any toggle drops the sync cursors, so a re-ticked calendar pulls everything again.
     await deps.sources.update(userId, sourceId, {
       included,
       defaultLifeAreaId,
-      ...(toggled && { syncToken: null }),
+      ...(toggled && { syncToken: null, etag: null }),
     });
   }
 
