@@ -131,6 +131,8 @@ export interface SyncedItemRepository {
     ownerId: UserId,
     range: InstantRange,
   ): Promise<{ events: StoredEvent[]; tasks: StoredTask[] }>;
+  /** Every synced item of the owner, whatever its dates (for the export). */
+  listAll(ownerId: UserId): Promise<{ events: StoredEvent[]; tasks: StoredTask[] }>;
 }
 
 export interface GoogleCalendar {

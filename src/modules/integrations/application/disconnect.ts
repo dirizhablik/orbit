@@ -3,7 +3,7 @@ import { DomainError, type CalendarConnectionId, type UserId } from "@/modules/s
 import { ProviderSchema } from "../domain";
 import { IntegrationError, type IntegrationDeps } from "./ports";
 
-type RevokeDeps = Pick<IntegrationDeps, "connections" | "secrets" | "google">;
+export type RevokeDeps = Pick<IntegrationDeps, "connections" | "secrets" | "google">;
 type Log = (code: string) => void;
 
 /** Revokes at Google (best effort, logged by code), then deletes the connection and its data. */

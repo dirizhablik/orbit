@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
@@ -7,6 +8,7 @@ import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
+import type { Database } from "@/infrastructure/db/database.types";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
@@ -26,6 +28,9 @@ export async function deps() {
     profiles: new SupabaseProfileRepository(db),
     areas: new SupabaseLifeAreaRepository(db),
     deleter: new SupabaseAccountDeleter(),
+    connections: new SupabaseConnectionRepository(db),
+    sources: new SupabaseCalendarSourceRepository(db),
+    items: new SupabaseSyncedItemRepository(db),
   };
 }
 
@@ -35,12 +40,31 @@ export async function deps() {
  * Google OAuth credentials still syncs Canvas; using Google there throws `google_not_configured`.
  */
 export async function integrationDeps(): Promise<IntegrationDeps> {
+  return integrationDepsFor(await createServerSupabase());
+}
+
+/** Null on a server without the encryption key: no token was stored, so nothing to sync or revoke. */
+export async function integrationDepsIfConfigured(): Promise<IntegrationDeps | null> {
+  try {
+    return await integrationDeps();
+  } catch (error) {
+    if (error instanceof IntegrationError && error.code === "integrations_not_configured") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The same wiring on a given client: the signed-in user's, or the admin client for the daily
+ * job, where RLS doesn't apply and the repositories' explicit owner filters keep owners apart.
+ */
+export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDeps {
   const env = serverEnv();
   const key = env.TOKEN_ENCRYPTION_KEY;
   if (!key) throw new IntegrationError("integrations_not_configured");
   const fixtureOrigin = env.APP_ENV === "test" ? env.CANVAS_FIXTURE_ORIGIN : undefined;
 
-  const db = await createServerSupabase();
   return {
     connections: new SupabaseConnectionRepository(db),
     secrets: new SupabaseSecretStore(createSecretBox(key)),

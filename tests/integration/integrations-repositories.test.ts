@@ -489,6 +489,32 @@ describe("integration repositories", () => {
     expect(await store.get(a.ownerId, b.connection.id)).toBeNull();
   });
 
+  it("listAll returns all the owner's synced items, whatever their dates, and no one else's", async () => {
+    const [a, b] = [await setup("canvas", ["feed"]), await setup("canvas", ["feed"])];
+    for (const ctx of [a, b]) {
+      const source = ctx.source("feed");
+      await ctx.items.upsertEvents(
+        ctx.ownerId,
+        source,
+        [
+          timed("long-ago", "2019-03-10T15:00:00.000Z", "2019-03-10T16:00:00.000Z"),
+          allDay("far-ahead", "2031-12-31", "2032-01-01"),
+        ],
+        NOW,
+      );
+      await ctx.items.upsertTasks(ctx.ownerId, source, [task("undated")], NOW);
+    }
+    // Under the service role (no RLS) the owner filter alone keeps B's rows out.
+    for (const items of [a.items, new SupabaseSyncedItemRepository(adminClient())]) {
+      const { events, tasks } = await items.listAll(a.ownerId);
+      expect(events.map((e) => e.externalId).sort()).toEqual(["far-ahead", "long-ago"]);
+      expect(events.every((e) => e.calendarSourceId === a.source("feed").id)).toBe(true);
+      expect(tasks.map((t) => [t.externalId, t.calendarSourceId])).toEqual([
+        ["undated", a.source("feed").id],
+      ]);
+    }
+  });
+
   it("listRange returns timed and all-day items overlapping the range", async () => {
     const ctx = await setup("canvas", ["feed"]);
     const source = ctx.source("feed");

@@ -1,3 +1,14 @@
+import {
+  revokeAllConnections,
+  type RevokeDeps,
+} from "@/modules/integrations/application/disconnect";
+import type { IntegrationDeps } from "@/modules/integrations/application/ports";
+import type {
+  CalendarSource,
+  Connection,
+  StoredEvent,
+  StoredTask,
+} from "@/modules/integrations/domain";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { requireActor, type Actor } from "@/modules/shared/application";
@@ -7,30 +18,68 @@ import type { AccountDeleter } from "./account-deleter";
 import type { ProfileRepository } from "./profile-repository";
 import { getProfile } from "./use-cases";
 
+/** Sync cursors, etags, leases, secrets and the account label stay out. */
 export interface AccountExport {
   exportedAt: Instant;
   profile: UserProfile;
   lifeAreas: LifeArea[];
+  connections: Pick<Connection, "provider" | "status" | "lastSyncedAt">[];
+  calendarSources: Omit<CalendarSource, "syncToken" | "etag">[];
+  events: Omit<StoredEvent, "etag">[];
+  tasks: StoredTask[];
 }
 
 export async function exportAccountData(
   actor: Actor | null,
-  deps: { profiles: ProfileRepository; areas: LifeAreaRepository },
+  deps: { profiles: ProfileRepository; areas: LifeAreaRepository } & Pick<
+    IntegrationDeps,
+    "connections" | "sources" | "items"
+  >,
   now: Instant,
 ): Promise<AccountExport> {
   const { userId } = requireActor(actor);
   const profile = await getProfile(actor, deps);
-  return { exportedAt: now, profile, lifeAreas: await deps.areas.list(userId) };
+  const [lifeAreas, connections, sources, items] = await Promise.all([
+    deps.areas.list(userId),
+    deps.connections.list(userId),
+    deps.sources.list(userId),
+    deps.items.listAll(userId),
+  ]);
+  return {
+    exportedAt: now,
+    profile,
+    lifeAreas,
+    connections: connections.map(({ provider, status, lastSyncedAt }) => ({
+      provider,
+      status,
+      lastSyncedAt,
+    })),
+    calendarSources: sources.map(({ syncToken: _token, etag: _etag, ...source }) => source),
+    events: items.events.map(({ etag: _etag, ...event }) => event),
+    tasks: items.tasks,
+  };
 }
 
-/** Always deletes the actor; the target never comes from input. */
+/**
+ * Always deletes the actor; the target never comes from input. Revokes Google access first;
+ * a revoke failure is logged by code and never blocks the deletion. `integrations` is null
+ * when the server can't read stored tokens (no encryption key), so there is nothing to revoke.
+ */
 export async function deleteAccount(
   actor: Actor | null,
   confirmation: unknown,
-  deps: { deleter: AccountDeleter },
+  deps: { deleter: AccountDeleter; integrations: RevokeDeps | null },
+  log: (code: string) => void,
 ): Promise<void> {
   const { userId } = requireActor(actor);
   if (typeof confirmation !== "string" || confirmation.trim().toLowerCase() !== "delete")
     throw new DomainError("validation_failed", "Type delete to confirm");
+  if (deps.integrations) {
+    try {
+      await revokeAllConnections(userId, deps.integrations, log);
+    } catch (error) {
+      log(error instanceof DomainError ? error.code : "revoke_failed");
+    }
+  }
   await deps.deleter.deleteUser(userId);
 }

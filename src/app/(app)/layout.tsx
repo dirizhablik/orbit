@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AddBar } from "@/components/layout/add-bar";
 import { FirstRun } from "@/components/layout/first-run";
+import { SyncOnOpen } from "@/components/layout/sync-on-open";
 import { TopBar } from "@/components/layout/top-bar";
 import { DomainError } from "@/modules/shared/domain";
 import { isSignedIn, loadProfile } from "./data";
@@ -49,6 +50,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
       <AddBar />
+      <SyncOnOpen />
     </div>
   );
 }

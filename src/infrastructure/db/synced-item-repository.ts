@@ -215,6 +215,30 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
     return { events: events.map(storedEventFromRow), tasks: tasks.map(storedTaskFromRow) };
   }
 
+  async listAll(ownerId: UserId): Promise<{ events: StoredEvent[]; tasks: StoredTask[] }> {
+    const [events, tasks] = await Promise.all([
+      readAll("events read", (from, to) =>
+        this.db
+          .from("events")
+          .select("*")
+          .eq("owner_id", ownerId)
+          .neq("source", "orbit")
+          .order("id")
+          .range(from, to),
+      ),
+      readAll("tasks read", (from, to) =>
+        this.db
+          .from("tasks")
+          .select("*")
+          .eq("owner_id", ownerId)
+          .neq("source", "orbit")
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    return { events: events.map(storedEventFromRow), tasks: tasks.map(storedTaskFromRow) };
+  }
+
   private async providerOf(ownerId: UserId, source: CalendarSource) {
     const { data, error } = await this.db
       .from("connections")

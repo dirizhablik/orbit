@@ -292,6 +292,10 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
 
   // shortcut: ignores the range; buildAgenda places items on days anyway.
   async listRange(ownerId: UserId, _range: InstantRange) {
+    return this.listAll(ownerId);
+  }
+
+  async listAll(ownerId: UserId) {
     return {
       events: this.events.filter((e) => e.ownerId === ownerId),
       tasks: this.tasks.filter((t) => t.ownerId === ownerId),
