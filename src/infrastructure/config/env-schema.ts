@@ -37,6 +37,8 @@ export const ServerEnvSchema = z
     ),
     /** Shared secret the scheduled sync endpoint checks. */
     CRON_SECRET: optionalString,
+    /** E2E only: origin serving the Canvas fixture feed for `canvas.test`. Honoured only when APP_ENV is test. */
+    CANVAS_FIXTURE_ORIGIN: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
     SENTRY_DSN: optionalString.pipe(z.url().optional()),
     /** Injected by Vercel; surfaced (shortened) by the health check. */
     VERCEL_GIT_COMMIT_SHA: optionalString,

@@ -1,5 +1,6 @@
 import "server-only";
 import { getActor } from "@/infrastructure/auth/get-actor";
+import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
@@ -11,7 +12,7 @@ import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repositor
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
-import { IntegrationError } from "@/modules/integrations/application/ports";
+import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
 
@@ -29,15 +30,15 @@ export async function deps() {
 }
 
 /**
- * Calendar integrations. No Canvas client yet (Task 7), so callers pick what they use.
- * Throws `google_not_configured` when the OAuth client or encryption key is missing.
+ * Calendar integrations. Throws `integrations_not_configured` without the encryption key
+ * (both providers store secrets). The Google client is built on first use, so a server without
+ * Google OAuth credentials still syncs Canvas; using Google there throws `google_not_configured`.
  */
-export async function integrationDeps() {
+export async function integrationDeps(): Promise<IntegrationDeps> {
   const env = serverEnv();
-  const clientId = env.GOOGLE_OAUTH_CLIENT_ID;
-  const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET;
   const key = env.TOKEN_ENCRYPTION_KEY;
-  if (!clientId || !clientSecret || !key) throw new IntegrationError("google_not_configured");
+  if (!key) throw new IntegrationError("integrations_not_configured");
+  const fixtureOrigin = env.APP_ENV === "test" ? env.CANVAS_FIXTURE_ORIGIN : undefined;
 
   const db = await createServerSupabase();
   return {
@@ -45,7 +46,14 @@ export async function integrationDeps() {
     secrets: new SupabaseSecretStore(createSecretBox(key)),
     sources: new SupabaseCalendarSourceRepository(db),
     items: new SupabaseSyncedItemRepository(db),
-    google: new FetchGoogleCalendarClient(clientId, clientSecret),
+    get google() {
+      const { GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } = env;
+      if (!clientId || !clientSecret) throw new IntegrationError("google_not_configured");
+      return new FetchGoogleCalendarClient(clientId, clientSecret);
+    },
+    canvas: new GuardedCanvasFeedClient({
+      fixture: fixtureOrigin ? { host: "canvas.test", origin: fixtureOrigin } : null,
+    }),
     areas: new SupabaseLifeAreaRepository(db),
     profiles: new SupabaseProfileRepository(db),
   };

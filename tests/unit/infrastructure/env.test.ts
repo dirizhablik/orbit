@@ -90,6 +90,17 @@ describe("server environment", () => {
       expect(() => parseServerEnv({ APP_ENV: "development" })).not.toThrow();
     });
 
+    it("CANVAS_FIXTURE_ORIGIN is optional and must be an http(s) URL", () => {
+      expect(parseServerEnv({ APP_ENV: "test" }).CANVAS_FIXTURE_ORIGIN).toBeUndefined();
+      expect(
+        parseServerEnv({ APP_ENV: "test", CANVAS_FIXTURE_ORIGIN: "http://127.0.0.1:4010" })
+          .CANVAS_FIXTURE_ORIGIN,
+      ).toBe("http://127.0.0.1:4010");
+      expect(() =>
+        parseServerEnv({ APP_ENV: "test", CANVAS_FIXTURE_ORIGIN: "file:///etc/passwd" }),
+      ).toThrow(/CANVAS_FIXTURE_ORIGIN/);
+    });
+
     it("classifies the new names as secret under NEXT_PUBLIC_", () => {
       const names = ["GOOGLE_OAUTH_CLIENT_SECRET", "TOKEN_ENCRYPTION_KEY", "CRON_SECRET"].map(
         (n) => `NEXT_PUBLIC_${n}`,
