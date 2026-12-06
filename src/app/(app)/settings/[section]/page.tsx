@@ -31,7 +31,8 @@ export default async function SettingsSectionPage({
     return (
       <ConnectionsPanel
         connections={connections}
-        areas={areas.map(({ id, name }) => ({ id, name }))}
+        // Archived areas aren't offered as a calendar's default.
+        areas={areas.filter((a) => a.archivedAt === null).map(({ id, name }) => ({ id, name }))}
         now={InstantSchema.parse(new Date().toISOString())}
         // Mapped here: the raw query value must not reach the client, not even in the RSC payload.
         errorMessage={typeof error === "string" ? connectionErrorMessage(error) : null}

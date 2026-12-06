@@ -13,7 +13,8 @@ const integrations = {
   GOOGLE_OAUTH_CLIENT_ID: "id",
   GOOGLE_OAUTH_CLIENT_SECRET: "secret",
   TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
-  CRON_SECRET: "cron",
+  CRON_SECRET: "c".repeat(32),
+  SUPABASE_SECRET_KEY: "sb_secret_server",
 };
 
 describe("server environment", () => {
@@ -68,7 +69,7 @@ describe("server environment", () => {
     };
 
     it("accepts a complete production configuration", () => {
-      expect(parseServerEnv(base).CRON_SECRET).toBe("cron");
+      expect(parseServerEnv(base).CRON_SECRET).toBe("c".repeat(32));
     });
 
     it.each([
@@ -76,8 +77,19 @@ describe("server environment", () => {
       "GOOGLE_OAUTH_CLIENT_SECRET",
       "TOKEN_ENCRYPTION_KEY",
       "CRON_SECRET",
-    ])("production without %s fails and names it", (name) => {
+      "SUPABASE_SECRET_KEY",
+    ])("production and staging without %s fail and name it", (name) => {
       expect(() => parseServerEnv({ ...base, [name]: undefined })).toThrow(new RegExp(name));
+      expect(() => parseServerEnv({ ...base, APP_ENV: "staging", [name]: undefined })).toThrow(
+        new RegExp(name),
+      );
+    });
+
+    it("a CRON_SECRET shorter than 32 characters is rejected, in any environment", () => {
+      expect(() => parseServerEnv({ ...base, CRON_SECRET: "c".repeat(31) })).toThrow(/CRON_SECRET/);
+      expect(() => parseServerEnv({ APP_ENV: "development", CRON_SECRET: "cron" })).toThrow(
+        /CRON_SECRET/,
+      );
     });
 
     it("a 16-byte TOKEN_ENCRYPTION_KEY is rejected", () => {
