@@ -80,18 +80,18 @@ the per-request client, which carries the user's session so RLS applies.
 
 ## Modules
 
-| Module         | Contents today                                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned` |
-| `profile`      | `UserProfile`, preferences, onboarding status                                                                             |
-| `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                |
-| `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                     |
-| `events`       | `CalendarEvent`, `EventTiming`, `Recurrence`, `EventSource`, `eventInstantRange`                                          |
-| `goals`        | `Goal`, `goalProgress`                                                                                                    |
-| `routines`     | `Routine`, fixed/flexible cadence                                                                                         |
-| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                     |
-| `capture`      | README only; parser planned                                                                                               |
-| `integrations` | `CalendarConnection` (token-free), `GOOGLE_CALENDAR_V1_SCOPES`                                                            |
+| Module         | Contents today                                                                                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned`  |
+| `profile`      | `UserProfile`, preferences, onboarding status                                                                              |
+| `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                 |
+| `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                      |
+| `events`       | `CalendarEvent`, `EventTiming`, `Recurrence`, `EventSource`, `eventInstantRange`; `buildAgenda`, `todayRange`, `weekRange` |
+| `goals`        | `Goal`, `goalProgress`                                                                                                     |
+| `routines`     | `Routine`, fixed/flexible cadence                                                                                          |
+| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                      |
+| `capture`      | README only; parser planned                                                                                                |
+| `integrations` | Connections, calendar sources, Google/Canvas mapping, area rules; connect, sync, disconnect and view use cases             |
 
 ## Presentation
 
@@ -101,7 +101,8 @@ the per-request client, which carries the user's session so RLS applies.
 - Routes: `/` (today), `/week`, `/areas`, `/inbox`, `/me`, `/settings/[section]`, `/sign-in`,
   `/auth/callback` and `/auth/sign-out` (route handlers), `/api/export` (account data download) and
   `/api/health`.
-- Placeholder tabs use `EmptyState` instead of fabricated data.
+- Today and Week render the read-only agenda (`AgendaList`) from `loadAgenda(range)`; the other
+  tabs are still `EmptyState` placeholders instead of fabricated data.
 - The design is light only. Tokens are CSS variables in `src/app/globals.css`; components use
   semantic tokens only. There is no theme switching.
 - UI primitives come from shadcn/ui (radix-nova style) in `src/components/ui/`. They are vendored
@@ -117,6 +118,40 @@ without it, and the browser would block them. Opting the whole app out of static
 and safer than deciding route by route. Route handlers that read the clock or session also call
 `connection()`. The `(app)` layout adds its own `instant = false`, and `Chrome` (top bar, profile
 load) sits in `<Suspense>` so the page body can stream while the profile loads.
+
+## Calendar integrations (Stage 2)
+
+The `integrations` slice brings Google Calendar and Canvas into Orbit, read-only.
+
+- **Domain** (`integrations/domain`, `events/domain/agenda.ts`): connections and calendar sources,
+  pure mapping of Google events and Canvas iCal items to synced events and tasks, area rules, and
+  `buildAgenda`, which lays items out on local days in the profile's zone.
+- **Application** (`integrations/application`): `connect` (Google OAuth completion, Canvas feed
+  link, calendar picker), `sync`, `disconnect` and `views` (`getConnectionsView`, `getAgenda`).
+  Ports: connection, source, synced-item and secret repositories, plus the Google and Canvas clients.
+- **Infrastructure**: Supabase repositories; `connection_secrets` written through the admin client
+  and sealed with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`); `infrastructure/google` (OAuth with PKCE,
+  paged Calendar reads) and `infrastructure/canvas` (an SSRF-guarded feed fetch that connects only
+  to addresses it checked). Wiring lives in `src/app/(app)/data.ts` (`integrationDeps`).
+- **Presentation**: Settings → Connections, and the agenda on Today and Week.
+
+Sync triggers. Every one goes through `syncConnection`, which takes a short lease per connection
+so two triggers never sync the same connection at once:
+
+| Trigger      | Where                                                         | What it syncs                                  |
+| ------------ | ------------------------------------------------------------- | ---------------------------------------------- |
+| Connect      | `connectCanvas`                                               | Canvas, right away                             |
+| Open the app | `SyncOnOpen` → `syncIfStaleAction`, then `router.refresh()`   | connections not synced in the last 5 minutes   |
+| Sync now     | Settings → Connections                                        | all the user's connections                     |
+| Picker save  | `setCalendarSources` (also right after Google OAuth)          | Google, with the chosen calendars              |
+| Daily job    | `GET /api/cron/sync` with `Authorization: Bearer CRON_SECRET` | every connection (scheduling lands in Stage 7) |
+
+A failed sync is stored on the connection (`last_error_code`, or `needs_reauth`) and shown in
+Settings; it never blocks a page. Google syncs a window of 8 weeks back and 26 weeks ahead with
+sync tokens; Canvas refetches the feed (with its ETag).
+
+In E2E (`APP_ENV=test` only), `CANVAS_FIXTURE_ORIGIN` sends the reserved host `canvas.test` to a
+local fixture server (`tests/e2e/fixtures/canvas-feed-server.mjs`); the URL rule itself stays strict.
 
 ## Request path
 

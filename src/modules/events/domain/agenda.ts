@@ -134,6 +134,25 @@ export function buildAgenda(input: {
   }));
 }
 
+/** The profile zone's today, as the local days `[today, today+1)`. `nowMs` is the injected clock. */
+export function todayRange(nowMs: number, zone: TimeZoneId): { from: LocalDate; to: LocalDate } {
+  const from = LocalDateSchema.parse(localDateAt(nowMs, zone));
+  return { from, to: nextDate(from) };
+}
+
+/** The 7 local days of the week containing `nowMs` in `zone`, starting on `weekStartsOn`. */
+export function weekRange(
+  nowMs: number,
+  zone: TimeZoneId,
+  weekStartsOn: "monday" | "sunday",
+): { from: LocalDate; to: LocalDate } {
+  const today = todayRange(nowMs, zone).from;
+  const weekday = new Date(Date.parse(today)).getUTCDay(); // 0 = Sunday; a LocalDate parses as UTC midnight
+  const back = weekStartsOn === "monday" ? (weekday + 6) % 7 : weekday;
+  const from = addDays(today, -back);
+  return { from, to: addDays(from, 7) };
+}
+
 const startMs = (item: AgendaItem) => (item.start === null ? 0 : Date.parse(item.start));
 
 function localDates(from: LocalDate, to: LocalDate): LocalDate[] {
@@ -143,5 +162,11 @@ function localDates(from: LocalDate, to: LocalDate): LocalDate[] {
 }
 
 function nextDate(date: LocalDate): LocalDate {
-  return LocalDateSchema.parse(new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10));
+  return addDays(date, 1);
+}
+
+function addDays(date: LocalDate, days: number): LocalDate {
+  return LocalDateSchema.parse(
+    new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10),
+  );
 }

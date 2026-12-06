@@ -143,6 +143,32 @@ calendar_connection 1─* event (source.provider = google)
 - Both tables enable RLS in the same migration, `anon` has no access, and `updated_at` is kept by
   a trigger.
 
+**Migrated (Stage 2)**, in `supabase/migrations/20261205000000_connections_and_synced_items.sql`.
+Every table is owned (`owner_id` on delete cascade), has RLS with owner policies to
+`authenticated`, and links to other user rows through same-owner composite foreign keys
+`(owner_id, x_id)`:
+
+- `connections`: one per `(owner_id, provider)`, `provider` `google | canvas`, `status`
+  `active | needs_reauth | error`, `account_label` (personal data), `last_synced_at`,
+  `last_error_code`, and `sync_started_at` (the sync lease). No tokens.
+- `connection_secrets`: one per connection (on delete cascade). OAuth tokens or the Canvas feed
+  link, encrypted by the app (`ciphertext`, `iv`, `auth_tag`, `key_version`). **No policies**:
+  only the service role reads or writes it.
+- `calendar_sources`: the calendars of a connection (Google calendars; one `feed` row for Canvas),
+  unique `(connection_id, external_id)`. `included`, `color`, `time_zone` (the Google calendar's
+  zone; null for Canvas), `default_life_area_id` (set null when the area goes), and the sync state
+  `sync_token` (Google) and `etag` (Canvas).
+- `events`: synced and (later) own events. `source` `orbit | google | canvas`; exactly one timing
+  shape, `start_at`/`end_at`/`time_zone` or `start_date`/`end_date` (exclusive end); `ical_uid`
+  (dedupes one invite on several calendars), `etag`, `busy`, `cancelled`, `life_area_id`. A synced
+  row has `calendar_source_id` + `external_id` (unique per owner and source) and an `orbit` row has
+  neither. Indexes `(owner_id, start_at)` and `(owner_id, start_date)` serve the agenda.
+- `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
+  instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
+  `completed_at`, `life_area_id`, and the same source consistency rule as `events`.
+- Disconnecting revokes Google access (best effort), then deletes the connection; its secret, sources and synced rows go with it
+  (cascade). Deleting the account cascades from `auth.users`.
+
 **Later stages** implement the remaining tables below. Rules for every user-owned table:
 
 - `id uuid primary key default gen_random_uuid()`

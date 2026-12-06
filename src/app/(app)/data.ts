@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { redirect } from "next/navigation";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
@@ -15,9 +16,10 @@ import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-re
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
-import { getConnectionsView } from "@/modules/integrations/application/views";
+import { getAgenda, getConnectionsView } from "@/modules/integrations/application/views";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
+import { DomainError, type LocalDate } from "@/modules/shared/domain";
 
 /**
  * Composition root for the signed-in app: wires adapters to use cases for this request.
@@ -88,9 +90,31 @@ export async function loadProfile() {
   return getProfile(await getActor(), await deps());
 }
 
+/**
+ * The profile for a page body. Pages render alongside the layout, so its sign-in gate may not have
+ * run yet: signed out (or the account deleted elsewhere) redirects like the layout, not an error.
+ */
+export async function loadProfileOrSignIn() {
+  let profile;
+  try {
+    profile = await loadProfile();
+  } catch (e) {
+    if (!(e instanceof DomainError && (e.code === "unauthenticated" || e.code === "not_found"))) {
+      throw e;
+    }
+  }
+  if (!profile) redirect("/sign-in"); // outside the try: redirect() throws
+  return profile;
+}
+
 /** Reads rows only (no secrets), so it works on a server without the encryption key too. */
 export async function loadConnections() {
   return getConnectionsView(await getActor(), await deps());
+}
+
+/** Synced items on the local days `[from, to)`. Reads rows only, like loadConnections. */
+export async function loadAgenda(range: { from: LocalDate; to: LocalDate }) {
+  return getAgenda(await getActor(), range, await deps());
 }
 
 export async function loadLifeAreas() {
