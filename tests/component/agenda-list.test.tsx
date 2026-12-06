@@ -51,7 +51,7 @@ describe("AgendaList", () => {
     expect(rows()).toEqual([
       "All dayHolidayGoogle Calendar",
       "9:00 AMLectureGoogle Calendar",
-      "4:30 PMProblem Set 7Canvas",
+      "Due 4:30 PMProblem Set 7Canvas",
       "DueReading responseCanvas",
     ]);
   });
@@ -70,7 +70,7 @@ describe("AgendaList", () => {
   it("uses 24h when the profile says so", () => {
     render(<AgendaList connected days={[DAY]} areas={AREAS} timeFormat="24h" zone={ZONE} />);
     expect(rows()[1]).toBe("09:00LectureGoogle Calendar");
-    expect(rows()[2]).toBe("16:30Problem Set 7Canvas");
+    expect(rows()[2]).toBe("Due 16:30Problem Set 7Canvas");
   });
 
   it("shows the not-connected empty state with a link", () => {
@@ -110,5 +110,6 @@ describe("AgendaList", () => {
     expect(within(monday).getAllByRole("listitem")).toHaveLength(4);
     const tuesday = screen.getByRole("region", { name: "Tue, Dec 8" });
     expect(within(tuesday).queryAllByRole("listitem")).toHaveLength(0);
+    expect(within(tuesday).getByText("Nothing planned.")).toBeInTheDocument();
   });
 });

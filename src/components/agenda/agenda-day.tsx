@@ -24,7 +24,8 @@ function formatTime(at: string, zone: TimeZoneId, timeFormat: TimeFormat): strin
 function whenLabel(item: AgendaItem, zone: TimeZoneId, timeFormat: TimeFormat): string {
   if (item.allDay) return "All day";
   if (item.start === null) return "Due";
-  return formatTime(item.start, zone, timeFormat);
+  const time = formatTime(item.start, zone, timeFormat);
+  return item.kind === "due" ? `Due ${time}` : time;
 }
 
 /** One day's rows: when, area dot and title, source. Items arrive in buildAgenda's order. */

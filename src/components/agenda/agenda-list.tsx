@@ -73,7 +73,7 @@ export function AgendaList({
           <h2 id={`day-${date}`} className="mb-1.5 text-sm font-semibold">
             {dayHeading(date)}
           </h2>
-          <div className="rounded-[10px] border bg-card px-2">{day(items, "Nothing on.")}</div>
+          <div className="rounded-[10px] border bg-card px-2">{day(items, "Nothing planned.")}</div>
         </section>
       ))}
     </div>

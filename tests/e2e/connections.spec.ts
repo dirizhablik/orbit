@@ -57,7 +57,9 @@ test("connecting the Canvas fixture shows its items on Today and Week", async ({
   await expect(canvas.getByText(/^Synced/)).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/");
-  await expect(page.getByRole("listitem").filter({ hasText: DUE_TODAY })).toContainText("11:59 PM");
+  await expect(page.getByRole("listitem").filter({ hasText: DUE_TODAY })).toContainText(
+    "Due 11:59 PM",
+  );
   await expect(page.getByRole("listitem").filter({ hasText: EVENT_TODAY })).toContainText(
     "3:00 PM",
   );
