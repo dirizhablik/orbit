@@ -144,8 +144,13 @@ with an ownership predicate and `with check`, and Stage 1's least-privilege gran
    `invalid_grant` marks the connection `needs_reauth` ("Reconnect Google Calendar").
 4. **Events.** Each included calendar is fetched with `singleEvents=true` over a rolling window: 8
    weeks back, 26 weeks ahead.
-   - Later syncs use that calendar's `syncToken`.
+   - Later syncs use that calendar's `syncToken`, except that a full window pull older than 7 days
+     is redone (`window_pulled_at`), so the window rolls forward.
    - A 410 response clears the token and re-pulls that calendar.
+   - Every sync first re-lists the calendars: new ones appear in the picker (unticked), and a
+     calendar gone at Google (no longer listed, or a 404/403 on its events) is unticked and its
+     items deleted, without failing the connection.
+   - A zero-length event gets one hour (timed) or one day (all-day), as for Canvas.
    - If Google forbids combining `timeMin`/`timeMax` with sync tokens, the builder picks the
      documented pattern and records it.
 5. **Rows.** Cancelled instances set `cancelled = true`. Recurring instances are separate rows keyed

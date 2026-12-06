@@ -2,13 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IntegrationError } from "@/modules/integrations/application/ports";
 import { syncConnection, syncIfStale, syncNow } from "@/modules/integrations/application/sync";
 import type { CanvasIcalItem, Connection } from "@/modules/integrations/domain";
+import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
 import type { Actor } from "@/modules/shared/application";
-import type { TimeZoneId } from "@/modules/shared/domain";
+import { DomainError, type TimeZoneId } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
 import { FakeProfileRepository, newProfile, NOW, USER_ID } from "./fakes";
 import { makeIntegrationDeps, type FakeIntegrationDeps } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
+const noLog = () => {};
 const FEED = "https://school.instructure.com/feeds/calendars/user_abc123.ics";
 const LATER = instant("2026-12-04T11:00:00Z");
 
@@ -52,6 +54,14 @@ async function seedGoogle(
       defaultLifeAreaId: null,
     })),
   );
+  // Google lists every seeded calendar, so the per-sync list refresh keeps them all.
+  deps.google.calendars = calendars.map((c) => ({
+    externalId: c.externalId,
+    name: c.externalId,
+    color: null,
+    primary: false,
+    timeZone: c.timeZone ?? zone("UTC"),
+  }));
   return connection;
 }
 
@@ -71,6 +81,23 @@ async function seedCanvas(): Promise<Connection> {
   return connection;
 }
 
+const timedDraft = (externalId: string, start: string, end: string) => ({
+  externalId,
+  icalUid: null,
+  etag: null,
+  timing: {
+    kind: "timed" as const,
+    start: instant(start),
+    end: instant(end),
+    timeZone: zone("UTC"),
+  },
+  title: "Old lecture",
+  notes: null,
+  location: null,
+  busy: true,
+  cancelled: false,
+});
+
 const source = (externalId: string) => deps.sources.rows.find((s) => s.externalId === externalId)!;
 
 describe("syncConnection: Google", () => {
@@ -88,14 +115,18 @@ describe("syncConnection: Google", () => {
 
     const result = await syncConnection(USER_ID, connection.id, deps, NOW);
 
-    expect(result).toEqual({ changed: true });
+    expect(result).toEqual({ changed: true, failure: null });
     expect(deps.google.listEventsCalls).toEqual([
       {
         calendarId: "primary",
         query: { timeMin: "2026-10-09T10:00:00.000Z", timeMax: "2027-06-04T10:00:00.000Z" },
       },
     ]);
-    expect(source("primary")).toMatchObject({ syncToken: "t1", lastSyncedAt: NOW });
+    expect(source("primary")).toMatchObject({
+      syncToken: "t1",
+      lastSyncedAt: NOW,
+      windowPulledAt: NOW,
+    });
     expect(deps.items.events.map((e) => e.externalId)).toEqual(["e1"]);
     expect(deps.connections.rows[0]).toMatchObject({
       status: "active",
@@ -116,6 +147,8 @@ describe("syncConnection: Google", () => {
     });
     deps.google.pages.set("nyc", [page("a")]);
     deps.google.pages.set("nozone", [page("b")]);
+    // Google always gives a listed calendar a zone; only stored sources can lack one.
+    deps.google.listCalendarsError = new IntegrationError("google_unavailable");
 
     await syncConnection(USER_ID, connection.id, deps, NOW);
 
@@ -140,10 +173,55 @@ describe("syncConnection: Google", () => {
     await syncConnection(USER_ID, connection.id, deps, NOW);
     const result = await syncConnection(USER_ID, connection.id, deps, LATER);
 
-    expect(result).toEqual({ changed: true });
+    expect(result).toEqual({ changed: true, failure: null });
     expect(deps.google.listEventsCalls[1]?.query).toEqual({ syncToken: "t1" });
     expect(deps.items.events[0]?.cancelled).toBe(true);
     expect(source("primary").syncToken).toBe("t2");
+  });
+
+  it("a window pull 8 days old is redone, ignoring the token, and sweeps", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    await deps.sources.update(USER_ID, source("primary").id, {
+      syncToken: "t-old",
+      windowPulledAt: instant("2026-11-26T10:00:00Z"),
+    });
+    await deps.items.upsertEvents(
+      USER_ID,
+      source("primary"),
+      [timedDraft("gone", "2026-12-06T15:00:00Z", "2026-12-06T16:00:00Z")],
+      NOW,
+    );
+    // Created long ago, beyond the old window's end, so only a fresh window pull brings it.
+    deps.google.pages.set("primary", [
+      {
+        items: [gEvent("far", "2027-06-01T15:00:00Z", "2027-06-01T16:00:00Z")],
+        nextSyncToken: "t-new",
+      },
+    ]);
+
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(deps.google.listEventsCalls[0]?.query).toEqual({
+      timeMin: "2026-10-09T10:00:00.000Z",
+      timeMax: "2027-06-04T10:00:00.000Z",
+    });
+    expect(deps.items.events.map((e) => e.externalId)).toEqual(["far"]);
+    expect(source("primary")).toMatchObject({ syncToken: "t-new", windowPulledAt: NOW });
+  });
+
+  it("a window pull 6 days old keeps using the token", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    const pulled = instant("2026-11-28T10:00:00Z");
+    await deps.sources.update(USER_ID, source("primary").id, {
+      syncToken: "t1",
+      windowPulledAt: pulled,
+    });
+    deps.google.pages.set("primary", [{ items: [], nextSyncToken: "t2" }]);
+
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(deps.google.listEventsCalls[0]?.query).toEqual({ syncToken: "t1" });
+    expect(source("primary")).toMatchObject({ syncToken: "t2", windowPulledAt: pulled });
   });
 
   it("a 410 clears the token and re-pulls without duplicates", async () => {
@@ -224,8 +302,111 @@ describe("syncConnection: Google", () => {
 
     const result = await syncConnection(USER_ID, connection.id, deps, LATER);
 
-    expect(result).toEqual({ changed: true });
+    expect(result).toEqual({ changed: true, failure: null });
     expect(deps.items.events.map((e) => e.externalId).sort()).toEqual(["ancient", "e1", "w"]);
+  });
+
+  it("refreshes the calendar list: new calendars arrive unticked, choices are kept", async () => {
+    await deps.areas.insertMany(USER_ID, DEFAULT_LIFE_AREAS, NOW);
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    await deps.sources.update(USER_ID, source("primary").id, { included: false });
+    deps.google.calendars.push({
+      externalId: "gym-cal",
+      name: "Gym sessions",
+      color: null,
+      primary: false,
+      timeZone: zone("UTC"),
+    });
+
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    const fitness = (await deps.areas.list(USER_ID)).find((a) => a.kind === "fitness")!.id;
+    expect(source("primary").included).toBe(false);
+    expect(source("gym-cal")).toMatchObject({ included: false, defaultLifeAreaId: fitness });
+    expect(deps.google.listEventsCalls).toEqual([]);
+  });
+
+  it("a calendar Google no longer lists is unticked, emptied and its token cleared", async () => {
+    const connection = await seedGoogle([
+      { externalId: "primary", included: true },
+      { externalId: "shared", included: true },
+    ]);
+    deps.google.pages.set("primary", [{ items: [], nextSyncToken: "p1" }]);
+    deps.google.pages.set("shared", [
+      {
+        items: [gEvent("s1", "2026-12-05T15:00:00Z", "2026-12-05T16:00:00Z")],
+        nextSyncToken: "s1",
+      },
+    ]);
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+    deps.google.calendars = deps.google.calendars.filter((c) => c.externalId !== "shared");
+    deps.google.pages.set("primary", [{ items: [], nextSyncToken: "p2" }]);
+
+    const result = await syncConnection(USER_ID, connection.id, deps, LATER);
+
+    expect(result).toEqual({ changed: true, failure: null });
+    expect(source("shared")).toMatchObject({ included: false, syncToken: null });
+    expect(deps.items.events).toEqual([]);
+    expect(deps.google.listEventsCalls.filter((c) => c.calendarId === "shared")).toHaveLength(1);
+    expect(deps.connections.rows[0]).toMatchObject({ status: "active", lastErrorCode: null });
+  });
+
+  it("an empty calendar list is a glitch, not every calendar gone", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    deps.google.calendars = [];
+    deps.google.pages.set("primary", [{ items: [], nextSyncToken: "p1" }]);
+
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(source("primary")).toMatchObject({ included: true, syncToken: "p1" });
+  });
+
+  it("a calendar list failure still syncs the stored calendars and records the code", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    deps.google.listCalendarsError = new IntegrationError("google_rate_limited");
+    deps.google.pages.set("primary", [{ items: [], nextSyncToken: "p1" }]);
+
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(source("primary").syncToken).toBe("p1");
+    expect(deps.connections.rows[0]).toMatchObject({
+      status: "error",
+      lastErrorCode: "google_rate_limited",
+    });
+  });
+
+  it("a calendar gone at Google (404) is retired without failing the connection", async () => {
+    const connection = await seedGoogle([
+      { externalId: "primary", included: true },
+      { externalId: "deleted", included: true },
+    ]);
+    await deps.items.upsertEvents(
+      USER_ID,
+      source("deleted"),
+      [timedDraft("d1", "2026-12-06T15:00:00Z", "2026-12-06T16:00:00Z")],
+      NOW,
+    );
+    await deps.sources.update(USER_ID, source("deleted").id, { syncToken: "d-old" });
+    deps.google.pages.set("deleted", [new IntegrationError("google_calendar_gone")]);
+    deps.google.pages.set("primary", [{ items: [], nextSyncToken: "p1" }]);
+
+    const result = await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(result).toEqual({ changed: true, failure: null });
+    expect(source("deleted")).toMatchObject({ included: false, syncToken: null });
+    expect(deps.items.events).toEqual([]);
+    expect(source("primary").syncToken).toBe("p1");
+    expect(deps.connections.rows[0]).toMatchObject({ status: "active", lastErrorCode: null });
+  });
+
+  it("invalid_grant when listing calendars sets needs_reauth", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    deps.google.listCalendarsError = new IntegrationError("google_reauth");
+
+    await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(deps.google.listEventsCalls).toEqual([]);
+    expect(deps.connections.rows[0]?.status).toBe("needs_reauth");
   });
 
   it("invalid_grant sets needs_reauth and stops", async () => {
@@ -272,7 +453,7 @@ describe("syncConnection: Google", () => {
 
     const result = await syncConnection(USER_ID, connection.id, deps, NOW);
 
-    expect(result).toEqual({ changed: true });
+    expect(result).toEqual({ changed: true, failure: "google_rate_limited" });
     expect(deps.items.events.map((e) => e.externalId)).toEqual(["e1"]);
     expect(source("b").syncToken).toBe("tb");
     expect(source("a").syncToken).toBeNull();
@@ -310,7 +491,7 @@ describe("syncConnection: Google", () => {
       instant("2026-12-04T10:01:00Z"),
     );
 
-    expect(result).toEqual({ changed: false });
+    expect(result).toEqual({ changed: false, failure: null });
     expect(deps.google.listEventsCalls).toEqual([]);
   });
 });
@@ -323,7 +504,7 @@ describe("syncConnection: Canvas", () => {
 
     const result = await syncConnection(USER_ID, connection.id, deps, NOW);
 
-    expect(result).toEqual({ changed: false });
+    expect(result).toEqual({ changed: false, failure: null });
     expect(deps.canvas.calls).toEqual([{ url: FEED, etag: "etag-1" }]);
     expect(deps.items.tasks).toEqual([]);
     expect(source("feed").etag).toBe("etag-1");
@@ -360,7 +541,7 @@ describe("syncConnection: Canvas", () => {
 
     const result = await syncConnection(USER_ID, connection.id, deps, LATER);
 
-    expect(result).toEqual({ changed: true });
+    expect(result).toEqual({ changed: true, failure: null });
     expect(deps.items.tasks.map((t) => t.externalId).sort()).toEqual([
       "event-assignment-kept",
       "event-assignment-past",
@@ -395,7 +576,7 @@ describe("syncConnection: Canvas", () => {
 
     const result = await syncConnection(USER_ID, connection.id, deps, NOW);
 
-    expect(result).toEqual({ changed: false });
+    expect(result).toEqual({ changed: false, failure: "canvas_unreachable" });
     expect(deps.connections.rows[0]).toMatchObject({
       status: "error",
       lastErrorCode: "canvas_unreachable",
@@ -418,14 +599,14 @@ describe("syncIfStale / syncNow", () => {
       at: instant("2026-12-04T09:58:00Z"),
     });
 
-    expect(await syncIfStale(actor, deps, NOW)).toEqual({ changed: false });
+    expect(await syncIfStale(actor, deps, NOW, noLog)).toEqual({ changed: false });
     expect(deps.canvas.calls).toEqual([]);
     expect(deps.google.listEventsCalls).toEqual([]);
 
     deps.canvas.results = [
       { status: "ok", etag: null, items: [assignment("a1", "2026-12-10T23:59:00Z")] },
     ];
-    expect(await syncIfStale(actor, deps, instant("2026-12-04T10:03:00Z"))).toEqual({
+    expect(await syncIfStale(actor, deps, instant("2026-12-04T10:03:00Z"), noLog)).toEqual({
       changed: true,
     });
     expect(deps.canvas.calls).toHaveLength(1);
@@ -443,7 +624,7 @@ describe("syncIfStale / syncNow", () => {
     await deps.connections.finishSync(USER_ID, canvas.id, { ok: true, at: NOW });
     deps.canvas.results = [{ status: "not_modified" }];
 
-    await syncNow(actor, deps, NOW);
+    await syncNow(actor, deps, NOW, noLog);
 
     expect(deps.canvas.calls).toHaveLength(1);
     expect(deps.google.listEventsCalls).toEqual([]);
@@ -457,14 +638,24 @@ describe("syncIfStale / syncNow", () => {
     ];
     const tryStart = deps.connections.tryStartSync.bind(deps.connections);
     vi.spyOn(deps.connections, "tryStartSync").mockImplementation((owner, id, at, lease) =>
-      id === google.id ? Promise.reject(new Error("storage down")) : tryStart(owner, id, at, lease),
+      id === google.id
+        ? Promise.reject(new DomainError("storage_failed", "connections update failed: 08006"))
+        : tryStart(owner, id, at, lease),
     );
+    const log = vi.fn();
 
-    expect(await syncNow(actor, deps, NOW)).toEqual({ changed: true });
+    expect(await syncNow(actor, deps, NOW, log)).toEqual({ changed: true });
     expect(deps.items.tasks).toHaveLength(1);
+    // Id and code only: never the error's message.
+    expect(log).toHaveBeenCalledExactlyOnceWith({
+      connectionId: google.id,
+      code: "storage_failed",
+    });
   });
 
   it("requires an actor", async () => {
-    await expect(syncIfStale(null, deps, NOW)).rejects.toMatchObject({ code: "unauthenticated" });
+    await expect(syncIfStale(null, deps, NOW, noLog)).rejects.toMatchObject({
+      code: "unauthenticated",
+    });
   });
 });

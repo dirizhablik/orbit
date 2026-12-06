@@ -374,12 +374,18 @@ describe("integration repositories", () => {
       color: "#112233",
     });
 
-    await sources.update(ownerId, source!.id, { syncToken: "tok", lastSyncedAt: NOW });
+    expect(source!.windowPulledAt).toBeNull();
+    await sources.update(ownerId, source!.id, {
+      syncToken: "tok",
+      lastSyncedAt: NOW,
+      windowPulledAt: NOW,
+    });
     await sources.update(ownerId, source!.id, { syncToken: null, etag: '"e"' });
     expect((await sources.list(ownerId, connection.id))[0]).toMatchObject({
       syncToken: null,
       etag: '"e"',
       lastSyncedAt: NOW,
+      windowPulledAt: NOW,
       included: false,
     });
   });

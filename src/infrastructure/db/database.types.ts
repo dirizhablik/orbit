@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "calendar_sources": {
                   Row: {
-                    "color": string | null,"connection_id": string,"created_at": string,"default_life_area_id": string | null,"etag": string | null,"external_id": string,"id": string,"included": boolean,"last_synced_at": string | null,"name": string,"owner_id": string,"sync_token": string | null,"time_zone": string | null,"updated_at": string
+                    "color": string | null,"connection_id": string,"created_at": string,"default_life_area_id": string | null,"etag": string | null,"external_id": string,"id": string,"included": boolean,"last_synced_at": string | null,"name": string,"owner_id": string,"sync_token": string | null,"time_zone": string | null,"updated_at": string,"window_pulled_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string | null,"connection_id": string,"created_at"?: string,"default_life_area_id"?: string | null,"etag"?: string | null,"external_id": string,"id"?: string,"included"?: boolean,"last_synced_at"?: string | null,"name": string,"owner_id": string,"sync_token"?: string | null,"time_zone"?: string | null,"updated_at"?: string
+                    "color"?: string | null,"connection_id": string,"created_at"?: string,"default_life_area_id"?: string | null,"etag"?: string | null,"external_id": string,"id"?: string,"included"?: boolean,"last_synced_at"?: string | null,"name": string,"owner_id": string,"sync_token"?: string | null,"time_zone"?: string | null,"updated_at"?: string,"window_pulled_at"?: string | null
                   }
                   Update: {
-                    "color"?: string | null,"connection_id"?: string,"created_at"?: string,"default_life_area_id"?: string | null,"etag"?: string | null,"external_id"?: string,"id"?: string,"included"?: boolean,"last_synced_at"?: string | null,"name"?: string,"owner_id"?: string,"sync_token"?: string | null,"time_zone"?: string | null,"updated_at"?: string
+                    "color"?: string | null,"connection_id"?: string,"created_at"?: string,"default_life_area_id"?: string | null,"etag"?: string | null,"external_id"?: string,"id"?: string,"included"?: boolean,"last_synced_at"?: string | null,"name"?: string,"owner_id"?: string,"sync_token"?: string | null,"time_zone"?: string | null,"updated_at"?: string,"window_pulled_at"?: string | null
                   }
                   Relationships: [
                     {

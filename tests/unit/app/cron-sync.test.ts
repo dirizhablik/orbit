@@ -53,7 +53,7 @@ const request = (authorization?: string) =>
 beforeEach(() => {
   env.CRON_SECRET = "cron-secret-1";
   integrationDepsFor.mockReturnValue(fakeDeps);
-  syncConnection.mockResolvedValue({ changed: true });
+  syncConnection.mockResolvedValue({ changed: true, failure: null });
 });
 
 afterEach(() => {
@@ -113,7 +113,7 @@ describe("GET /api/cron/sync", () => {
     ];
     syncConnection.mockImplementation(async (_owner: string, id: string) => {
       if (id === CONN_2) throw new DomainError("storage_failed", "events upsert failed: 08006");
-      return { changed: false };
+      return { changed: false, failure: null };
     });
 
     const res = await GET(request("Bearer cron-secret-1"));
@@ -124,6 +124,25 @@ describe("GET /api/cron/sync", () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith("integrations.cron_sync_failed", {
       connectionId: CONN_2,
       code: "storage_failed",
+    });
+  });
+
+  it("a provider failure stored on the connection counts as failed, with id and code logged", async () => {
+    listing.rows = [
+      { owner_id: OWNER_A, id: CONN_1 },
+      { owner_id: OWNER_B, id: CONN_2 },
+    ];
+    syncConnection.mockImplementation(async (_owner: string, id: string) => ({
+      changed: false,
+      failure: id === CONN_1 ? "google_reauth" : null,
+    }));
+
+    const res = await GET(request("Bearer cron-secret-1"));
+
+    expect(await res.json()).toEqual({ synced: 1, failed: 1 });
+    expect(logError).toHaveBeenCalledExactlyOnceWith("integrations.cron_sync_failed", {
+      connectionId: CONN_1,
+      code: "google_reauth",
     });
   });
 });

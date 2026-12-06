@@ -6,6 +6,8 @@ const MESSAGES: Record<string, string> = {
   google_unavailable: "Couldn't reach Google. Orbit will try again.",
   google_state: GOOGLE_SIGN_IN,
   google_denied: GOOGLE_SIGN_IN,
+  google_scope_missing:
+    "Orbit needs both calendar permissions. Tick both boxes on Google's screen.",
   google_not_configured: "Google Calendar isn't set up on this server yet.",
   integrations_not_configured: "Connections aren't set up on this server yet.",
   connect_failed: "Couldn't finish connecting. Try again.",

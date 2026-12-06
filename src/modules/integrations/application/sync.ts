@@ -12,41 +12,50 @@ import {
   isStale,
   mapGoogleEvent,
   parseCanvasFeedUrl,
+  suggestDefaultAreaId,
   type CalendarSource,
   type Connection,
   type SyncedEventDraft,
   type SyncedTaskDraft,
 } from "../domain";
-import { IntegrationError, type IntegrationDeps } from "./ports";
+import {
+  IntegrationError,
+  type CalendarSourceInput,
+  type GoogleCalendar,
+  type IntegrationDeps,
+} from "./ports";
 
 export type SyncDeps = Pick<
   IntegrationDeps,
-  "connections" | "secrets" | "sources" | "items" | "google" | "canvas" | "profiles"
+  "connections" | "secrets" | "sources" | "items" | "google" | "canvas" | "profiles" | "areas"
 >;
 
 const LEASE_SECONDS = 120;
 const DAY_MS = 86_400_000;
 const WINDOW_BACK_DAYS = 56; // 8 weeks
 const WINDOW_AHEAD_DAYS = 182; // 26 weeks
+const WINDOW_REFRESH_DAYS = 7; // a weekly full pull rolls the window forward
 
 /** A failure as a code only, so no title, URL or token can reach storage or logs. */
 const errorCode = (error: unknown) =>
   error instanceof IntegrationError ? error.code : "sync_failed";
 
+type RunResult = { changed: boolean; failure: string | null };
+
 /**
  * Pulls one connection's changes. Only for trusted callers (other use cases,
- * cron). Failures are stored on the connection as codes, never thrown.
+ * cron). Failures are stored on the connection as codes, and returned, never thrown.
  */
 export async function syncConnection(
   ownerId: UserId,
   connectionId: CalendarConnectionId,
   deps: SyncDeps,
   now: Instant,
-): Promise<{ changed: boolean }> {
+): Promise<RunResult> {
   const connection = (await deps.connections.list(ownerId)).find((c) => c.id === connectionId);
-  if (!connection) return { changed: false };
+  if (!connection) return { changed: false, failure: null };
   if (!(await deps.connections.tryStartSync(ownerId, connectionId, now, LEASE_SECONDS))) {
-    return { changed: false };
+    return { changed: false, failure: null };
   }
 
   try {
@@ -61,16 +70,14 @@ export async function syncConnection(
         ? { ok: true, at: now }
         : { ok: false, code: result.failure, status: "error" },
     );
-    return { changed: result.changed };
+    return result;
   } catch (error) {
     const code = errorCode(error);
     const status = code === "google_reauth" ? "needs_reauth" : "error";
     await deps.connections.finishSync(ownerId, connectionId, { ok: false, code, status });
-    return { changed: false };
+    return { changed: false, failure: code };
   }
 }
-
-type RunResult = { changed: boolean; failure: string | null };
 
 async function syncGoogle(
   connection: Connection,
@@ -82,10 +89,24 @@ async function syncGoogle(
   if (refreshToken === null) throw new IntegrationError("google_reauth");
   const accessToken = await deps.google.accessToken(refreshToken);
   const profileZone = await zoneOf(ownerId, deps);
-  const sources = (await deps.sources.list(ownerId, connection.id)).filter((s) => s.included);
 
   let changed = false;
   let failure: string | null = null;
+  // Refresh the list first, so new calendars show in the picker and gone ones stop failing.
+  try {
+    const calendars = await deps.google.listCalendars(accessToken);
+    const gone = await mergeGoogleCalendars(ownerId, connection.id, calendars, deps);
+    for (const source of gone.filter((s) => s.included)) {
+      await retireSource(source, deps);
+      changed = true;
+    }
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "google_reauth") throw error;
+    failure = code; // the stored calendars still sync
+  }
+
+  const sources = (await deps.sources.list(ownerId, connection.id)).filter((s) => s.included);
   for (const source of sources) {
     try {
       const count = await syncGoogleSource(
@@ -99,10 +120,73 @@ async function syncGoogle(
     } catch (error) {
       const code = errorCode(error);
       if (code === "google_reauth") throw error;
-      failure ??= code;
+      if (code === "google_calendar_gone") {
+        await retireSource(source, deps);
+        changed = true;
+      } else failure ??= code;
     }
   }
   return { changed, failure };
+}
+
+/**
+ * Merges Google's calendar list into the stored sources. New calendars arrive with a suggested
+ * area, ticked only if primary; existing choices are kept. Returns the stored sources Google no
+ * longer lists.
+ */
+export async function mergeGoogleCalendars(
+  ownerId: UserId,
+  connectionId: CalendarConnectionId,
+  calendars: GoogleCalendar[],
+  deps: Pick<IntegrationDeps, "sources" | "areas">,
+): Promise<CalendarSource[]> {
+  const [existing, areas] = await Promise.all([
+    deps.sources.list(ownerId, connectionId),
+    deps.areas.list(ownerId),
+  ]);
+  const previous = new Map(existing.map((s) => [s.externalId, s]));
+  // Only new or renamed/recoloured calendars are written, so a routine sync can't overwrite a
+  // picker save that lands between this read and the write.
+  const changed = calendars.filter((calendar) => {
+    const kept = previous.get(calendar.externalId);
+    return (
+      !kept ||
+      kept.name !== calendar.name ||
+      kept.color !== calendar.color ||
+      kept.timeZone !== calendar.timeZone
+    );
+  });
+  await deps.sources.upsertMany(
+    ownerId,
+    connectionId,
+    changed.map((calendar): CalendarSourceInput => {
+      const kept = previous.get(calendar.externalId);
+      return {
+        externalId: calendar.externalId,
+        name: calendar.name,
+        color: calendar.color,
+        timeZone: calendar.timeZone,
+        included: kept ? kept.included : calendar.primary,
+        defaultLifeAreaId: kept
+          ? kept.defaultLifeAreaId
+          : suggestDefaultAreaId(calendar.name, "google", areas),
+      };
+    }),
+  );
+  // Google always lists the primary calendar, so an empty list is a glitch, not all gone.
+  if (calendars.length === 0) return [];
+  const listed = new Set(calendars.map((c) => c.externalId));
+  return existing.filter((s) => !listed.has(s.externalId));
+}
+
+/** A calendar deleted or unshared at Google: untick it and drop its items and cursors. */
+async function retireSource(source: CalendarSource, deps: SyncDeps): Promise<void> {
+  await deps.items.deleteBySource(source.ownerId, source.id);
+  await deps.sources.update(source.ownerId, source.id, {
+    included: false,
+    syncToken: null,
+    windowPulledAt: null,
+  });
 }
 
 async function syncGoogleSource(
@@ -121,7 +205,11 @@ async function syncGoogleSource(
     deps.google.listEvents(accessToken, source.externalId, query);
 
   let page;
-  const token = source.syncToken;
+  // Past the refresh age the token is ignored, so the window pull reaches events it never covered.
+  const windowFresh =
+    source.windowPulledAt !== null &&
+    Date.parse(now) - Date.parse(source.windowPulledAt) <= WINDOW_REFRESH_DAYS * DAY_MS;
+  const token = windowFresh ? source.syncToken : null;
   let windowPull = token === null;
   try {
     page = await list(token === null ? window : { syncToken: token });
@@ -156,6 +244,7 @@ async function syncGoogleSource(
   await deps.sources.update(ownerId, source.id, {
     syncToken: page.nextSyncToken,
     lastSyncedAt: now,
+    ...(windowPull && { windowPulledAt: now }),
   });
   return count;
 }
@@ -197,20 +286,29 @@ async function syncCanvas(
   return { changed: count > 0, failure: null };
 }
 
+/** Told about a connection whose sync threw (e.g. storage down): its id and a code, nothing else. */
+export type SyncFailureLog = (fields: { connectionId: CalendarConnectionId; code: string }) => void;
+
 /** Syncs the actor's connections that are stale and don't need reconnecting. */
-export function syncIfStale(actor: Actor | null, deps: SyncDeps, now: Instant) {
-  return syncEach(actor, deps, now, (c) => isStale(c.lastSyncedAt, now));
+export function syncIfStale(
+  actor: Actor | null,
+  deps: SyncDeps,
+  now: Instant,
+  log: SyncFailureLog,
+) {
+  return syncEach(actor, deps, now, log, (c) => isStale(c.lastSyncedAt, now));
 }
 
 /** Syncs all the actor's connections that don't need reconnecting, fresh or not. */
-export function syncNow(actor: Actor | null, deps: SyncDeps, now: Instant) {
-  return syncEach(actor, deps, now, () => true);
+export function syncNow(actor: Actor | null, deps: SyncDeps, now: Instant, log: SyncFailureLog) {
+  return syncEach(actor, deps, now, log, () => true);
 }
 
 async function syncEach(
   actor: Actor | null,
   deps: SyncDeps,
   now: Instant,
+  log: SyncFailureLog,
   due: (connection: Connection) => boolean,
 ): Promise<{ changed: boolean }> {
   const { userId } = requireActor(actor);
@@ -221,6 +319,15 @@ async function syncEach(
   const results = await Promise.allSettled(
     connections.map((c) => syncConnection(userId, c.id, deps, now)),
   );
+  results.forEach((result, i) => {
+    if (result.status === "fulfilled") return;
+    const { reason } = result;
+    const code =
+      reason instanceof IntegrationError || reason instanceof DomainError
+        ? reason.code
+        : "sync_failed";
+    log({ connectionId: connections[i]!.id, code });
+  });
   return { changed: results.some((r) => r.status === "fulfilled" && r.value.changed) };
 }
 

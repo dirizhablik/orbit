@@ -97,7 +97,7 @@ describe("connections actions", () => {
   });
 
   it("a malformed feed link maps to the Canvas copy", async () => {
-    connectCanvas.mockRejectedValue(new DomainError("validation_failed", "canvas_not_a_feed"));
+    connectCanvas.mockRejectedValue(new IntegrationError("canvas_not_a_feed"));
     const result = await connectCanvasAction(form({ url: "https://example.com/x" }));
     expect(result).toEqual({ ok: false, message: expect.stringMatching(/^That isn't a Canvas/) });
     expect(await connectCanvasAction(form({}))).toEqual(result);
@@ -106,6 +106,36 @@ describe("connections actions", () => {
   it("an unexpected error maps to the fallback, not its message", async () => {
     syncNow.mockRejectedValue(new Error(`fetch ${FEED} failed`));
     const result = await syncNowAction();
+    expect(result).toEqual({
+      ok: false,
+      message: "Something went wrong syncing. Orbit will try again.",
+    });
+  });
+
+  it("sync now logs a connection that failed to sync, by id and code only", async () => {
+    syncNow.mockImplementation(async (_a, _d, _n, log: (fields: object) => void) => {
+      log({ connectionId: "c-1", code: "storage_failed" });
+      return { changed: false };
+    });
+    expect(await syncNowAction()).toEqual({ ok: true });
+    expect(warn).toHaveBeenCalledWith("integrations.sync_failed", {
+      userId: ACTOR.userId,
+      connectionId: "c-1",
+      code: "storage_failed",
+    });
+  });
+
+  it("a server without the service key says so, not that the link is wrong", async () => {
+    connectCanvas.mockRejectedValue(new IntegrationError("integrations_not_configured"));
+    expect(await connectCanvasAction(form({ url: FEED }))).toEqual({
+      ok: false,
+      message: "Connections aren't set up on this server yet.",
+    });
+  });
+
+  it("a validation failure other than the feed link doesn't claim the link is wrong", async () => {
+    connectCanvas.mockRejectedValue(new DomainError("validation_failed", "something else"));
+    const result = await connectCanvasAction(form({ url: FEED }));
     expect(result).toEqual({
       ok: false,
       message: "Something went wrong syncing. Orbit will try again.",

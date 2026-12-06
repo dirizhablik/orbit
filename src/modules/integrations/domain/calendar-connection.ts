@@ -55,6 +55,8 @@ export const CalendarSourceSchema = z.object({
   syncToken: z.string().nullable(),
   etag: z.string().nullable(),
   lastSyncedAt: InstantSchema.nullable(),
+  /** Last full Google window pull; null until the first. */
+  windowPulledAt: InstantSchema.nullable(),
 });
 export type CalendarSource = z.infer<typeof CalendarSourceSchema>;
 

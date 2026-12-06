@@ -145,7 +145,7 @@ calendar_connection 1─* event (source.provider = google)
 
 **Migrated (Stage 2)**, in `supabase/migrations/20261205000000_connections_and_synced_items.sql`.
 Every table is owned (`owner_id` on delete cascade), has RLS with owner policies to
-`authenticated`, and links to other user rows through same-owner composite foreign keys
+`authenticated` (except `connection_secrets`: RLS on, no policies, service role only), and links to other user rows through same-owner composite foreign keys
 `(owner_id, x_id)`:
 
 - `connections`: one per `(owner_id, provider)`, `provider` `google | canvas`, `status`
@@ -157,7 +157,8 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
 - `calendar_sources`: the calendars of a connection (Google calendars; one `feed` row for Canvas),
   unique `(connection_id, external_id)`. `included`, `color`, `time_zone` (the Google calendar's
   zone; null for Canvas), `default_life_area_id` (set null when the area goes), and the sync state
-  `sync_token` (Google) and `etag` (Canvas).
+  `sync_token` (Google), `etag` (Canvas) and `window_pulled_at` (the last full Google window pull;
+  a pull older than 7 days is redone, so the −8/+26-week window rolls forward).
 - `events`: synced and (later) own events. `source` `orbit | google | canvas`; exactly one timing
   shape, `start_at`/`end_at`/`time_zone` or `start_date`/`end_date` (exclusive end); `ical_uid`
   (dedupes one invite on several calendars), `etag`, `busy`, `cancelled`, `life_area_id`. A synced

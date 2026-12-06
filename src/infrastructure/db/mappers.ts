@@ -112,6 +112,7 @@ export function calendarSourceFromRow(row: CalendarSourceRow): CalendarSource {
       syncToken: row.sync_token,
       etag: row.etag,
       lastSyncedAt: maybeInstant(row.last_synced_at),
+      windowPulledAt: maybeInstant(row.window_pulled_at),
     }),
   );
 }

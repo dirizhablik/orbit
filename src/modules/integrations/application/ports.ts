@@ -75,7 +75,10 @@ export interface CalendarSourceInput {
 }
 
 export type CalendarSourcePatch = Partial<
-  Pick<CalendarSource, "included" | "defaultLifeAreaId" | "syncToken" | "etag" | "lastSyncedAt">
+  Pick<
+    CalendarSource,
+    "included" | "defaultLifeAreaId" | "syncToken" | "etag" | "lastSyncedAt" | "windowPulledAt"
+  >
 >;
 
 export interface CalendarSourceRepository {
@@ -144,9 +147,10 @@ export interface GoogleCalendar {
 }
 
 /**
- * Throws `IntegrationError` with `google_denied` (exchange: no refresh token or a scope not
- * granted), `google_reauth`, `google_sync_token_expired`, `google_rate_limited` or
- * `google_unavailable`.
+ * Throws `IntegrationError` with `google_denied` (exchange: no refresh token),
+ * `google_scope_missing` (exchange: a scope unticked on consent), `google_reauth`,
+ * `google_sync_token_expired`, `google_calendar_gone` (listEvents: that calendar was deleted or
+ * unshared), `google_rate_limited` or `google_unavailable`.
  */
 export interface GoogleCalendarClient {
   exchangeCode(

@@ -62,6 +62,7 @@ export class SupabaseCalendarSourceRepository implements CalendarSourceRepositor
         sync_token: patch.syncToken,
         etag: patch.etag,
         last_synced_at: patch.lastSyncedAt,
+        window_pulled_at: patch.windowPulledAt,
       })
       .eq("id", sourceId)
       .eq("owner_id", ownerId);

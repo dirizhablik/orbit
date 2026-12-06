@@ -40,13 +40,17 @@ export async function GET(request: Request): Promise<Response> {
   for (const row of data) {
     try {
       const now = InstantSchema.parse(new Date().toISOString());
-      await syncConnection(
+      const { failure } = await syncConnection(
         UserIdSchema.parse(row.owner_id),
         CalendarConnectionIdSchema.parse(row.id),
         deps,
         now,
       );
-      synced++;
+      if (failure === null) synced++;
+      else {
+        failed++;
+        logger().error("integrations.cron_sync_failed", { connectionId: row.id, code: failure });
+      }
     } catch (e) {
       failed++;
       const code =

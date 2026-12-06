@@ -7,10 +7,8 @@ import {
   type Instant,
 } from "@/modules/shared/domain";
 import { parseCanvasFeedUrl, suggestDefaultAreaId, type Connection } from "../domain";
-import type { CalendarSourceInput, IntegrationDeps } from "./ports";
-import { syncConnection, type SyncDeps } from "./sync";
-
-type ConnectDeps = SyncDeps & Pick<IntegrationDeps, "areas">;
+import { IntegrationError, type IntegrationDeps } from "./ports";
+import { mergeGoogleCalendars, syncConnection, type SyncDeps } from "./sync";
 
 /** OAuth callback: store the refresh token and list the calendars. The primary one starts included. */
 export async function completeGoogleConnect(
@@ -29,28 +27,7 @@ export async function completeGoogleConnect(
   await deps.secrets.put(userId, connection.id, refreshToken);
 
   const calendars = await deps.google.listCalendars(await deps.google.accessToken(refreshToken));
-  const [existing, areas] = await Promise.all([
-    deps.sources.list(userId, connection.id),
-    deps.areas.list(userId),
-  ]);
-  const previous = new Map(existing.map((s) => [s.externalId, s]));
-  await deps.sources.upsertMany(
-    userId,
-    connection.id,
-    calendars.map((calendar): CalendarSourceInput => {
-      const kept = previous.get(calendar.externalId);
-      return {
-        externalId: calendar.externalId,
-        name: calendar.name,
-        color: calendar.color,
-        timeZone: calendar.timeZone,
-        included: kept ? kept.included : calendar.primary,
-        defaultLifeAreaId: kept
-          ? kept.defaultLifeAreaId
-          : suggestDefaultAreaId(calendar.name, "google", areas),
-      };
-    }),
-  );
+  await mergeGoogleCalendars(userId, connection.id, calendars, deps);
   return connection;
 }
 
@@ -58,11 +35,16 @@ export async function completeGoogleConnect(
 export async function connectCanvas(
   actor: Actor | null,
   url: unknown,
-  deps: ConnectDeps,
+  deps: SyncDeps,
   now: Instant,
 ): Promise<Connection> {
   const { userId } = requireActor(actor);
-  const feed = parseCanvasFeedUrl(url);
+  let feed: URL;
+  try {
+    feed = parseCanvasFeedUrl(url);
+  } catch {
+    throw new IntegrationError("canvas_not_a_feed"); // its own code, so the action can say why
+  }
   await deps.canvas.fetch(feed, null);
 
   const connection = await deps.connections.upsert(userId, "canvas", null, now);
@@ -99,7 +81,7 @@ const SourceChoicesSchema = z.array(
 export async function setCalendarSources(
   actor: Actor | null,
   choices: unknown,
-  deps: ConnectDeps,
+  deps: SyncDeps,
   now: Instant,
 ): Promise<void> {
   const { userId } = requireActor(actor);

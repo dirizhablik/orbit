@@ -100,7 +100,7 @@ describe("connectCanvas", () => {
     await expect(
       connectCanvas(actor, "https://evil.example/x.ics", deps, NOW),
     ).rejects.toMatchObject({
-      code: "validation_failed",
+      code: "canvas_not_a_feed",
     });
     expect(deps.canvas.calls).toEqual([]);
     expect(deps.connections.rows).toEqual([]);

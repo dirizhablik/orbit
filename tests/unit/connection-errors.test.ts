@@ -11,6 +11,10 @@ describe("connectionErrorMessage", () => {
     ["google_state", "Google sign-in didn't finish. Try connecting again."],
     ["google_denied", "Google sign-in didn't finish. Try connecting again."],
     [
+      "google_scope_missing",
+      "Orbit needs both calendar permissions. Tick both boxes on Google's screen.",
+    ],
+    [
       "canvas_not_a_feed",
       "That isn't a Canvas Calendar Feed link. In Canvas, open Calendar, then Calendar Feed, and copy the link.",
     ],

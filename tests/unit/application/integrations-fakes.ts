@@ -143,6 +143,7 @@ export class FakeCalendarSourceRepository implements CalendarSourceRepository {
           syncToken: null,
           etag: null,
           lastSyncedAt: null,
+          windowPulledAt: null,
         });
     }
   }
@@ -314,6 +315,7 @@ export class FakeGoogleClient implements GoogleCalendarClient {
   refreshToken = "refresh-1";
   email: string | null = "sam@example.com";
   accessTokenError: Error | null = null;
+  listCalendarsError: Error | null = null;
   revokeError: Error | null = null;
 
   async exchangeCode() {
@@ -326,6 +328,7 @@ export class FakeGoogleClient implements GoogleCalendarClient {
   }
 
   async listCalendars() {
+    if (this.listCalendarsError) throw this.listCalendarsError;
     return this.calendars;
   }
 

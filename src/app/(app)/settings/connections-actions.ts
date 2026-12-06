@@ -21,7 +21,8 @@ type Work<T> = (input: T, actor: Actor, deps: IntegrationDeps, now: Instant) => 
 /**
  * Shared shape of every Connections action: actor first, then input, then the use case.
  * Only mapped copy goes back to the browser, and only ids and codes go to the log.
- * `invalidCode` names the copy for bad input (a malformed Canvas link reads better than the fallback).
+ * `invalidCode` names the copy for input the schema rejects (an empty Canvas link reads better
+ * than the fallback); errors from the use case keep their own code.
  */
 async function run<T>(
   action: string,
@@ -43,10 +44,8 @@ async function run<T>(
       InstantSchema.parse(new Date().toISOString()),
     );
   } catch (error) {
-    let code = "unexpected";
-    if (error instanceof IntegrationError || error instanceof DomainError) {
-      code = error.code === "validation_failed" ? invalidCode : error.code;
-    }
+    const known = error instanceof IntegrationError || error instanceof DomainError;
+    const code = known ? error.code : "unexpected";
     logger().warn(`connections.${action}_failed`, { userId: actor.userId, code });
     return { ok: false, message: connectionErrorMessage(code) };
   } finally {
@@ -83,7 +82,9 @@ export async function disconnectAction(formData: FormData) {
 
 export async function syncNowAction() {
   return run("sync_now", z.undefined(), undefined, (_, actor, deps, now) =>
-    syncNow(actor, deps, now),
+    syncNow(actor, deps, now, (fields) =>
+      logger().warn("integrations.sync_failed", { userId: actor.userId, ...fields }),
+    ),
   );
 }
 

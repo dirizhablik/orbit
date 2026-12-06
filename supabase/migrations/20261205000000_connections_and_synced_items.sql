@@ -47,6 +47,7 @@ create table public.calendar_sources (
   sync_token text,
   etag text, -- Canvas feed ETag
   last_synced_at timestamptz,
+  window_pulled_at timestamptz, -- last full Google window pull; weekly re-pulls roll the window
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (connection_id, external_id),

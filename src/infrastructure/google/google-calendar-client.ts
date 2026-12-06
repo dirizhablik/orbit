@@ -49,8 +49,9 @@ const fail = (code: string) => new IntegrationError(code);
  * Google's error body is matched for a reason code only; it is never logged or returned,
  * and neither are URLs, since they can carry sync and page tokens.
  */
-async function failureOf(res: Response, fromApi: boolean): Promise<IntegrationError> {
+async function failureOf(res: Response, url: string): Promise<IntegrationError> {
   const body = await res.text().catch(() => "");
+  const fromApi = url.startsWith(API);
   if (res.status === 410) return fail("google_sync_token_expired");
   // A token-endpoint 401 is `invalid_client`: our credentials, not the user's, so not reauth.
   if ((fromApi && res.status === 401) || (res.status === 400 && /"invalid_grant"/.test(body))) {
@@ -59,6 +60,10 @@ async function failureOf(res: Response, fromApi: boolean): Promise<IntegrationEr
   if (res.status === 429 || (res.status === 403 && /rateLimitExceeded|quotaExceeded/i.test(body))) {
     return fail("google_rate_limited");
   }
+  // One calendar's events: deleted or unshared at Google. The calendar is gone, not the connection.
+  const gone =
+    res.status === 404 || (res.status === 403 && /"reason":\s*"(notFound|forbidden)"/.test(body));
+  if (url.startsWith(`${API}/calendars/`) && gone) return fail("google_calendar_gone");
   return fail("google_unavailable");
 }
 
@@ -89,9 +94,10 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
       redirect_uri: redirectUri,
     });
     // Without a refresh token, or with a scope unticked on consent, sync can't work: refuse.
+    if (!token.refresh_token) throw fail("google_denied");
     const granted = new Set(token.scope?.split(" "));
-    if (!token.refresh_token || !GOOGLE_CALENDAR_V1_SCOPES.every((s) => granted.has(s))) {
-      throw fail("google_denied");
+    if (!GOOGLE_CALENDAR_V1_SCOPES.every((s) => granted.has(s))) {
+      throw fail("google_scope_missing");
     }
     return { refreshToken: token.refresh_token, email: emailFrom(token.id_token) };
   }
@@ -190,7 +196,7 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
     } catch {
       throw fail("google_unavailable");
     }
-    if (!res.ok) throw await failureOf(res, url.startsWith(API));
+    if (!res.ok) throw await failureOf(res, url);
     const parsed = schema.safeParse(await res.json().catch(() => undefined));
     if (!parsed.success) throw fail("google_unavailable");
     return parsed.data;

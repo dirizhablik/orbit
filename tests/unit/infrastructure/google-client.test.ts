@@ -81,7 +81,7 @@ describe("FetchGoogleCalendarClient", () => {
     );
   });
 
-  it("a token response missing a granted read-only scope throws google_denied", async () => {
+  it("a token response missing a granted read-only scope throws google_scope_missing", async () => {
     for (const scope of [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
       "https://www.googleapis.com/auth/calendar.events.readonly openid",
@@ -89,7 +89,7 @@ describe("FetchGoogleCalendarClient", () => {
     ]) {
       const { client } = stubFetch(json({ access_token: "a1", refresh_token: "r1", scope }));
       expect(await codeOf(client.exchangeCode("c", "v", "https://orbit.test/cb"))).toBe(
-        "google_denied",
+        "google_scope_missing",
       );
     }
   });
@@ -238,12 +238,31 @@ describe("FetchGoogleCalendarClient", () => {
     expect(await run(json({ error: { errors: [{ reason: "userRateLimitExceeded" }] } }, 403))).toBe(
       "google_rate_limited",
     );
-    expect(await run(json({ error: { errors: [{ reason: "forbidden" }] } }, 403))).toBe(
-      "google_unavailable",
-    );
     expect(await run(json({}, 503))).toBe("google_unavailable");
     expect(await run(new TypeError("fetch failed"))).toBe("google_unavailable");
     expect(await run(new Response("<html>", { status: 200 }))).toBe("google_unavailable");
+  });
+
+  it("a calendar deleted or unshared at Google is google_calendar_gone, for that calendar only", async () => {
+    const run = (response: Response) =>
+      codeOf(stubFetch(response).client.listEvents("a1", "old-cal", window));
+    expect(await run(json({ error: { code: 404 } }, 404))).toBe("google_calendar_gone");
+    expect(await run(json({ error: { errors: [{ reason: "notFound" }] } }, 403))).toBe(
+      "google_calendar_gone",
+    );
+    expect(await run(json({ error: { errors: [{ reason: "forbidden" }] } }, 403))).toBe(
+      "google_calendar_gone",
+    );
+    // A rate limit is still a rate limit, and the calendar list itself is never "gone".
+    expect(await run(json({ error: { errors: [{ reason: "rateLimitExceeded" }] } }, 403))).toBe(
+      "google_rate_limited",
+    );
+    expect(
+      await run(json({ error: { errors: [{ reason: "insufficientPermissions" }] } }, 403)),
+    ).toBe("google_unavailable");
+    expect(await codeOf(stubFetch(json({}, 404)).client.listCalendars("a1"))).toBe(
+      "google_unavailable",
+    );
   });
 
   it("revoke posts the token", async () => {

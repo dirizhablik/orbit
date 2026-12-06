@@ -69,6 +69,7 @@ export function makeSource(overrides: Partial<CalendarSource> = {}): CalendarSou
     syncToken: null,
     etag: null,
     lastSyncedAt: null,
+    windowPulledAt: null,
     ...overrides,
   };
 }
