@@ -91,6 +91,28 @@
       "end": { "dateTime": "2026-11-04T21:00:00Z" },
       "iCalUID": "nozone7stu@google.com",
       "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345685\"",
+      "id": "deadline8vwx",
+      "status": "confirmed",
+      "summary": "Form due",
+      "start": { "dateTime": "2026-11-06T23:59:00-06:00", "timeZone": "America/Chicago" },
+      "end": { "dateTime": "2026-11-06T23:59:00-06:00", "timeZone": "America/Chicago" },
+      "iCalUID": "deadline8vwx@google.com",
+      "eventType": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345686\"",
+      "id": "sameday9yza",
+      "status": "confirmed",
+      "summary": "Reading day",
+      "start": { "date": "2026-11-30" },
+      "end": { "date": "2026-11-30" },
+      "iCalUID": "sameday9yza@google.com",
+      "eventType": "default"
     }
   ]
 }

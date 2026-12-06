@@ -28,6 +28,8 @@ const GoogleEventSchema = z.object({
 
 const SKIPPED_EVENT_TYPES = new Set(["workingLocation", "birthday"]);
 const MAX_TITLE = 500; // events.title check constraint
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 export type GoogleEventMapping =
   | { kind: "upsert"; draft: SyncedEventDraft }
@@ -69,18 +71,24 @@ export function mapGoogleEvent(raw: unknown, calendarZone: TimeZoneId): GoogleEv
 
 type GoogleTime = z.infer<typeof GoogleTimeSchema>;
 
+/** Orbit needs end > start: a zero-length (or backwards) end becomes one hour or one day, as for Canvas. */
 function toTiming(start: GoogleTime | undefined, end: GoogleTime | undefined, zone: TimeZoneId) {
   if (start && end && "date" in start && "date" in end) {
-    return { kind: "all_day", startDate: start.date, endDate: end.date };
+    const endDate = end.date > start.date ? end.date : shift(start.date, DAY_MS).slice(0, 10);
+    return { kind: "all_day", startDate: start.date, endDate };
   }
   if (start && end && "dateTime" in start && "dateTime" in end) {
     const own = TimeZoneIdSchema.safeParse(start.timeZone);
+    const startAt = new Date(start.dateTime).toISOString();
+    const endAt = new Date(end.dateTime).toISOString();
     return {
       kind: "timed",
-      start: new Date(start.dateTime).toISOString(),
-      end: new Date(end.dateTime).toISOString(),
+      start: startAt,
+      end: endAt > startAt ? endAt : shift(startAt, HOUR_MS),
       timeZone: own.success ? own.data : zone,
     };
   }
   return null;
 }
+
+const shift = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();

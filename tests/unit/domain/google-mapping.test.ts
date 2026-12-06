@@ -81,7 +81,29 @@ describe("mapGoogleEvent", () => {
   it("skips malformed events instead of failing the calendar", () => {
     expect(mapGoogleEvent(null, chicago)).toEqual({ kind: "skip" });
     expect(mapGoogleEvent({ id: "x", status: "confirmed" }, chicago)).toEqual({ kind: "skip" });
-    const zeroLength = { ...item("timed1abc"), end: item("timed1abc").start };
-    expect(mapGoogleEvent(zeroLength, chicago)).toEqual({ kind: "skip" });
+  });
+
+  it("gives a zero-length timed event one hour, like Canvas", () => {
+    expect(upsert(item("deadline8vwx")).timing).toEqual({
+      kind: "timed",
+      start: "2026-11-07T05:59:00.000Z",
+      end: "2026-11-07T06:59:00.000Z",
+      timeZone: "America/Chicago",
+    });
+    const backwards = { ...item("timed1abc"), end: { dateTime: "2026-11-02T08:00:00-06:00" } };
+    expect(upsert(backwards).timing).toMatchObject({
+      start: "2026-11-02T15:00:00.000Z",
+      end: "2026-11-02T16:00:00.000Z",
+    });
+  });
+
+  it("gives an all-day event ending on (or before) its start one day, across month end", () => {
+    expect(upsert(item("sameday9yza")).timing).toEqual({
+      kind: "all_day",
+      startDate: "2026-11-30",
+      endDate: "2026-12-01",
+    });
+    const backwards = { ...item("sameday9yza"), end: { date: "2026-11-28" } };
+    expect(upsert(backwards).timing).toMatchObject({ endDate: "2026-12-01" });
   });
 });
