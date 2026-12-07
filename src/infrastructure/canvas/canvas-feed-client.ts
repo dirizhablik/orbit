@@ -47,7 +47,11 @@ export class GuardedCanvasFeedClient implements CanvasFeedClient {
     if (url.username || url.password || (!fixtured && url.protocol !== "https:")) {
       throw fail("canvas_not_a_feed");
     }
-    const headers: OutgoingHttpHeaders = { accept: "text/calendar" };
+    // Canvas's firewall answers 403 to a request without a User-Agent.
+    const headers: OutgoingHttpHeaders = {
+      accept: "text/calendar",
+      "user-agent": "Orbit/0.1 (calendar feed sync)",
+    };
     if (etag) headers["if-none-match"] = etag;
     const signal = AbortSignal.timeout(this.timeoutMs); // one budget across redirects
 

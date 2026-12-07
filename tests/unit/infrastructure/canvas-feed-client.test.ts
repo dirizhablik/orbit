@@ -210,6 +210,13 @@ describe("GuardedCanvasFeedClient", () => {
     expect(calls[0]?.options.headers).toMatchObject({ "if-none-match": '"v1"' });
   });
 
+  it("sends a User-Agent: Canvas's firewall answers 403 without one", async () => {
+    const { request, calls } = fakeRequest(ok());
+    const client = new GuardedCanvasFeedClient({ lookup: resolvesTo("8.8.8.8"), request });
+    await client.fetch(FEED_URL, null);
+    expect(calls[0]?.options.headers).toMatchObject({ "user-agent": expect.any(String) });
+  });
+
   it("sends no If-None-Match without an etag, and returns the new etag", async () => {
     const { request, calls } = fakeRequest(ok(FEED, { etag: '"v2"' }));
     const client = new GuardedCanvasFeedClient({ lookup: resolvesTo("8.8.8.8"), request });
