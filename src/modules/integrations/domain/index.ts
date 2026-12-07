@@ -4,3 +4,4 @@ export * from "./canvas-mapping";
 export * from "./canvas-url";
 export * from "./google-mapping";
 export * from "./synced-items";
+export * from "./sync-window";

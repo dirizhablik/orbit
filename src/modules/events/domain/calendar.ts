@@ -14,6 +14,7 @@ import {
 } from "@/modules/shared/domain";
 import { isOpenTask } from "@/modules/tasks/domain";
 import { eventInstantRange } from "./event";
+import { addDays } from "./navigation";
 
 /** How an item sits in time: an instant range, all-day local dates (end exclusive), or a due. */
 export type CalendarTiming =
@@ -238,10 +239,4 @@ function localDates(from: LocalDate, to: LocalDate): LocalDate[] {
 
 function nextDate(date: LocalDate): LocalDate {
   return addDays(date, 1);
-}
-
-function addDays(date: LocalDate, days: number): LocalDate {
-  return LocalDateSchema.parse(
-    new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10),
-  );
 }
