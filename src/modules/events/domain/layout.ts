@@ -1,0 +1,217 @@
+import {
+  localMidnightInstant,
+  utcMs,
+  zoneOffsetMs,
+  type Instant,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { CalendarDay, CalendarItem } from "./calendar";
+
+export const HEAVY_MINUTES = 600;
+export const OPEN_MINUTES = 120;
+export const DEFAULT_START_MINUTE = 480; // 08:00
+
+const MINUTE = 60_000;
+const DAY_MINUTES = 1440;
+
+/** Wall-clock minutes since local midnight of `date` in `zone`, clamped to [0, 1440]. */
+export function minuteOfDay(at: Instant, date: LocalDate, zone: TimeZoneId): number {
+  const ms = Date.parse(at);
+  const [y = NaN, m = NaN, d = NaN] = date.split("-").map(Number);
+  const wall = ms + zoneOffsetMs(ms, zone);
+  const minutes = Math.floor((wall - utcMs(y, m, d, 0, 0, 0)) / MINUTE);
+  return Math.min(DAY_MINUTES, Math.max(0, minutes));
+}
+
+/** 480, or the hour (floor, in minutes) of the earliest timed start before 08:00 across `days`. */
+export function timelineStart(days: readonly CalendarDay[], zone: TimeZoneId): number {
+  let start = DEFAULT_START_MINUTE;
+  for (const day of days) {
+    for (const item of day.timed) {
+      if (item.timing.kind !== "timed") continue;
+      start = Math.min(start, minuteOfDay(item.timing.start, day.date, zone));
+    }
+  }
+  return Math.floor(start / 60) * 60;
+}
+
+export interface PlacedBlock {
+  item: CalendarItem;
+  startMinute: number;
+  endMinute: number;
+  lane: number;
+  lanes: number;
+}
+
+/** Timed items of one day, clipped to the day, laid out in lanes per overlap cluster. */
+export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
+  const blocks: PlacedBlock[] = day.timed.flatMap((item) =>
+    item.timing.kind === "timed"
+      ? [
+          {
+            item,
+            startMinute: minuteOfDay(item.timing.start, day.date, zone),
+            endMinute: minuteOfDay(item.timing.end, day.date, zone),
+            lane: 0,
+            lanes: 1,
+          },
+        ]
+      : [],
+  );
+  // The prototype's lanes(): by start, longer first; first free lane; lane count per cluster.
+  const sorted = [...blocks].sort(
+    (a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute,
+  );
+  let cluster: PlacedBlock[] = [];
+  let ends: number[] = [];
+  let clusterEnd = -1;
+  const flush = () => {
+    for (const block of cluster) block.lanes = ends.length;
+    cluster = [];
+    ends = [];
+  };
+  for (const block of sorted) {
+    if (block.startMinute >= clusterEnd) flush();
+    let lane = ends.findIndex((end) => end <= block.startMinute);
+    if (lane < 0) {
+      lane = ends.length;
+      ends.push(0);
+    }
+    ends[lane] = block.endMinute;
+    block.lane = lane;
+    cluster.push(block);
+    clusterEnd = Math.max(clusterEnd, block.endMinute);
+  }
+  flush();
+  return sorted;
+}
+
+export interface DayStats {
+  plannedMinutes: number;
+  freeMinutes: number;
+  heavy: boolean;
+  open: boolean;
+}
+
+/**
+ * Planned: the union of busy timed minutes in the day. Free: the timeline's real minutes, from
+ * wall-clock `start` to midnight, less the planned minutes inside it. Real minutes, so a 23- or
+ * 25-hour day is counted as it was lived.
+ */
+export function dayStats(day: CalendarDay, zone: TimeZoneId, start: number): DayStats {
+  const dayStart = Date.parse(localMidnightInstant(day.date, zone));
+  const dayEnd = Date.parse(localMidnightInstant(nextDate(day.date), zone));
+  const timelineFrom = wallMinuteToMs(dayStart, start, zone);
+  const busy = day.timed.flatMap((item) =>
+    item.busy && item.timing.kind === "timed"
+      ? [[Date.parse(item.timing.start), Date.parse(item.timing.end)] as const]
+      : [],
+  );
+  const planned = unionMinutes(busy, dayStart, dayEnd);
+  const plannedInTimeline = unionMinutes(busy, timelineFrom, dayEnd);
+  return {
+    plannedMinutes: planned,
+    freeMinutes: Math.max(0, Math.round((dayEnd - timelineFrom) / MINUTE) - plannedInTimeline),
+    heavy: planned >= HEAVY_MINUTES,
+    open: planned < OPEN_MINUTES,
+  };
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** "Tuesday and Thursday are heavy. Sunday is open." or "" when no day is heavy or open. */
+export function weekSentence(days: readonly { date: LocalDate; stats: DayStats }[]): string {
+  const name = (date: LocalDate) => WEEKDAYS[new Date(Date.parse(date)).getUTCDay()] ?? "";
+  const part = (names: string[], what: string) =>
+    names.length === 0 ? null : `${joinNames(names)} ${names.length === 1 ? "is" : "are"} ${what}.`;
+  return [
+    part(
+      days.filter((d) => d.stats.heavy).map((d) => name(d.date)),
+      "heavy",
+    ),
+    part(
+      days.filter((d) => d.stats.open).map((d) => name(d.date)),
+      "open",
+    ),
+  ]
+    .filter((p) => p !== null)
+    .join(" ");
+}
+
+const BIG =
+  /\b(final|finals|exam|exams|midterm|interview|presentation|showcase|competition|flight)\b|\bopen$/i;
+
+/** Month: due, all-day and multi-day items, then timed items with a BIG title, in that order. */
+export function bigItems(day: CalendarDay): CalendarItem[] {
+  const multiDay = (item: CalendarItem) =>
+    item.timing.kind === "timed" &&
+    Date.parse(item.timing.end) - Date.parse(item.timing.start) >= DAY_MINUTES * MINUTE;
+  return [
+    ...day.due,
+    ...day.allDay,
+    ...day.timed.filter(multiDay),
+    ...day.timed.filter((item) => !multiDay(item) && BIG.test(item.title)),
+  ];
+}
+
+export interface NextUp {
+  title: string;
+  start: Instant;
+}
+
+export type NowState =
+  | { current: { title: string; end: Instant; progress: number }; next: NextUp | null }
+  | { current: null; freeUntil: Instant | null; next: NextUp | null };
+
+/** The busy block under `nowMs` and the next one starting after it (the prototype's Now strip). */
+export function nowState(day: CalendarDay, nowMs: number): NowState {
+  const blocks = day.timed.flatMap((item) =>
+    item.busy && item.timing.kind === "timed"
+      ? [{ title: item.title, start: item.timing.start, end: item.timing.end }]
+      : [],
+  );
+  const current = blocks.find((b) => Date.parse(b.start) <= nowMs && nowMs < Date.parse(b.end));
+  const after = current ? Date.parse(current.end) : nowMs;
+  const upcoming = blocks.find((b) => Date.parse(b.start) >= after);
+  const next = upcoming ? { title: upcoming.title, start: upcoming.start } : null;
+  if (!current) return { current: null, freeUntil: next?.start ?? null, next };
+  const [s, e] = [Date.parse(current.start), Date.parse(current.end)];
+  return {
+    current: { title: current.title, end: current.end, progress: (nowMs - s) / (e - s) },
+    next,
+  };
+}
+
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The instant of wall-clock minute `minute` on the day starting at `dayStartMs`. */
+function wallMinuteToMs(dayStartMs: number, minute: number, zone: TimeZoneId): number {
+  const guess = dayStartMs + minute * MINUTE;
+  return guess - (zoneOffsetMs(guess, zone) - zoneOffsetMs(dayStartMs, zone));
+}
+
+/** Minutes covered by the union of `ranges`, clipped to `[from, to)`. */
+function unionMinutes(ranges: ReadonlyArray<readonly [number, number]>, from: number, to: number) {
+  const clipped = ranges
+    .map(([s, e]) => [Math.max(s, from), Math.min(e, to)] as const)
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let [runStart, runEnd] = [-Infinity, -Infinity];
+  for (const [s, e] of clipped) {
+    if (s > runEnd) {
+      if (runEnd > runStart) total += runEnd - runStart;
+      [runStart, runEnd] = [s, e];
+    } else runEnd = Math.max(runEnd, e);
+  }
+  if (runEnd > runStart) total += runEnd - runStart;
+  return Math.round(total / MINUTE);
+}
+
+function nextDate(date: LocalDate): string {
+  return new Date(Date.parse(date) + DAY_MINUTES * MINUTE).toISOString().slice(0, 10);
+}
