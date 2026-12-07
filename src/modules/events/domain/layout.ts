@@ -40,9 +40,16 @@ export interface PlacedBlock {
   item: CalendarItem;
   startMinute: number;
   endMinute: number;
-  lane: number;
-  lanes: number;
+  /** Horizontal place in the column, as fractions of its width (0–1). */
+  left: number;
+  width: number;
 }
+
+/** Events starting less than an hour apart sit side by side (on Week an hour is 36px, room for
+ * the earlier block's time and title); a later start nests on top, indented. */
+const SIDE_BY_SIDE_MINUTES = 60;
+const INDENT = 0.12;
+const MAX_INDENT_LEVEL = 3;
 
 /** Timed items of one day, clipped to the day, laid out in lanes per overlap cluster. */
 export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
@@ -53,37 +60,52 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
             item,
             startMinute: minuteOfDay(item.timing.start, day.date, zone),
             endMinute: minuteOfDay(item.timing.end, day.date, zone),
-            lane: 0,
-            lanes: 1,
+            left: 0,
+            width: 1,
           },
         ]
       : [],
   );
-  // The prototype's lanes(): by start, longer first; first free lane; lane count per cluster.
+  // Google Calendar's way: by start (longer first), blocks starting within an hour of a
+  // group's first block share its width in lanes; a later start begins a new group that is
+  // indented one level past every earlier group it overlaps, and draws on top (comes later).
   const sorted = [...blocks].sort(
     (a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute,
   );
-  let cluster: PlacedBlock[] = [];
-  let ends: number[] = [];
-  let clusterEnd = -1;
-  const flush = () => {
-    for (const block of cluster) block.lanes = ends.length;
-    cluster = [];
-    ends = [];
-  };
+  const overlaps = (a: PlacedBlock, b: PlacedBlock) =>
+    a.startMinute < b.endMinute && b.startMinute < a.endMinute;
+  const groups: { level: number; first: number; members: PlacedBlock[]; lanes: PlacedBlock[][] }[] =
+    [];
   for (const block of sorted) {
-    if (block.startMinute >= clusterEnd) flush();
-    let lane = ends.findIndex((end) => end <= block.startMinute);
-    if (lane < 0) {
-      lane = ends.length;
-      ends.push(0);
+    let group = groups.at(-1);
+    const joins =
+      group !== undefined &&
+      block.startMinute < group.first + SIDE_BY_SIDE_MINUTES &&
+      group.members.some((m) => overlaps(m, block));
+    if (!group || !joins) {
+      const below = groups.filter((g) => g.members.some((m) => overlaps(m, block)));
+      const level = Math.min(MAX_INDENT_LEVEL, Math.max(-1, ...below.map((g) => g.level)) + 1);
+      group = { level, first: block.startMinute, members: [], lanes: [] };
+      groups.push(group);
     }
-    ends[lane] = block.endMinute;
-    block.lane = lane;
-    cluster.push(block);
-    clusterEnd = Math.max(clusterEnd, block.endMinute);
+    group.members.push(block);
+    const free = group.lanes.find((lane) => lane.every((m) => !overlaps(m, block)));
+    if (free) free.push(block);
+    else group.lanes.push([block]);
   }
-  flush();
+  for (const { level, lanes } of groups) {
+    const indent = level * INDENT;
+    const laneWidth = (1 - indent) / lanes.length;
+    lanes.forEach((lane, index) => {
+      for (const block of lane) {
+        // Grow right across neighbouring lanes that are free for this block's whole time.
+        let span = 1;
+        while (lanes[index + span]?.every((m) => !overlaps(m, block))) span++;
+        block.left = indent + index * laneWidth;
+        block.width = span * laneWidth;
+      }
+    });
+  }
   return sorted;
 }
 

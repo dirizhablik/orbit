@@ -32,19 +32,20 @@ const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
   item: item(),
   startMinute: 540,
   endMinute: 750,
-  lane: 0,
-  lanes: 1,
+  left: 0,
+  width: 1,
   ...over,
 });
 
-function renderBlock(b = block()) {
+function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
   return render(
     <CalendarSelection>
       <div>
         <EventBlock
           block={b}
           start={480}
-          pxPerMinute={1}
+          pxPerMinute={pxPerMinute}
+          compact={compact}
           color="#3563d9"
           areaName="School"
           timeFormat="12h"
@@ -70,12 +71,35 @@ describe("EventBlock", () => {
     ).toBeInTheDocument();
   });
 
-  it("a second lane of two sits in the right half", () => {
-    renderBlock(block({ lane: 1, lanes: 2 }));
+  it("a block placed at left 0.5, width 0.5 sits in the right half", () => {
+    renderBlock(block({ left: 0.5, width: 0.5 }));
     expect(screen.getByRole("button", { name: /Study/ })).toHaveStyle({
       left: "50%",
       width: "50%",
     });
+  });
+
+  it("a Week block too short for two lines shows its start time beside the title", () => {
+    // 65 minutes at 0.6px/min is 39px: one line, "9:15am Genetics".
+    const short = item({
+      title: "Genetics",
+      timing: {
+        kind: "timed",
+        start: "2026-12-07T14:15:00.000Z" as Instant,
+        end: "2026-12-07T15:20:00.000Z" as Instant,
+      },
+    });
+    renderBlock(block({ item: short, startMinute: 555, endMinute: 620 }), {
+      compact: true,
+      pxPerMinute: 0.6,
+    });
+    expect(screen.getByRole("button", { name: /Genetics/ })).toHaveTextContent(/^9:15am Genetics$/);
+  });
+
+  it("a tall Week block shows the start time above the title", () => {
+    renderBlock(block(), { compact: true, pxPerMinute: 0.6 });
+    const button = screen.getByRole("button", { name: /Study/ });
+    expect(button).toHaveTextContent(/^9amStudy: Linear Algebra$/);
   });
 
   it("clicking a block opens its read-only panel; Escape closes it", async () => {

@@ -10,6 +10,7 @@ import {
   type CalendarDay,
   type CalendarItem,
   type DayStats,
+  type PlacedBlock,
 } from "@/modules/events/domain";
 import { LocalDateSchema } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
@@ -81,38 +82,90 @@ describe("timelineStart", () => {
 });
 
 describe("layoutDay", () => {
+  const box = (blocks: PlacedBlock[]) =>
+    Object.fromEntries(
+      blocks.map((b) => [b.item.title, [+b.left.toFixed(3), +b.width.toFixed(3)]]),
+    );
+
   it("clips Fri 22:00–Sat 01:00 to 1320–1440 on Friday and 0–60 on Saturday", () => {
     const party = timed("Afterparty", "2026-11-07T03:00:00Z", "2026-11-07T06:00:00Z");
     const [fri] = layoutDay(day("2026-11-06", { timed: [party] }), ny);
     const [sat] = layoutDay(day("2026-11-07", { timed: [party] }), ny);
-    expect(fri).toMatchObject({ startMinute: 1320, endMinute: 1440, lane: 0, lanes: 1 });
-    expect(sat).toMatchObject({ startMinute: 0, endMinute: 60, lane: 0, lanes: 1 });
+    expect(fri).toMatchObject({ startMinute: 1320, endMinute: 1440, left: 0, width: 1 });
+    expect(sat).toMatchObject({ startMinute: 0, endMinute: 60, left: 0, width: 1 });
   });
 
-  it("five events at 7pm get lanes 0–4 of 5; a separate 9am event has 1 lane", () => {
+  it("five events at 7pm sit side by side in fifths; a separate 9am event is full width", () => {
     const clubs = [1, 2, 3, 4, 5].map((k) =>
       timed(`Club ${k}`, "2026-11-05T00:00:00Z", "2026-11-05T01:00:00Z"),
     );
     const morning = timed("Class", "2026-11-04T14:00:00Z", "2026-11-04T15:00:00Z");
-    const blocks = layoutDay(day("2026-11-04", { timed: [morning, ...clubs] }), ny);
-    const byTitle = Object.fromEntries(blocks.map((b) => [b.item.title, [b.lane, b.lanes]]));
-    expect(byTitle).toEqual({
+    expect(box(layoutDay(day("2026-11-04", { timed: [morning, ...clubs] }), ny))).toEqual({
       Class: [0, 1],
-      "Club 1": [0, 5],
-      "Club 2": [1, 5],
-      "Club 3": [2, 5],
-      "Club 4": [3, 5],
-      "Club 5": [4, 5],
+      "Club 1": [0, 0.2],
+      "Club 2": [0.2, 0.2],
+      "Club 3": [0.4, 0.2],
+      "Club 4": [0.6, 0.2],
+      "Club 5": [0.8, 0.2],
     });
   });
 
-  it("reuses a lane that frees up within the cluster", () => {
-    const long = timed("Long", "2026-11-04T14:00:00Z", "2026-11-04T17:00:00Z"); // 9–12
-    const a = timed("A", "2026-11-04T14:00:00Z", "2026-11-04T15:00:00Z"); // 9–10
-    const b = timed("B", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z"); // 10–11
-    const blocks = layoutDay(day("2026-11-04", { timed: [a, b, long] }), ny);
-    const byTitle = Object.fromEntries(blocks.map((x) => [x.item.title, [x.lane, x.lanes]]));
-    expect(byTitle).toEqual({ Long: [0, 2], A: [1, 2], B: [1, 2] });
+  it("events starting 40 minutes apart sit side by side, so the first one's title stays visible", () => {
+    // Fri: CS3200 9:50–11:30, Date 10:30–11:30.
+    const cs = timed("CS3200", "2026-12-04T14:50:00Z", "2026-12-04T16:30:00Z");
+    const date = timed("Date", "2026-12-04T15:30:00Z", "2026-12-04T16:30:00Z");
+    expect(box(layoutDay(day("2026-12-04", { timed: [date, cs] }), ny))).toEqual({
+      CS3200: [0, 0.5],
+      Date: [0.5, 0.5],
+    });
+  });
+
+  it("an event starting an hour or more into another sits on top of it, indented; the first keeps full width", () => {
+    // Mon: NLP 2:50–4:30pm, Studying 4–7pm.
+    const nlp = timed("NLP", "2026-11-30T19:50:00Z", "2026-11-30T21:30:00Z");
+    const study = timed("Studying", "2026-11-30T21:00:00Z", "2026-12-01T00:00:00Z");
+    expect(box(layoutDay(day("2026-11-30", { timed: [study, nlp] }), ny))).toEqual({
+      NLP: [0, 1],
+      Studying: [0.12, 0.88],
+    });
+  });
+
+  it("indents again for each level of overlap, and later starts come later so they draw on top", () => {
+    // Tue: Gym 12–2:30, two classes 1:35–3:15, Studying 3–6:30.
+    const gym = timed("Gym", "2026-12-01T17:00:00Z", "2026-12-01T19:30:00Z");
+    const db = timed("Databases", "2026-12-01T18:35:00Z", "2026-12-01T20:15:00Z");
+    const cs = timed("CS3200", "2026-12-01T18:35:00Z", "2026-12-01T20:15:00Z");
+    const study = timed("Studying", "2026-12-01T20:00:00Z", "2026-12-01T23:30:00Z");
+    const blocks = layoutDay(day("2026-12-01", { timed: [study, cs, db, gym] }), ny);
+    expect(box(blocks)).toEqual({
+      Gym: [0, 1],
+      CS3200: [0.12, 0.44], // identical times keep their given order
+      Databases: [0.56, 0.44],
+      Studying: [0.24, 0.76],
+    });
+    expect(blocks.map((b) => b.item.title).at(-1)).toBe("Studying");
+  });
+
+  it("a block grows right into lanes that are free for its whole time", () => {
+    // Y 9–10, X 9–9:20, W 9:05–9:15, Z 9:25–10: Z reuses X's lane and W's lane is free by then.
+    const y = timed("Y", "2026-11-04T14:00:00Z", "2026-11-04T15:00:00Z");
+    const x = timed("X", "2026-11-04T14:00:00Z", "2026-11-04T14:20:00Z");
+    const w = timed("W", "2026-11-04T14:05:00Z", "2026-11-04T14:15:00Z");
+    const z = timed("Z", "2026-11-04T14:25:00Z", "2026-11-04T15:00:00Z");
+    expect(box(layoutDay(day("2026-11-04", { timed: [z, w, x, y] }), ny))).toEqual({
+      Y: [0, 0.333],
+      X: [0.333, 0.333],
+      W: [0.667, 0.333],
+      Z: [0.333, 0.667],
+    });
+  });
+
+  it("stops indenting after three levels so a block keeps most of the column", () => {
+    const chain = [0, 1, 2, 3, 4].map((k) =>
+      timed(`L${k}`, `2026-11-04T${14 + k}:00:00Z`, "2026-11-04T23:00:00Z"),
+    );
+    const left = layoutDay(day("2026-11-04", { timed: chain }), ny).map((b) => +b.left.toFixed(2));
+    expect(left).toEqual([0, 0.12, 0.24, 0.36, 0.36]);
   });
 });
 
