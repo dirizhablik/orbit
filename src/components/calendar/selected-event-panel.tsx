@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useSelection } from "./calendar-selection";
 import { EventPanel } from "./event-panel";
 import type { TimeFormat } from "./format";
@@ -10,17 +11,19 @@ export function SelectedEventPanel({
   areaNames,
   timeFormat,
   zone,
+  className,
 }: {
   areaNames: ReadonlyMap<string, string>;
   timeFormat: TimeFormat;
   zone: string;
+  className?: string;
 }) {
   const { selected, clear } = useSelection();
   if (!selected) return null;
   return (
     <section
       aria-label="Event details"
-      className="relative rounded-[10px] border bg-card px-6 py-5"
+      className={cn("relative rounded-[10px] border bg-card px-6 py-5", className)}
     >
       <button
         type="button"

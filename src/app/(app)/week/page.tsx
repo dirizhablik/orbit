@@ -1,28 +1,57 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { AgendaList } from "@/components/agenda/agenda-list";
-import { PageHeader } from "@/components/page-header";
-import { weekRange } from "@/modules/events/domain";
-import { loadAgenda, loadLifeAreas, loadProfileOrSignIn } from "../data";
+import { MonthView } from "@/components/calendar/month-grid";
+import { WeekView } from "@/components/calendar/week-view";
+import { addDays, monthGridRange, parseMonthParam, parseWeekParam } from "@/modules/events/domain";
+import { InstantSchema, LocalDateSchema, localDateAt } from "@/modules/shared/domain";
+import { loadCalendar, loadProfileOrSignIn } from "../data";
 
 export const metadata: Metadata = { title: "Week" };
 
 export const instant = false;
 
-export default async function WeekPage() {
+const one = (value: string | string[] | undefined) =>
+  typeof value === "string" ? value : undefined;
+
+export default async function WeekPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await connection(); // per request: reading the clock below is safe in this server component
   const profile = await loadProfileOrSignIn();
-  const range = weekRange(new Date().getTime(), profile.timeZone, profile.preferences.weekStartsOn);
-  const [agenda, areas] = await Promise.all([loadAgenda(range), loadLifeAreas()]);
-  return (
-    <>
-      <PageHeader title="Week" />
-      <AgendaList
-        {...agenda}
-        areas={areas}
-        timeFormat={profile.preferences.timeFormat}
-        zone={profile.timeZone}
+  const zone = profile.timeZone;
+  const { weekStartsOn, timeFormat } = profile.preferences;
+  const nowMs = new Date().getTime();
+  const now = InstantSchema.parse(new Date(nowMs).toISOString());
+  const today = LocalDateSchema.parse(localDateAt(nowMs, zone));
+  const params = await searchParams;
+
+  if (one(params.view) === "month") {
+    const month = parseMonthParam(one(params.month), today);
+    const view = await loadCalendar(monthGridRange(month, weekStartsOn), now);
+    return (
+      <MonthView
+        month={month}
+        today={today}
+        days={view.days}
+        areas={view.areas}
+        windowNotes={view.windowNotes}
       />
-    </>
+    );
+  }
+
+  const start = parseWeekParam(one(params.start), today, weekStartsOn);
+  const view = await loadCalendar({ from: start, to: addDays(start, 7) }, now);
+  return (
+    <WeekView
+      start={start}
+      today={today}
+      days={view.days}
+      areas={view.areas}
+      zone={zone}
+      timeFormat={timeFormat}
+      windowNotes={view.windowNotes}
+    />
   );
 }

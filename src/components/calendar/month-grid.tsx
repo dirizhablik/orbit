@@ -1,0 +1,133 @@
+import Link from "next/link";
+import { cn } from "@/lib/utils";
+import { bigItems, type CalendarDay } from "@/modules/events/domain";
+import { LocalDateSchema, type LocalDate } from "@/modules/shared/domain";
+import { CalendarHeader } from "./calendar-header";
+import { NO_AREA_COLOR } from "./event-block";
+import { formatDayTitle } from "./format";
+import { ViewToggle, WeekNav } from "./week-nav";
+import { WindowNotes } from "./window-notes";
+
+const MAX_ITEMS = 3;
+
+const monthTitle = (month: LocalDate) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" }).format(
+    Date.parse(month),
+  );
+const shiftMonth = (month: LocalDate, by: number) => {
+  const [y = NaN, m = NaN] = month.split("-").map(Number);
+  return LocalDateSchema.parse(new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 10));
+};
+const weekdayOf = (date: LocalDate) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(Date.parse(date));
+
+/** Month: whole weeks of day cells, each with up to three big items; a cell opens that day. */
+export function MonthView({
+  month,
+  today,
+  days,
+  areas,
+  windowNotes,
+}: {
+  month: LocalDate;
+  today: LocalDate;
+  days: readonly CalendarDay[];
+  areas: readonly { id: string; color: string }[];
+  windowNotes: { before: LocalDate | null; after: LocalDate | null };
+}) {
+  const areaColors = new Map(areas.map((a) => [a.id, a.color]));
+  const monthHref = (first: LocalDate) => `/week?view=month&month=${first.slice(0, 7)}`;
+  const thisMonth = month.slice(0, 7);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <CalendarHeader
+        title={monthTitle(month)}
+        meta={
+          <p className="text-sm text-muted-foreground">
+            Exams, deadlines and big events. Open a day for the rest.
+          </p>
+        }
+        nav={
+          <>
+            <ViewToggle
+              view="month"
+              weekHref={`/week?start=${month.slice(0, 7) === today.slice(0, 7) ? today : month}`}
+              monthHref={monthHref(month)}
+            />
+            <WeekNav
+              unit="month"
+              prevHref={monthHref(shiftMonth(month, -1))}
+              nextHref={monthHref(shiftMonth(month, 1))}
+              currentHref={`/week?view=month`}
+              currentLabel="This month"
+              showingCurrent={thisMonth === today.slice(0, 7)}
+            />
+          </>
+        }
+      />
+      <WindowNotes notes={windowNotes} currentYear={Number(today.slice(0, 4))} />
+      <div className="grid grid-cols-7 overflow-hidden rounded-[10px] border bg-card">
+        {days.slice(0, 7).map((day) => (
+          <span
+            key={day.date}
+            className="px-2.5 py-2 text-[12.5px] font-semibold text-muted-foreground"
+          >
+            {weekdayOf(day.date)}
+          </span>
+        ))}
+        {days.map((day, i) => {
+          const items = bigItems(day);
+          const out = day.date.slice(0, 7) !== thisMonth;
+          return (
+            <Link
+              key={day.date}
+              href={`/?date=${day.date}`}
+              className={cn(
+                "flex min-h-26 min-w-0 flex-col gap-[3px] border-t p-2 hover:bg-muted",
+                i % 7 !== 0 && "border-l",
+              )}
+            >
+              <span className="sr-only">{formatDayTitle(day.date)}</span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mb-0.5 -ml-[7px] self-start rounded-full px-[7px] text-[13px] font-semibold",
+                  (out || day.date < today) && "text-faint",
+                  day.date === today && "ml-0 bg-foreground text-background",
+                )}
+              >
+                {Number(day.date.slice(8))}
+              </span>
+              {items.slice(0, MAX_ITEMS).map((item) => (
+                <span
+                  key={item.key}
+                  className={cn(
+                    "flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[1.35]",
+                    out && "opacity-55",
+                    item.overdue && "text-destructive",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-2 flex-none rounded-full"
+                    style={{
+                      background:
+                        (item.lifeAreaId && areaColors.get(item.lifeAreaId)) || NO_AREA_COLOR,
+                    }}
+                  />
+                  <span className="truncate">{item.title}</span>
+                </span>
+              ))}
+              {items.length > MAX_ITEMS && (
+                <span className="text-[12.5px] text-muted-foreground">
+                  {items.length - MAX_ITEMS} more
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

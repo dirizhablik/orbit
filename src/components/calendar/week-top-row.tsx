@@ -1,0 +1,60 @@
+"use client";
+
+import type { CSSProperties } from "react";
+import { cn } from "@/lib/utils";
+import type { CalendarDay } from "@/modules/events/domain";
+import { useSelection } from "./calendar-selection";
+import { NO_AREA_COLOR } from "./event-block";
+
+/** Per day: all-day events as tinted chips, then "Due: …" or "Missed: …" (red). */
+export function WeekTopRow({
+  days,
+  areaColors,
+}: {
+  days: readonly CalendarDay[];
+  areaColors: ReadonlyMap<string, string>;
+}) {
+  const { select } = useSelection();
+  const chip = "truncate rounded px-1.5 py-0.5 text-left text-xs";
+  return (
+    <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-y">
+      <span className="pt-2 pl-2.5 text-[11px] text-faint">All day</span>
+      {days.map((day) => (
+        <div key={day.date} className="flex min-h-8 min-w-0 flex-col gap-[3px] border-l p-[5px]">
+          {day.allDay.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={(event) => select(item, event.currentTarget)}
+              style={
+                {
+                  "--c": (item.lifeAreaId && areaColors.get(item.lifeAreaId)) || NO_AREA_COLOR,
+                } as CSSProperties
+              }
+              className={cn(
+                chip,
+                "border-l-[3px] border-[var(--c)] bg-[color-mix(in_srgb,var(--c)_12%,var(--card))] font-medium",
+              )}
+            >
+              {item.title}
+            </button>
+          ))}
+          {day.due.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={(event) => select(item, event.currentTarget)}
+              className={cn(
+                chip,
+                "bg-background",
+                item.overdue && "font-semibold text-destructive",
+              )}
+            >
+              {item.overdue ? "Missed" : "Due"}: {item.title}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
