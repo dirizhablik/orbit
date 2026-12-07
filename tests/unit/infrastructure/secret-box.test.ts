@@ -15,7 +15,9 @@ describe("secret box", () => {
 
   it("two seals of the same text differ", () => {
     const box = createSecretBox(key());
-    const [a, b] = [box.seal("x"), box.seal("x")];
+    // 32 bytes: a 1-byte ciphertext from two random IVs collides once in 256 runs.
+    const text = "x".repeat(32);
+    const [a, b] = [box.seal(text), box.seal(text)];
     expect(a.iv.equals(b.iv)).toBe(false);
     expect(a.ciphertext.equals(b.ciphertext)).toBe(false);
   });
