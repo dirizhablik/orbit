@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { EventBlock } from "./event-block";
-import { clockOfMinute, type TimeFormat } from "./format";
+import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 
 const PX_PER_MINUTE = 0.6;
@@ -70,6 +70,8 @@ export function WeekGrid({
         {columns.map(({ day, blocks }) => (
           <div
             key={day.date}
+            role="group"
+            aria-label={formatDayTitle(day.date)}
             className="relative border-l bg-[repeating-linear-gradient(to_bottom,var(--border)_0_1px,transparent_1px_36px)]"
             style={{ height }}
           >

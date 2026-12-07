@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSelection } from "./calendar-selection";
@@ -19,11 +20,20 @@ export function SelectedEventPanel({
   className?: string;
 }) {
   const { selected, clear } = useSelection();
+  const panel = useRef<HTMLElement>(null);
+  // Focus moves into the panel (and it scrolls into view on a one-column phone layout).
+  useEffect(() => {
+    if (!selected) return;
+    panel.current?.focus();
+    panel.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
   if (!selected) return null;
   return (
     <section
+      ref={panel}
+      tabIndex={-1}
       aria-label="Event details"
-      className={cn("relative rounded-[10px] border bg-card px-6 py-5", className)}
+      className={cn("relative rounded-[10px] border bg-card px-6 py-5 outline-none", className)}
     >
       <button
         type="button"

@@ -45,7 +45,8 @@ export function WeekView({
   const year = Number(today.slice(0, 4));
   const startMinute = timelineStart(days, zone);
   const stats = days.map((day) => ({ date: day.date, stats: dayStats(day, zone, startMinute) }));
-  const sentence = weekSentence(stats);
+  const empty = days.every((d) => d.allDay.length + d.timed.length + d.due.length === 0);
+  const sentence = empty ? "Nothing planned." : weekSentence(stats);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const weekHref = (first: LocalDate) => `/week?start=${first}`;

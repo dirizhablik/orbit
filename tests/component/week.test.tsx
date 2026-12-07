@@ -89,6 +89,9 @@ describe("WeekView", () => {
       );
     });
     expect(screen.getByText("10h planned")).toHaveClass("text-destructive");
+    // Screen readers hear which day a block is on.
+    const tuesday = screen.getByRole("group", { name: "Tuesday, Dec 8" });
+    expect(within(tuesday).getByRole("button", { name: /^Lab shift/ })).toBeInTheDocument();
     expect(screen.getByText(/Tuesday is heavy\./)).toBeInTheDocument();
   });
 
@@ -120,6 +123,12 @@ describe("WeekView", () => {
       "text-destructive",
     );
     expect(screen.getByRole("button", { name: "Due: Problem set" })).toBeInTheDocument();
+  });
+
+  it('an empty week says "Nothing planned." instead of naming every day', () => {
+    renderWeek(TODAY);
+    expect(screen.getByText("Nothing planned.")).toBeInTheDocument();
+    expect(screen.queryByText(/are open\./)).toBeNull();
   });
 
   it("a day name links to Today for that date", () => {

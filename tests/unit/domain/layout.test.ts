@@ -52,6 +52,10 @@ describe("minuteOfDay", () => {
     expect(minuteOfDay(instant("2026-11-04T14:00:00Z"), date("2026-11-04"), ny)).toBe(540);
   });
 
+  it("3:00am on the spring-forward day sits at 180 (the skipped hour isn't drawn)", () => {
+    expect(minuteOfDay(instant("2026-03-08T07:00:00Z"), date("2026-03-08"), ny)).toBe(180);
+  });
+
   it("the second 1:30am on the fall-back day sits at 90", () => {
     expect(minuteOfDay(instant("2026-11-01T06:30:00Z"), date("2026-11-01"), ny)).toBe(90);
   });
@@ -143,6 +147,19 @@ describe("dayStats", () => {
     expect(span("2026-11-04T23:00:00Z")).toMatchObject({ plannedMinutes: 600, heavy: true });
     expect(span("2026-11-04T14:59:00Z")).toMatchObject({ plannedMinutes: 119, open: true });
     expect(span("2026-11-04T15:00:00Z")).toMatchObject({ heavy: false, open: false });
+  });
+
+  it("on the spring-forward day, planned is real minutes and free is 16 real hours from 8am", () => {
+    const early = timed("Early shift", "2026-03-08T07:00:00Z", "2026-03-08T09:00:00Z"); // 3–5am EDT
+    const stats = dayStats(day("2026-03-08", { timed: [early] }), ny, 480);
+    expect(stats.plannedMinutes).toBe(120);
+    expect(stats.freeMinutes).toBe(960);
+  });
+
+  it("an event from Fri 10pm to Sat 1am counts 120 minutes on Friday and 60 on Saturday", () => {
+    const late = timed("Show", "2026-11-07T03:00:00Z", "2026-11-07T06:00:00Z");
+    expect(dayStats(day("2026-11-06", { timed: [late] }), ny, 480).plannedMinutes).toBe(120);
+    expect(dayStats(day("2026-11-07", { timed: [late] }), ny, 0).plannedMinutes).toBe(60);
   });
 
   it("on the fall-back day, planned is real minutes and free stays within the timeline", () => {

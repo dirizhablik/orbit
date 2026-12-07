@@ -65,6 +65,15 @@ describe("months", () => {
   });
 });
 
+describe("years outside 1900–2199", () => {
+  it("fall back to today, this week or this month instead of throwing later", () => {
+    expect(parseDayParam("9999-12-31", today)).toBe(today);
+    expect(parseDayParam("0000-01-03", today)).toBe(today);
+    expect(parseWeekParam("9999-12-31", today, "monday")).toBe("2026-12-07");
+    expect(parseMonthParam("9999-12", today)).toBe("2026-12-01");
+  });
+});
+
 describe("syncWindowNotes", () => {
   const ny = zone("America/New_York");
   const now = instant("2026-12-07T17:00:00Z");

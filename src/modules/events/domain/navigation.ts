@@ -8,10 +8,15 @@ export function addDays(date: LocalDate, days: number): LocalDate {
   );
 }
 
-/** A real calendar date, or null ("2026-02-30" is not one). */
+const MIN_YEAR = 1900;
+const MAX_YEAR = 2199; // a typed 9999-12-31 would overflow into year 10000 when the page adds days
+
+/** A real calendar date in a sane year range, or null ("2026-02-30" is not one). */
 function validDate(value: string | undefined): LocalDate | null {
   const parsed = LocalDateSchema.safeParse(value);
   if (!parsed.success) return null;
+  const year = Number(parsed.data.slice(0, 4));
+  if (year < MIN_YEAR || year > MAX_YEAR) return null;
   const roundTrip = new Date(Date.parse(parsed.data)).toISOString().slice(0, 10);
   return roundTrip === parsed.data ? parsed.data : null;
 }

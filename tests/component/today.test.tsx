@@ -114,6 +114,7 @@ describe("TodayView", () => {
       screen.getByRole("button", { name: "Linear Algebra final, 2pm to 4pm, School" }),
     );
     const panel = screen.getByRole("region", { name: "Event details" });
+    expect(panel).toContainElement(document.activeElement as HTMLElement); // focus moves into it
     expect(within(panel).getByText("Set by Google Calendar. Change it there.")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Event details" })).toBeNull();
