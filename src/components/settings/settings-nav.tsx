@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 
 const SECTIONS = [
   { href: "/settings/account", label: "Account" },
+  { href: "/settings/connections", label: "Connections" },
   { href: "/settings/privacy", label: "Data and privacy" },
 ] as const;
 

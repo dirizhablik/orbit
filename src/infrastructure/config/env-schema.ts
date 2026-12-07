@@ -28,6 +28,17 @@ export const ServerEnvSchema = z
     SUPABASE_SECRET_KEY: optionalString,
     /** Public origin of this deployment (no trailing slash). Magic-link redirects are built from it, never from request headers. */
     SITE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    GOOGLE_OAUTH_CLIENT_ID: optionalString,
+    GOOGLE_OAUTH_CLIENT_SECRET: optionalString,
+    /** Base64 of exactly 32 bytes (AES-256-GCM key for stored provider tokens). */
+    TOKEN_ENCRYPTION_KEY: optionalString.refine(
+      (value) => value === undefined || Buffer.from(value, "base64").length === 32,
+      "must be base64 of exactly 32 bytes",
+    ),
+    /** Shared secret the scheduled sync endpoint checks; long enough not to be guessed. */
+    CRON_SECRET: optionalString.pipe(z.string().min(32).optional()),
+    /** E2E only: origin serving the Canvas fixture feed for `canvas.test`. Honoured only when APP_ENV is test. */
+    CANVAS_FIXTURE_ORIGIN: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
     SENTRY_DSN: optionalString.pipe(z.url().optional()),
     /** Injected by Vercel; surfaced (shortened) by the health check. */
     VERCEL_GIT_COMMIT_SHA: optionalString,
@@ -37,7 +48,12 @@ export const ServerEnvSchema = z
     for (const name of [
       "NEXT_PUBLIC_SUPABASE_URL",
       "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      "SUPABASE_SECRET_KEY", // every Connect and sync reads secrets through the admin client
       "SITE_URL",
+      "GOOGLE_OAUTH_CLIENT_ID",
+      "GOOGLE_OAUTH_CLIENT_SECRET",
+      "TOKEN_ENCRYPTION_KEY",
+      "CRON_SECRET",
     ] as const) {
       if (env[name] === undefined) {
         ctx.addIssue({

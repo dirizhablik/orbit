@@ -4,8 +4,9 @@
 responsibilities, goals, relationships, interests, and time across every area of life you value.
 It recommends; you decide.
 
-> **Status: Stage 1 (foundation) done.** Sign in (magic link or Google), profile, life areas, RLS,
-> data export and account deletion work end to end. The v1 plan is in
+> **Status: Stage 2 (your real data) done.** On top of Stage 1 (sign-in, profile, life areas, RLS,
+> export, account deletion), Today and Week show your Google Calendar events and Canvas due dates,
+> connected in Settings → Connections. The v1 plan is in
 > [docs/superpowers/specs/2026-12-04-orbit-v1-design.md](docs/superpowers/specs/2026-12-04-orbit-v1-design.md)
 > (section 8, Stages); see [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -36,6 +37,23 @@ Optional. Until it is set up, "Continue with Google" leads to a Google error pag
    `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`
    (for example in `supabase/.env`, which is git-ignored).
 4. Restart Supabase: `pnpm db:stop && pnpm db:start`.
+
+## Connect Google Calendar (local)
+
+Optional; Canvas works without it. This reuses the OAuth client from Google sign-in above.
+
+1. In the existing Google client, add the redirect URI
+   `http://localhost:3000/api/connections/google/callback`.
+2. Under Data access, add the scopes `…/auth/calendar.calendarlist.readonly` and
+   `…/auth/calendar.events.readonly`.
+3. Click Audience → Publish app.
+4. Put the client id and secret in `.env.local` as `GOOGLE_OAUTH_CLIENT_ID` /
+   `GOOGLE_OAUTH_CLIENT_SECRET`.
+5. Generate `TOKEN_ENCRYPTION_KEY` and `CRON_SECRET` (for example `openssl rand -base64 32` for
+   each) and put them in `.env.local`. The encryption key protects stored tokens and Canvas feed
+   links; without it, Connections say they aren't set up.
+
+Then restart `pnpm dev` and use Settings → Connections → Google Calendar → Connect.
 
 Auth rate limits in `supabase/config.jsonc` are local-only. Never run `supabase config push`; production limits are set in the Supabase dashboard.
 

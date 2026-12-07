@@ -1,0 +1,14 @@
+{
+  "kind": "calendar#events",
+  "etag": "\"p32c9b1kqm0vso0h\"",
+  "timeZone": "America/Chicago",
+  "nextSyncToken": "CKDw4fHq3JEDEKDw4fHq3JEDGAUg0ovL7wI=",
+  "items": [
+    {
+      "kind": "calendar#event",
+      "etag": "\"3456789012345690\"",
+      "id": "timed1abc",
+      "status": "cancelled"
+    }
+  ]
+}

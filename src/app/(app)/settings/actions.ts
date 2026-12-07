@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActor } from "@/infrastructure/auth/get-actor";
+import { logger } from "@/infrastructure/logging/server-logger";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { DomainError } from "@/modules/shared/domain";
 import { deleteAccount } from "@/modules/profile/application/account-use-cases";
 import { updateProfile } from "@/modules/profile/application/use-cases";
-import { deps } from "../data";
+import { deps, integrationDepsIfConfigured } from "../data";
 
 /** Only these fields are read from the form; updateProfile parses them strictly. */
 export async function saveAccount(formData: FormData): Promise<{ ok: boolean }> {
@@ -28,7 +29,14 @@ export async function saveAccount(formData: FormData): Promise<{ ok: boolean }> 
 }
 
 export async function confirmDeleteAccount(formData: FormData): Promise<void> {
-  await deleteAccount(await getActor(), formData.get("confirmation"), await deps());
+  const actor = await getActor();
+  await deleteAccount(
+    actor,
+    formData.get("confirmation"),
+    { ...(await deps()), integrations: await integrationDepsIfConfigured() },
+    (code) =>
+      logger().warn("integrations.revoke_on_delete_failed", { userId: actor?.userId, code }),
+  );
   await (await createServerSupabase()).auth.signOut({ scope: "local" });
   redirect("/sign-in?deleted=1");
 }

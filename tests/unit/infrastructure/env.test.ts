@@ -9,6 +9,14 @@ import {
 const jwt = (payload: object) =>
   ["e30", Buffer.from(JSON.stringify(payload)).toString("base64url"), "sig"].join(".");
 
+const integrations = {
+  GOOGLE_OAUTH_CLIENT_ID: "id",
+  GOOGLE_OAUTH_CLIENT_SECRET: "secret",
+  TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+  CRON_SECRET: "c".repeat(32),
+  SUPABASE_SECRET_KEY: "sb_secret_server",
+};
+
 describe("server environment", () => {
   it("runs with no configuration at all (no credentials needed locally)", () => {
     expect(parseServerEnv({})).toMatchObject({ APP_ENV: "development", LOG_LEVEL: "info" });
@@ -41,6 +49,7 @@ describe("server environment", () => {
     const supabase = {
       NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "k",
+      ...integrations,
     };
     expect(() => parseServerEnv({ APP_ENV: "production", ...supabase })).toThrow(/SITE_URL/);
     expect(() => parseServerEnv({ APP_ENV: "staging", ...supabase })).toThrow(/SITE_URL/);
@@ -48,6 +57,70 @@ describe("server environment", () => {
       parseServerEnv({ APP_ENV: "production", ...supabase, SITE_URL: "https://orbit.app" })
         .SITE_URL,
     ).toBe("https://orbit.app");
+  });
+
+  describe("Google OAuth, encryption key and cron secret", () => {
+    const base = {
+      APP_ENV: "production",
+      NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "k",
+      SITE_URL: "https://orbit.app",
+      ...integrations,
+    };
+
+    it("accepts a complete production configuration", () => {
+      expect(parseServerEnv(base).CRON_SECRET).toBe("c".repeat(32));
+    });
+
+    it.each([
+      "GOOGLE_OAUTH_CLIENT_ID",
+      "GOOGLE_OAUTH_CLIENT_SECRET",
+      "TOKEN_ENCRYPTION_KEY",
+      "CRON_SECRET",
+      "SUPABASE_SECRET_KEY",
+    ])("production and staging without %s fail and name it", (name) => {
+      expect(() => parseServerEnv({ ...base, [name]: undefined })).toThrow(new RegExp(name));
+      expect(() => parseServerEnv({ ...base, APP_ENV: "staging", [name]: undefined })).toThrow(
+        new RegExp(name),
+      );
+    });
+
+    it("a CRON_SECRET shorter than 32 characters is rejected, in any environment", () => {
+      expect(() => parseServerEnv({ ...base, CRON_SECRET: "c".repeat(31) })).toThrow(/CRON_SECRET/);
+      expect(() => parseServerEnv({ APP_ENV: "development", CRON_SECRET: "cron" })).toThrow(
+        /CRON_SECRET/,
+      );
+    });
+
+    it("a 16-byte TOKEN_ENCRYPTION_KEY is rejected", () => {
+      expect(() =>
+        parseServerEnv({ ...base, TOKEN_ENCRYPTION_KEY: Buffer.alloc(16).toString("base64") }),
+      ).toThrow(/TOKEN_ENCRYPTION_KEY/);
+    });
+
+    it("development without them passes", () => {
+      expect(() => parseServerEnv({ APP_ENV: "development" })).not.toThrow();
+    });
+
+    it("CANVAS_FIXTURE_ORIGIN is optional and must be an http(s) URL", () => {
+      expect(parseServerEnv({ APP_ENV: "test" }).CANVAS_FIXTURE_ORIGIN).toBeUndefined();
+      expect(
+        parseServerEnv({ APP_ENV: "test", CANVAS_FIXTURE_ORIGIN: "http://127.0.0.1:4010" })
+          .CANVAS_FIXTURE_ORIGIN,
+      ).toBe("http://127.0.0.1:4010");
+      expect(() =>
+        parseServerEnv({ APP_ENV: "test", CANVAS_FIXTURE_ORIGIN: "file:///etc/passwd" }),
+      ).toThrow(/CANVAS_FIXTURE_ORIGIN/);
+    });
+
+    it("classifies the new names as secret under NEXT_PUBLIC_", () => {
+      const names = ["GOOGLE_OAUTH_CLIENT_SECRET", "TOKEN_ENCRYPTION_KEY", "CRON_SECRET"].map(
+        (n) => `NEXT_PUBLIC_${n}`,
+      );
+      expect(findLeakedPublicSecrets(Object.fromEntries(names.map((n) => [n, "x"])))).toEqual(
+        [...names].sort(),
+      );
+    });
   });
 
   it("allows missing Supabase in development", () => {
@@ -127,6 +200,7 @@ describe("APP_ENV resolution (fails closed)", () => {
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "k",
       SITE_URL: "https://orbit.app",
+      ...integrations,
     };
     expect(() => parseServerEnv({ ...local, APP_ENV: "development" })).not.toThrow();
     expect(() => parseServerEnv({ ...local, APP_ENV: "staging" })).toThrow(/https/);

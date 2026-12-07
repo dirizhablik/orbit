@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 interface EmptyStateProps {
   icon: LucideIcon;
-  title: string;
+  title: ReactNode;
   children?: ReactNode;
   /** Roadmap milestone that delivers this surface, e.g. "M2". */
   milestone?: string;

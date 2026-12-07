@@ -53,7 +53,7 @@ export function localDateAt(epochMs: number, zone: string): string {
 }
 
 /** Like `Date.UTC` (1-based month), but years 0–99 are taken literally, not as 19xx. */
-function utcMs(
+export function utcMs(
   year: number,
   month: number,
   day: number,

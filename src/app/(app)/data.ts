@@ -1,11 +1,25 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { redirect } from "next/navigation";
 import { getActor } from "@/infrastructure/auth/get-actor";
+import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
+import { serverEnv } from "@/infrastructure/config/server-env";
+import { createSecretBox } from "@/infrastructure/crypto/secret-box";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
+import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
+import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
+import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
+import type { Database } from "@/infrastructure/db/database.types";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
+import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
+import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
+import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
+import { getAgenda, getConnectionsView } from "@/modules/integrations/application/views";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
+import { DomainError, type LocalDate } from "@/modules/shared/domain";
 
 /**
  * Composition root for the signed-in app: wires adapters to use cases for this request.
@@ -17,11 +31,90 @@ export async function deps() {
     profiles: new SupabaseProfileRepository(db),
     areas: new SupabaseLifeAreaRepository(db),
     deleter: new SupabaseAccountDeleter(),
+    connections: new SupabaseConnectionRepository(db),
+    sources: new SupabaseCalendarSourceRepository(db),
+    items: new SupabaseSyncedItemRepository(db),
+  };
+}
+
+/**
+ * Calendar integrations. Throws `integrations_not_configured` without the encryption key
+ * (both providers store secrets). The Google client is built on first use, so a server without
+ * Google OAuth credentials still syncs Canvas; using Google there throws `google_not_configured`.
+ */
+export async function integrationDeps(): Promise<IntegrationDeps> {
+  return integrationDepsFor(await createServerSupabase());
+}
+
+/** Null on a server without the encryption key: no token was stored, so nothing to sync or revoke. */
+export async function integrationDepsIfConfigured(): Promise<IntegrationDeps | null> {
+  try {
+    return await integrationDeps();
+  } catch (error) {
+    if (error instanceof IntegrationError && error.code === "integrations_not_configured") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The same wiring on a given client: the signed-in user's, or the admin client for the daily
+ * job, where RLS doesn't apply and the repositories' explicit owner filters keep owners apart.
+ */
+export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDeps {
+  const env = serverEnv();
+  const key = env.TOKEN_ENCRYPTION_KEY;
+  if (!key) throw new IntegrationError("integrations_not_configured");
+  const fixtureOrigin = env.APP_ENV === "test" ? env.CANVAS_FIXTURE_ORIGIN : undefined;
+
+  return {
+    connections: new SupabaseConnectionRepository(db),
+    secrets: new SupabaseSecretStore(createSecretBox(key)),
+    sources: new SupabaseCalendarSourceRepository(db),
+    items: new SupabaseSyncedItemRepository(db),
+    get google() {
+      const { GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } = env;
+      if (!clientId || !clientSecret) throw new IntegrationError("google_not_configured");
+      return new FetchGoogleCalendarClient(clientId, clientSecret);
+    },
+    canvas: new GuardedCanvasFeedClient({
+      fixture: fixtureOrigin ? { host: "canvas.test", origin: fixtureOrigin } : null,
+    }),
+    areas: new SupabaseLifeAreaRepository(db),
+    profiles: new SupabaseProfileRepository(db),
   };
 }
 
 export async function loadProfile() {
   return getProfile(await getActor(), await deps());
+}
+
+/**
+ * The profile for a page body. Pages render alongside the layout, so its sign-in gate may not have
+ * run yet: signed out (or the account deleted elsewhere) redirects like the layout, not an error.
+ */
+export async function loadProfileOrSignIn() {
+  let profile;
+  try {
+    profile = await loadProfile();
+  } catch (e) {
+    if (!(e instanceof DomainError && (e.code === "unauthenticated" || e.code === "not_found"))) {
+      throw e;
+    }
+  }
+  if (!profile) redirect("/sign-in"); // outside the try: redirect() throws
+  return profile;
+}
+
+/** Reads rows only (no secrets), so it works on a server without the encryption key too. */
+export async function loadConnections() {
+  return getConnectionsView(await getActor(), await deps());
+}
+
+/** Synced items on the local days `[from, to)`. Reads rows only, like loadConnections. */
+export async function loadAgenda(range: { from: LocalDate; to: LocalDate }) {
+  return getAgenda(await getActor(), range, await deps());
 }
 
 export async function loadLifeAreas() {

@@ -4,7 +4,7 @@ import type { AccountDeleter } from "@/modules/profile/application/account-delet
 import { DomainError, type UserId } from "@/modules/shared/domain";
 
 // New user-owned tables must reference auth.users with on delete cascade, or deletion leaves data behind.
-// This is the only importer of the admin client.
+// Admin client importers: this file and connection-secrets-repository.ts.
 export class SupabaseAccountDeleter implements AccountDeleter {
   async deleteUser(userId: UserId): Promise<void> {
     const { error } = await createAdminSupabase().auth.admin.deleteUser(userId);
