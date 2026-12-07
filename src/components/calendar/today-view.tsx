@@ -1,0 +1,83 @@
+import {
+  dayStats,
+  timelineStart,
+  type CalendarDay,
+  type CalendarItem,
+} from "@/modules/events/domain";
+import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import { AllDayRow } from "./all-day-row";
+import { CalendarHeader } from "./calendar-header";
+import { CalendarSelection } from "./calendar-selection";
+import { DayNav } from "./day-nav";
+import { DayTimeline } from "./day-timeline";
+import { DueList } from "./due-list";
+import { formatDayTitle, formatDuration, type TimeFormat } from "./format";
+import { NowStrip } from "./now-strip";
+import { SelectedEventPanel } from "./selected-event-panel";
+import { WindowNotes } from "./window-notes";
+
+/** Today: one day's timeline with the Now strip, and Due from Canvas plus the open panel beside it. */
+export function TodayView({
+  date,
+  today,
+  day,
+  dueItems,
+  showDue,
+  areas,
+  zone,
+  timeFormat,
+  windowNotes,
+}: {
+  date: LocalDate;
+  today: LocalDate;
+  day: CalendarDay;
+  dueItems: readonly CalendarItem[];
+  showDue: boolean;
+  areas: readonly { id: string; name: string; color: string }[];
+  zone: TimeZoneId;
+  timeFormat: TimeFormat;
+  windowNotes: { before: LocalDate | null; after: LocalDate | null };
+}) {
+  const start = timelineStart([day], zone);
+  const stats = dayStats(day, zone, start);
+  const areaColors = new Map(areas.map((a) => [a.id, a.color]));
+  const areaNames = new Map(areas.map((a) => [a.id, a.name]));
+  const isToday = date === today;
+
+  return (
+    <CalendarSelection>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <CalendarHeader
+            title={formatDayTitle(date)}
+            meta={
+              <p className="flex gap-5 text-sm text-muted-foreground tabular-nums">
+                <span>{formatDuration(stats.plannedMinutes)} planned</span>
+                <span>{formatDuration(stats.freeMinutes)} free</span>
+              </p>
+            }
+            nav={<DayNav date={date} today={today} />}
+          />
+          <WindowNotes notes={windowNotes} currentYear={Number(today.slice(0, 4))} />
+          {isToday && <NowStrip day={day} zone={zone} timeFormat={timeFormat} />}
+          <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} />
+          <DayTimeline
+            day={day}
+            start={start}
+            isToday={isToday}
+            zone={zone}
+            timeFormat={timeFormat}
+            areaColors={areaColors}
+            areaNames={areaNames}
+          />
+        </div>
+        <aside className="flex min-w-0 flex-col gap-6 lg:pt-14">
+          {showDue && (
+            <DueList items={dueItems} areaColors={areaColors} zone={zone} timeFormat={timeFormat} />
+          )}
+          <SelectedEventPanel areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
+        </aside>
+      </div>
+    </CalendarSelection>
+  );
+}

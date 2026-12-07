@@ -74,6 +74,8 @@ export interface CalendarView {
   days: CalendarDay[];
   areas: LifeArea[];
   googleConnected: boolean;
+  /** Today's Due list shows when Canvas is connected, even with nothing due. */
+  canvasConnected: boolean;
   /** Empty unless Google is connected and the range leaves its sync window. */
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }
@@ -111,6 +113,7 @@ export async function getCalendar(
     }),
     areas,
     googleConnected,
+    canvasConnected: connections.some((c) => c.provider === "canvas"),
     windowNotes: googleConnected
       ? syncWindowNotes(range, now, zone)
       : { before: null, after: null },

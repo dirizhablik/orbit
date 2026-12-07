@@ -146,8 +146,21 @@ describe("getCalendar", () => {
       ],
       areas: [],
       googleConnected: false,
+      canvasConnected: false,
       windowNotes: { before: null, after: null },
     });
+  });
+
+  it("says when Canvas is connected, for the Due list", async () => {
+    await deps.connections.upsert(USER_ID, "canvas", "Canvas", NOW);
+    const view = await getCalendar(
+      actor,
+      { from: date("2026-12-04"), to: date("2026-12-05") },
+      inWindow,
+      deps,
+    );
+    expect(view.canvasConnected).toBe(true);
+    expect(view.googleConnected).toBe(false);
   });
 
   it("reads the profile-zone range; only included calendars", async () => {
