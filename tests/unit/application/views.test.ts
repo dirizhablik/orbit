@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getAgenda,
-  getCalendar,
-  getConnectionsView,
-} from "@/modules/integrations/application/views";
+import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
 import type { Actor } from "@/modules/shared/application";
 import { LocalDateSchema } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
@@ -89,42 +85,6 @@ describe("getConnectionsView", () => {
       },
     ]);
     expect(JSON.stringify(view)).not.toMatch(/secret-token|etag|refresh-1/);
-  });
-});
-
-describe("getAgenda", () => {
-  it("reads the profile-zone range and shows only included calendars", async () => {
-    await seedGoogle();
-    const listRange = vi.spyOn(deps.items, "listRange");
-
-    const agenda = await getAgenda(
-      actor,
-      { from: date("2026-12-04"), to: date("2026-12-05") },
-      deps,
-    );
-
-    expect(listRange).toHaveBeenCalledWith(USER_ID, {
-      start: "2026-12-04T05:00:00.000Z",
-      end: "2026-12-05T05:00:00.000Z",
-    });
-    expect(agenda.connected).toBe(true);
-    expect(agenda.days).toHaveLength(1);
-    expect(agenda.days[0]?.items.map((i) => i.title)).toEqual(["Event on"]);
-  });
-
-  it("is not connected without connections", async () => {
-    const agenda = await getAgenda(
-      actor,
-      { from: date("2026-12-04"), to: date("2026-12-06") },
-      deps,
-    );
-    expect(agenda).toEqual({
-      connected: false,
-      days: [
-        { date: "2026-12-04", items: [] },
-        { date: "2026-12-05", items: [] },
-      ],
-    });
   });
 });
 

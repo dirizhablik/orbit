@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCalendar, todayRange, weekRange, type CalendarDay } from "@/modules/events/domain";
+import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
 import type { StoredEvent, StoredTask } from "@/modules/integrations/domain";
 import {
   CalendarSourceIdSchema,
@@ -451,67 +451,5 @@ describe("buildCalendar: item details", () => {
       days.flatMap((day) => day.due).map((item) => [item.title, item.overdue]),
     );
     expect(overdue).toEqual({ "Missed quiz": true, "Later quiz": false, Essay: true });
-  });
-});
-
-describe("todayRange and weekRange", () => {
-  const tokyo = zone("Asia/Tokyo");
-  const at = (iso: string) => Date.parse(iso);
-
-  it("today is the profile zone's date, not the server's", () => {
-    // 03:00 UTC on Dec 5 is still Dec 4 in New York and already midday Dec 5 in Tokyo.
-    expect(todayRange(at("2026-12-05T03:00:00Z"), newYork)).toEqual({
-      from: date("2026-12-04"),
-      to: date("2026-12-05"),
-    });
-    expect(todayRange(at("2026-12-05T03:00:00Z"), tokyo)).toEqual({
-      from: date("2026-12-05"),
-      to: date("2026-12-06"),
-    });
-  });
-
-  it("today crosses the end of the month and year", () => {
-    expect(todayRange(at("2026-12-31T20:00:00Z"), newYork)).toEqual({
-      from: date("2026-12-31"),
-      to: date("2027-01-01"),
-    });
-  });
-
-  it("today is one local day across spring-forward and fall-back", () => {
-    expect(todayRange(at("2026-03-08T12:00:00Z"), newYork)).toEqual({
-      from: date("2026-03-08"),
-      to: date("2026-03-09"),
-    });
-    expect(todayRange(at("2026-11-01T06:30:00Z"), newYork)).toEqual({
-      from: date("2026-11-01"),
-      to: date("2026-11-02"),
-    });
-  });
-
-  it("the week starts on Monday or Sunday per the preference", () => {
-    // Saturday Dec 5, 2026.
-    const now = at("2026-12-05T15:00:00Z");
-    expect(weekRange(now, newYork, "monday")).toEqual({
-      from: date("2026-11-30"),
-      to: date("2026-12-07"),
-    });
-    expect(weekRange(now, newYork, "sunday")).toEqual({
-      from: date("2026-11-29"),
-      to: date("2026-12-06"),
-    });
-  });
-
-  it("a Sunday is the last day of a Monday week and the first of a Sunday week", () => {
-    const sunday = at("2026-12-06T15:00:00Z");
-    expect(weekRange(sunday, newYork, "monday").from).toBe("2026-11-30");
-    expect(weekRange(sunday, newYork, "sunday").from).toBe("2026-12-06");
-  });
-
-  it("a week spans the year end and the zone's date decides the week", () => {
-    // Monday Jan 4 2027, 02:00 UTC: still Sunday Jan 3 in New York.
-    expect(weekRange(at("2027-01-04T02:00:00Z"), newYork, "monday")).toEqual({
-      from: date("2026-12-28"),
-      to: date("2027-01-04"),
-    });
   });
 });

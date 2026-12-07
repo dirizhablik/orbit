@@ -43,6 +43,7 @@ function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () =
     <WeekView
       start={start}
       today={TODAY}
+      now={Date.now()}
       days={days}
       areas={[]}
       zone={NY}

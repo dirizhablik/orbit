@@ -37,6 +37,7 @@ export default async function TodayPage({
     <TodayView
       date={date}
       today={today}
+      now={nowMs}
       day={day}
       dueItems={dueItems}
       showDue={view.canvasConnected || dueItems.length > 0}

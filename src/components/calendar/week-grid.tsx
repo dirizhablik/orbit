@@ -48,13 +48,19 @@ export function WeekGrid({
   }, [weekKey, zone, firstBlock, start]);
 
   return (
-    <div ref={scroller} className="max-h-[calc(100dvh-17rem)] min-h-72 overflow-y-auto">
+    <div
+      ref={scroller}
+      tabIndex={0}
+      aria-label="Week timeline"
+      role="region"
+      className="max-h-[calc(100dvh-17rem)] min-h-72 overflow-y-auto"
+    >
       <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] pt-2">
         <div className="relative" style={{ height }}>
           {hours.map((minute) => (
             <span
               key={minute}
-              className="absolute left-2.5 -translate-y-1/2 text-[11px] text-faint"
+              className="absolute left-2.5 -translate-y-1/2 text-[11px] text-muted-foreground"
               style={{ top: (minute - start) * PX_PER_MINUTE }}
             >
               {minute === start ? "" : clockOfMinute(minute, timeFormat)}

@@ -19,7 +19,7 @@ export function AllDayRow({
   if (items.length === 0) return null;
   return (
     <section aria-label="All day" className="flex flex-wrap items-center gap-1.5">
-      <span className="w-14 flex-none text-xs text-faint">All day</span>
+      <span className="w-14 flex-none text-xs text-muted-foreground">All day</span>
       {items.map((item) => {
         const area = item.lifeAreaId;
         return (

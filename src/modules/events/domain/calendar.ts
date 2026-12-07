@@ -159,49 +159,6 @@ export function buildCalendar(input: {
   }));
 }
 
-/** Stage 2's agenda row. Kept until Today and Week move to the calendar (3a Task 8). */
-export interface AgendaItem {
-  key: string;
-  kind: "event" | "due";
-  title: string;
-  allDay: boolean;
-  start: Instant | null;
-  end: Instant | null;
-  lifeAreaId: LifeAreaId | null;
-  source: "google" | "canvas";
-}
-
-export interface AgendaDay {
-  date: LocalDate;
-  items: AgendaItem[];
-}
-
-/** Stage 2's agenda, as a view of `buildCalendar`. Removed in 3a Task 8. */
-export function buildAgenda(input: Omit<Parameters<typeof buildCalendar>[0], "now">): AgendaDay[] {
-  return buildCalendar({ ...input, now: localMidnightInstant(input.from, input.zone) }).map(
-    (day) => {
-      const row = (item: CalendarItem): AgendaItem => {
-        const t = item.timing;
-        return {
-          key: item.key,
-          kind: item.kind,
-          title: item.title,
-          allDay: t.kind === "all_day",
-          start: t.kind === "timed" ? t.start : t.kind === "due" ? t.at : null,
-          end: t.kind === "timed" ? t.end : null,
-          lifeAreaId: item.lifeAreaId,
-          source: item.source,
-        };
-      };
-      const timed = [...day.timed, ...day.due.filter((item) => dueRank(item) === 0)].sort(
-        (a, b) => startMs(a) - startMs(b),
-      );
-      const dateOnly = day.due.filter((item) => dueRank(item) === 1);
-      return { date: day.date, items: [...day.allDay, ...timed, ...dateOnly].map(row) };
-    },
-  );
-}
-
 const dueRank = (item: CalendarItem) =>
   item.timing.kind === "due" && item.timing.at === null ? 1 : 0;
 
@@ -210,25 +167,6 @@ function startMs(item: CalendarItem): number {
   if (t.kind === "timed") return Date.parse(t.start);
   if (t.kind === "due" && t.at !== null) return Date.parse(t.at);
   return 0;
-}
-
-/** The profile zone's today, as the local days `[today, today+1)`. `nowMs` is the injected clock. */
-export function todayRange(nowMs: number, zone: TimeZoneId): { from: LocalDate; to: LocalDate } {
-  const from = LocalDateSchema.parse(localDateAt(nowMs, zone));
-  return { from, to: nextDate(from) };
-}
-
-/** The 7 local days of the week containing `nowMs` in `zone`, starting on `weekStartsOn`. */
-export function weekRange(
-  nowMs: number,
-  zone: TimeZoneId,
-  weekStartsOn: "monday" | "sunday",
-): { from: LocalDate; to: LocalDate } {
-  const today = todayRange(nowMs, zone).from;
-  const weekday = new Date(Date.parse(today)).getUTCDay(); // 0 = Sunday; a LocalDate parses as UTC midnight
-  const back = weekStartsOn === "monday" ? (weekday + 6) % 7 : weekday;
-  const from = addDays(today, -back);
-  return { from, to: addDays(from, 7) };
 }
 
 function localDates(from: LocalDate, to: LocalDate): LocalDate[] {

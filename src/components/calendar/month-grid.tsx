@@ -93,7 +93,7 @@ export function MonthView({
                 aria-hidden="true"
                 className={cn(
                   "mb-0.5 -ml-[7px] self-start rounded-full px-[7px] text-[13px] font-semibold",
-                  (out || day.date < today) && "text-faint",
+                  (out || day.date < today) && "text-muted-foreground",
                   day.date === today && "ml-0 bg-foreground text-background",
                 )}
               >

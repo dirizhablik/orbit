@@ -9,7 +9,7 @@ const FIXTURE_FEED = "https://canvas.test/feeds/calendars/user_e2e.ics";
 const DUE_TODAY = "Problem Set 7 [MATH-221-01]";
 const EVENT_TODAY = "Midterm review session [CHEM-110-01]";
 const DUE_LATER = "Reading response [HIST-105-02]";
-const NOT_CONNECTED = "Connect your calendar in Settings to see your day here.";
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 async function openCanvasForm(page: Page) {
   await page.goto("/settings/connections");
@@ -52,30 +52,25 @@ test("a non-feed Canvas link shows the feed error", async ({ page }) => {
 
 test("connecting the Canvas fixture shows its items on Today and Week", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByText(NOT_CONNECTED)).toBeVisible();
+  await expect(page.getByText("Nothing planned.")).toBeVisible();
   const canvas = await connectCanvas(page, FIXTURE_FEED);
   await expect(canvas.getByText(/^Synced/)).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/");
-  await expect(page.getByRole("listitem").filter({ hasText: DUE_TODAY })).toContainText(
-    "Due 11:59 PM",
-  );
-  await expect(page.getByRole("listitem").filter({ hasText: EVENT_TODAY })).toContainText(
-    "3:00 PM",
-  );
-  await expect(page.getByText(DUE_LATER)).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("region", { name: "Timeline" })
+      .getByRole("button", { name: new RegExp(`^${escape(EVENT_TODAY)}, 3pm to 4:15pm`) }),
+  ).toBeVisible();
+  const due = page.getByRole("region", { name: "Due from Canvas" });
+  await expect(due.getByRole("button").filter({ hasText: DUE_TODAY })).toContainText("11:59pm");
+  await expect(due.getByRole("button").filter({ hasText: DUE_LATER })).toBeVisible();
 
   await page.goto("/week");
-  const todayHeading = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  }).format(new Date());
-  const today = page.getByRole("region", { name: todayHeading });
-  await expect(today.getByText(DUE_TODAY)).toBeVisible();
-  await expect(today.getByText(EVENT_TODAY)).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: DUE_LATER })).toContainText("Due");
+  await expect(
+    page.getByRole("button", { name: new RegExp(`^${escape(EVENT_TODAY)}, 3pm to 4:15pm`) }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: `Due: ${DUE_TODAY}` })).toBeVisible();
 });
 
 test("disconnecting Canvas removes its items", async ({ page }) => {
@@ -98,6 +93,7 @@ test("disconnecting Canvas removes its items", async ({ page }) => {
   ).toBeVisible();
 
   await page.goto("/");
-  await expect(page.getByText(NOT_CONNECTED)).toBeVisible();
+  await expect(page.getByText("Nothing planned.")).toBeVisible();
   await expect(page.getByText(DUE_TODAY)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Due from Canvas" })).toHaveCount(0);
 });

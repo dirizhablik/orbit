@@ -31,6 +31,7 @@ function renderToday(day: CalendarDay, dueItems: CalendarItem[] = []) {
     <TodayView
       date={DATE}
       today={DATE}
+      now={Date.now()}
       day={day}
       dueItems={dueItems}
       showDue={dueItems.length > 0}

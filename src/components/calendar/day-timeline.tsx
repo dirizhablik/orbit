@@ -50,10 +50,12 @@ export function DayTimeline({
     <section
       aria-label="Timeline"
       ref={scroller}
+      // Focusable so keyboard users can scroll an empty day (no blocks to tab to).
+      tabIndex={0}
       className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-y-auto rounded-[10px] border bg-card"
     >
       {empty && (
-        <p className="pointer-events-none sticky top-3 z-[2] h-0 text-center text-sm text-muted-foreground">
+        <p className="pointer-events-none sticky top-3 z-[2] -mb-5 h-5 text-center text-sm text-muted-foreground">
           Nothing planned.
         </p>
       )}
@@ -67,7 +69,7 @@ export function DayTimeline({
             className="absolute -right-3.5 -left-16 border-t"
             style={{ top: `${(minute - start) * PX_PER_MINUTE}px` }}
           >
-            <span className="absolute -top-[9px] left-3 bg-card pr-1.5 text-xs text-faint">
+            <span className="absolute -top-[9px] left-3 bg-card pr-1.5 text-xs text-muted-foreground">
               {clockOfMinute(minute, timeFormat)}
             </span>
           </div>

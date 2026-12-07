@@ -18,7 +18,7 @@ export function WeekTopRow({
   const chip = "truncate rounded px-1.5 py-0.5 text-left text-xs";
   return (
     <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-y">
-      <span className="pt-2 pl-2.5 text-[11px] text-faint">All day</span>
+      <span className="pt-2 pl-2.5 text-[11px] text-muted-foreground">All day</span>
       {days.map((day) => (
         <div key={day.date} className="flex min-h-8 min-w-0 flex-col gap-[3px] border-l p-[5px]">
           {day.allDay.map((item) => (

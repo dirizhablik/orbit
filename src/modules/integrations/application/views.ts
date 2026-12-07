@@ -1,9 +1,4 @@
-import {
-  buildAgenda,
-  buildCalendar,
-  type AgendaDay,
-  type CalendarDay,
-} from "@/modules/events/domain";
+import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { getProfile } from "@/modules/profile/application/use-cases";
 import { requireActor, type Actor } from "@/modules/shared/application";
@@ -44,30 +39,6 @@ export async function getConnectionsView(
         defaultLifeAreaId,
       })),
   }));
-}
-
-/** Synced items laid out on the local days `[from, to)` in the profile's zone. */
-export async function getAgenda(
-  actor: Actor | null,
-  range: { from: LocalDate; to: LocalDate },
-  deps: Pick<IntegrationDeps, "profiles" | "areas" | "connections" | "sources" | "items">,
-): Promise<{ connected: boolean; days: AgendaDay[] }> {
-  const { userId } = requireActor(actor);
-  const { timeZone: zone } = await getProfile(actor, deps);
-  const [areas, connections, sources, { events, tasks }] = await Promise.all([
-    deps.areas.list(userId),
-    deps.connections.list(userId),
-    // All sources, not only included ones: buildAgenda drops the rest itself.
-    deps.sources.list(userId),
-    deps.items.listRange(userId, {
-      start: localMidnightInstant(range.from, zone),
-      end: localMidnightInstant(range.to, zone),
-    }),
-  ]);
-  return {
-    connected: connections.length > 0,
-    days: buildAgenda({ events, tasks, sources, areas, from: range.from, to: range.to, zone }),
-  };
 }
 
 export interface CalendarView {

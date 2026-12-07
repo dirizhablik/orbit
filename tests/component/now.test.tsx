@@ -86,3 +86,37 @@ describe("NowStrip", () => {
     expect(screen.getByText("Nothing else today.")).toBeInTheDocument();
   });
 });
+
+describe("server and browser clocks", () => {
+  it("hydrates without a mismatch when the browser's minute is later than the server's", async () => {
+    const { renderToString } = await import("react-dom/server");
+    const { hydrateRoot } = await import("react-dom/client");
+    const { act } = await import("react");
+    const { NowProvider } = await import("@/components/calendar/use-now");
+    const serverNow = Date.parse("2026-12-07T15:20:30Z");
+    const ui = (
+      <NowProvider now={serverNow}>
+        <NowStrip day={day} zone={NY} timeFormat="12h" />
+        <div className="relative">
+          <NowLine start={480} pxPerMinute={1} zone={NY} date={TODAY} timeFormat="12h" />
+        </div>
+      </NowProvider>
+    );
+    vi.setSystemTime(serverNow);
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(ui);
+    document.body.append(container);
+
+    vi.setSystemTime(serverNow + 61_000); // the browser hydrates a minute later
+    const errors: unknown[] = [];
+    await act(async () => {
+      hydrateRoot(container, ui, { onRecoverableError: (error) => errors.push(error) });
+    });
+    expect(errors).toEqual([]);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(container.textContent).toContain("10:21am"); // then it catches up to the browser clock
+    container.remove();
+  });
+});

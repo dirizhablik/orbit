@@ -47,6 +47,7 @@ export default async function WeekPage({
     <WeekView
       start={start}
       today={today}
+      now={nowMs}
       days={view.days}
       areas={view.areas}
       zone={zone}
