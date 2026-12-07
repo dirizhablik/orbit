@@ -10,6 +10,8 @@ import { loadConnections, loadLifeAreas, loadProfile } from "../../data";
 
 export const metadata: Metadata = { title: "Settings" };
 
+export const instant = false;
+
 export default async function SettingsSectionPage({
   params,
   searchParams,

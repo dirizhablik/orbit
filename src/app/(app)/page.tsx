@@ -7,6 +7,8 @@ import { loadAgenda, loadLifeAreas, loadProfileOrSignIn } from "./data";
 
 export const metadata: Metadata = { title: "Today" };
 
+export const instant = false;
+
 export default async function TodayPage() {
   await connection(); // per request: reading the clock below is safe in this server component
   const profile = await loadProfileOrSignIn();
