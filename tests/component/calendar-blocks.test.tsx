@@ -1,0 +1,137 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { CalendarSelection } from "@/components/calendar/calendar-selection";
+import { EventBlock } from "@/components/calendar/event-block";
+import { EventPanel } from "@/components/calendar/event-panel";
+import { SelectedEventPanel } from "@/components/calendar/selected-event-panel";
+import type { CalendarItem, PlacedBlock } from "@/modules/events/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+
+const ZONE = "America/New_York" as TimeZoneId;
+
+const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
+  key: "event:1",
+  kind: "event",
+  title: "Study: Linear Algebra",
+  timing: {
+    kind: "timed",
+    start: "2026-12-07T14:00:00.000Z" as Instant, // 9:00 New York
+    end: "2026-12-07T17:30:00.000Z" as Instant, // 12:30
+  },
+  lifeAreaId: null,
+  source: "google",
+  sourceName: "Classes",
+  location: null,
+  notes: null,
+  busy: true,
+  overdue: false,
+  ...over,
+});
+const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
+  item: item(),
+  startMinute: 540,
+  endMinute: 750,
+  lane: 0,
+  lanes: 1,
+  ...over,
+});
+
+function renderBlock(b = block()) {
+  return render(
+    <CalendarSelection>
+      <div>
+        <EventBlock
+          block={b}
+          start={480}
+          pxPerMinute={1}
+          color="#3563d9"
+          areaName="School"
+          timeFormat="12h"
+          zone={ZONE}
+        />
+      </div>
+      <SelectedEventPanel areaNames={new Map()} timeFormat="12h" zone={ZONE} />
+    </CalendarSelection>,
+  );
+}
+
+describe("EventBlock", () => {
+  it("a block at 9:00–12:30 with start 480 sits at top 60 and height 208 (1px/min)", () => {
+    renderBlock();
+    const button = screen.getByRole("button", { name: /Study: Linear Algebra/ });
+    expect(button).toHaveStyle({ top: "60px", height: "208px" });
+  });
+
+  it("the block's accessible name has title, times and area", () => {
+    renderBlock();
+    expect(
+      screen.getByRole("button", { name: "Study: Linear Algebra, 9am to 12:30pm, School" }),
+    ).toBeInTheDocument();
+  });
+
+  it("a second lane of two sits in the right half", () => {
+    renderBlock(block({ lane: 1, lanes: 2 }));
+    expect(screen.getByRole("button", { name: /Study/ })).toHaveStyle({
+      left: "50%",
+      width: "50%",
+    });
+  });
+
+  it("clicking a block opens its read-only panel; Escape closes it", async () => {
+    const user = userEvent.setup();
+    renderBlock();
+    const button = screen.getByRole("button", { name: /Study/ });
+    await user.click(button);
+    expect(screen.getByRole("heading", { name: "Study: Linear Algebra" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("heading", { name: "Study: Linear Algebra" })).toBeNull();
+    expect(button).toHaveFocus();
+  });
+});
+
+describe("EventPanel", () => {
+  it('the panel for a Google event shows the lock line and "Google Calendar · Classes"', () => {
+    render(<EventPanel item={item()} areaName="School" timeFormat="12h" zone={ZONE} />);
+    expect(screen.getByText("Set by Google Calendar. Change it there.")).toBeInTheDocument();
+    expect(screen.getByText("Google Calendar · Classes")).toBeInTheDocument();
+    expect(screen.getByText("9am to 12:30pm")).toBeInTheDocument();
+    expect(screen.getByText("Monday, Dec 7")).toBeInTheDocument();
+  });
+
+  it("the panel leaves out empty Location and Notes", () => {
+    const { rerender } = render(
+      <EventPanel item={item()} areaName={null} timeFormat="12h" zone={ZONE} />,
+    );
+    expect(screen.queryByText("Location")).toBeNull();
+    expect(screen.queryByText("Notes")).toBeNull();
+    rerender(
+      <EventPanel
+        item={item({ location: "Richards Hall 300", notes: "Bring a calculator" })}
+        areaName={null}
+        timeFormat="12h"
+        zone={ZONE}
+      />,
+    );
+    expect(screen.getByText("Richards Hall 300")).toBeInTheDocument();
+    expect(screen.getByText("Bring a calculator")).toBeInTheDocument();
+  });
+
+  it("a Canvas due item says Canvas and its due time", () => {
+    const due = item({
+      kind: "due",
+      title: "Problem set 6",
+      source: "canvas",
+      sourceName: "Canvas",
+      timing: {
+        kind: "due",
+        at: "2026-12-12T04:59:00.000Z" as Instant,
+        date: "2026-12-11" as LocalDate,
+      },
+    });
+    render(<EventPanel item={due} areaName={null} timeFormat="24h" zone={ZONE} />);
+    expect(screen.getByText("Set by Canvas. Change it there.")).toBeInTheDocument();
+    expect(screen.getByText("Canvas")).toBeInTheDocument();
+    expect(screen.getByText("Due 23:59")).toBeInTheDocument();
+  });
+});
