@@ -16,10 +16,14 @@ import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-re
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
-import { getAgenda, getConnectionsView } from "@/modules/integrations/application/views";
+import {
+  getAgenda,
+  getCalendar,
+  getConnectionsView,
+} from "@/modules/integrations/application/views";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
-import { DomainError, type LocalDate } from "@/modules/shared/domain";
+import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
 
 /**
  * Composition root for the signed-in app: wires adapters to use cases for this request.
@@ -115,6 +119,11 @@ export async function loadConnections() {
 /** Synced items on the local days `[from, to)`. Reads rows only, like loadConnections. */
 export async function loadAgenda(range: { from: LocalDate; to: LocalDate }) {
   return getAgenda(await getActor(), range, await deps());
+}
+
+/** The calendar for the local days `[from, to)`. Reads rows only, like loadConnections. */
+export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, now: Instant) {
+  return getCalendar(await getActor(), range, now, await deps());
 }
 
 export async function loadLifeAreas() {

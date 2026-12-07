@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getAgenda, getConnectionsView } from "@/modules/integrations/application/views";
+import {
+  getAgenda,
+  getCalendar,
+  getConnectionsView,
+} from "@/modules/integrations/application/views";
 import type { Actor } from "@/modules/shared/application";
 import { LocalDateSchema } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
@@ -121,5 +125,57 @@ describe("getAgenda", () => {
         { date: "2026-12-05", items: [] },
       ],
     });
+  });
+});
+
+describe("getCalendar", () => {
+  const inWindow = instant("2026-12-04T12:00:00Z");
+
+  it("returns empty days for the range with no connections", async () => {
+    const view = await getCalendar(
+      actor,
+      { from: date("2026-12-04"), to: date("2026-12-06") },
+      inWindow,
+      deps,
+    );
+    const empty = { allDay: [], timed: [], due: [] };
+    expect(view).toEqual({
+      days: [
+        { date: "2026-12-04", ...empty },
+        { date: "2026-12-05", ...empty },
+      ],
+      areas: [],
+      googleConnected: false,
+      windowNotes: { before: null, after: null },
+    });
+  });
+
+  it("reads the profile-zone range; only included calendars", async () => {
+    await seedGoogle();
+    const listRange = vi.spyOn(deps.items, "listRange");
+
+    const view = await getCalendar(
+      actor,
+      { from: date("2026-12-04"), to: date("2026-12-05") },
+      inWindow,
+      deps,
+    );
+
+    expect(listRange).toHaveBeenCalledWith(USER_ID, {
+      start: "2026-12-04T05:00:00.000Z",
+      end: "2026-12-05T05:00:00.000Z",
+    });
+    expect(view.googleConnected).toBe(true);
+    expect(view.days[0]?.timed.map((i) => [i.title, i.sourceName])).toEqual([["Event on", "On"]]);
+  });
+
+  it("window notes appear only when Google is connected", async () => {
+    const farAhead = { from: date("2027-09-06"), to: date("2027-09-13") };
+    const before = await getCalendar(actor, farAhead, inWindow, deps);
+    expect(before.windowNotes).toEqual({ before: null, after: null });
+
+    await seedGoogle();
+    const after = await getCalendar(actor, farAhead, inWindow, deps);
+    expect(after.windowNotes).toEqual({ before: null, after: "2027-06-04" });
   });
 });
