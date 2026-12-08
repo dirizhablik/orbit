@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { type CSSProperties, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import type { LocalDate } from "@/modules/shared/domain";
 
@@ -10,6 +10,8 @@ export interface Ghost {
   start: number;
   end: number;
   label: string;
+  /** A block being moved or resized: drawn lifted, in its color, instead of the create outline. */
+  lift?: { title: string; color: string; touch: boolean };
 }
 
 export interface DragStore {
@@ -53,18 +55,27 @@ export function DragGhost({
 }) {
   const ghost = useSyncExternalStore(store.subscribe, store.get, none);
   if (ghost?.date !== date) return null;
+  const { lift } = ghost;
   return (
     <div
       data-drag-ghost=""
       className={cn(
-        "pointer-events-none absolute z-[4] truncate rounded-sm border-[1.5px] border-foreground bg-foreground/7 px-2 py-0.5 text-xs tabular-nums",
+        "pointer-events-none absolute truncate text-xs tabular-nums",
         compact ? "inset-x-[3px]" : "inset-x-0",
+        lift
+          ? "z-20 rounded-md px-2 py-0.5 event-tint shadow-[0_10px_24px_rgba(26,29,36,.18)]"
+          : "z-[4] rounded-sm border-[1.5px] border-foreground bg-foreground/7 px-2 py-0.5",
+        lift?.touch && "scale-[1.02]",
       )}
-      style={{
-        top: `${(ghost.start - timelineStart) * pxPerMinute}px`,
-        height: `${(ghost.end - ghost.start) * pxPerMinute}px`,
-      }}
+      style={
+        {
+          "--c": lift?.color,
+          top: `${(ghost.start - timelineStart) * pxPerMinute}px`,
+          height: `${(ghost.end - ghost.start) * pxPerMinute}px`,
+        } as CSSProperties
+      }
     >
+      {lift && <span className="mr-1.5 font-medium">{lift.title || "(No title)"}</span>}
       {ghost.label}
     </div>
   );

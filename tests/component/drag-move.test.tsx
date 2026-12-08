@@ -1,0 +1,412 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { TodayView } from "@/components/calendar/today-view";
+import { WeekView } from "@/components/calendar/week-view";
+import { EditorProvider } from "@/components/editor/editor-provider";
+import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+
+const NY = "America/New_York" as TimeZoneId;
+const DATE = "2026-12-08" as LocalDate; // a Tuesday
+const MONDAY = "2026-12-07" as LocalDate;
+const ID_1 = "11111111-1111-4111-8111-111111111111";
+const ID_2 = "22222222-2222-4222-8222-222222222222";
+const ID_3 = "33333333-3333-4333-8333-333333333333";
+const UNDO = { kind: "patch", eventId: ID_1, fields: { title: "Gym" } } as const;
+
+const timed = (start: string, end: string) =>
+  ({ kind: "timed", start: start as Instant, end: end as Instant }) as const;
+
+const event = (key: string, title: string, start: string, end: string): CalendarItem => ({
+  key,
+  kind: "event",
+  title,
+  timing: timed(start, end),
+  lifeAreaId: null,
+  origin: null,
+  sourceColor: null,
+  location: null,
+  notes: null,
+  meetingLink: null,
+  busy: true,
+  ref: { kind: "event", id: key.slice(6) as never },
+  repeat: null,
+  overdue: false,
+});
+
+// New York wall times: Gym 2–3pm, Databases 3–4pm on Tuesday Dec 8.
+const gym = event(`event:${ID_1}`, "Gym", "2026-12-08T19:00:00Z", "2026-12-08T20:00:00Z");
+const databases = event(
+  `event:${ID_2}`,
+  "Databases",
+  "2026-12-08T20:00:00Z",
+  "2026-12-08T21:00:00Z",
+);
+
+function fakeActions() {
+  return {
+    create: vi.fn(async () => ({
+      ok: true as const,
+      id: ID_3 as never,
+      undo: { kind: "delete" as const, eventId: ID_3 as never },
+    })),
+    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const })),
+  };
+}
+
+const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], zone: NY };
+const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
+
+/** Today: 1 px a minute from 8am; the scroller spans y 0 to `height`, the hours scroll under it. */
+function renderToday(items: CalendarItem[], date = DATE, height = 2000) {
+  const actions = fakeActions();
+  const day: CalendarDay = { date, allDay: [], timed: items, due: [] };
+  render(
+    <EditorProvider actions={actions}>
+      <TodayView date={date} day={day} dueItems={[]} showDue={false} {...common} />
+    </EditorProvider>,
+  );
+  const scroller = screen.getByRole("region", { name: "Timeline" });
+  scroller.scrollTop = 0;
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 300, height }),
+  );
+  vi.spyOn(timeline(), "getBoundingClientRect").mockImplementation(() =>
+    DOMRect.fromRect({ x: 0, y: -scroller.scrollTop, width: 300, height: 960 }),
+  );
+  return { actions };
+}
+
+function renderWeek(items: CalendarItem[]) {
+  const actions = fakeActions();
+  const days: CalendarDay[] = Array.from({ length: 7 }, (_, i) => ({
+    date: addDays(MONDAY, i),
+    allDay: [],
+    timed: addDays(MONDAY, i) === DATE ? items : [],
+    due: [],
+  }));
+  render(
+    <EditorProvider actions={actions}>
+      <WeekView start={MONDAY} days={days} {...common} />
+    </EditorProvider>,
+  );
+  const scroller = screen.getByRole("region", { name: "Week timeline" });
+  scroller.scrollTop = 0;
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 700, height: 2000 }),
+  );
+  return { actions };
+}
+
+const timeline = () => screen.getByRole("region", { name: "Timeline" }).lastElementChild!;
+const block = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title},`) });
+const wrapper = (title: string) => block(title).closest("[data-flip-key]")!;
+const handle = (title: string) => block(title).querySelector("[data-resize-handle]");
+const ghost = () => document.querySelector("[data-drag-ghost]");
+
+const down = (on: Element, y: number, pointerType = "mouse") =>
+  fireEvent.pointerDown(on, { pointerId: 1, pointerType, button: 0, clientX: 50, clientY: y });
+const move = (y: number, x = 50) =>
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
+/** Releases and sends the click the browser would send on the same element. */
+const up = (on: Element, y: number, x = 50) => {
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
+  fireEvent.click(on, { clientX: x, clientY: y });
+};
+/** Lets the save settle so its toast shows. */
+const settle = () => act(() => new Promise((resolve) => setImmediate(resolve)));
+
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+});
+
+describe("Move on Today (mouse)", () => {
+  it("drags Gym down 75 px to 3:15pm, keeping its hour", async () => {
+    const { actions } = renderToday([gym]);
+    down(block("Gym"), 370); // 10 minutes into the block
+    move(400);
+    expect(ghost()).toHaveTextContent("2:30pm to 3:30pm");
+    expect(wrapper("Gym")).toHaveClass("opacity-40");
+    move(445);
+    expect(ghost()).toHaveTextContent("3:15pm to 4:15pm");
+    up(block("Gym"), 445);
+
+    expect(ghost()).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-08T20:15:00Z", "2026-12-08T21:15:00Z") },
+    });
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Moved Gym to 3:15pm");
+  });
+
+  it("names the first busy event it lands on", async () => {
+    const { actions } = renderToday([gym, databases]);
+    down(block("Gym"), 370);
+    move(445);
+    up(block("Gym"), 445);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-08T20:15:00Z", "2026-12-08T21:15:00Z") },
+    });
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Moved Gym to 3:15pm. It overlaps Databases.",
+    );
+  });
+
+  it("a mouse drag doesn't open the card; a click still does", () => {
+    renderToday([gym]);
+    down(block("Gym"), 370);
+    move(445);
+    up(block("Gym"), 445);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    down(block("Gym"), 400);
+    up(block("Gym"), 400);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("a drop at the same snapped time sends nothing", () => {
+    const { actions } = renderToday([gym]);
+    down(block("Gym"), 370);
+    move(376);
+    expect(ghost()).toHaveTextContent("2pm to 3pm");
+    up(block("Gym"), 376);
+    expect(ghost()).toBeNull();
+    expect(wrapper("Gym")).not.toHaveClass("opacity-40");
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Escape during a move puts the block back and saves nothing", () => {
+    const { actions } = renderToday([gym]);
+    down(block("Gym"), 370);
+    move(445);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(ghost()).toBeNull();
+    expect(wrapper("Gym")).not.toHaveClass("opacity-40");
+    up(block("Gym"), 445);
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(block("Gym")).toHaveAccessibleName(/2pm to 3pm/);
+  });
+
+  it("after auto-scroll with no pointer move, the drop saves what the label showed", () => {
+    const { actions } = renderToday([gym], DATE, 400);
+    down(block("Gym"), 370);
+    move(392); // 8 px from the scroller's bottom: it scrolls 10 px a frame
+    expect(ghost()).toHaveTextContent("2:15pm to 3:15pm");
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    expect(ghost()).toHaveTextContent("2:45pm to 3:45pm");
+    up(block("Gym"), 392);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-08T19:45:00Z", "2026-12-08T20:45:00Z") },
+    });
+  });
+});
+
+describe("Resize on Today", () => {
+  it("drags Databases' bottom edge down 30 px: only the end changes", async () => {
+    const { actions } = renderToday([databases]);
+    const edge = handle("Databases")!;
+    down(edge, 478);
+    move(508);
+    expect(ghost()).toHaveTextContent("3pm to 4:30pm");
+    up(edge, 508);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: databases.ref,
+      patch: { timing: timed("2026-12-08T20:00:00Z", "2026-12-08T21:30:00Z") },
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Databases now ends at 4:30pm");
+  });
+
+  it("dragging the edge up past the start stops at 15 minutes", () => {
+    const { actions } = renderToday([databases]);
+    const edge = handle("Databases")!;
+    down(edge, 478);
+    move(300);
+    expect(ghost()).toHaveTextContent("3pm to 3:15pm");
+    up(edge, 300);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: databases.ref,
+      patch: { timing: timed("2026-12-08T20:00:00Z", "2026-12-08T20:15:00Z") },
+    });
+  });
+});
+
+describe("What can be dragged", () => {
+  // 10pm Tuesday to 1am Wednesday, New York.
+  const late = event(`event:${ID_3}`, "Late", "2026-12-09T03:00:00Z", "2026-12-09T06:00:00Z");
+
+  it("an overnight event: the next day's segment resizes but doesn't move", () => {
+    const { actions } = renderToday([late], "2026-12-09" as LocalDate);
+    expect(handle("Late")).not.toBeNull();
+    down(block("Late"), 20);
+    move(80);
+    expect(ghost()).toBeNull();
+    up(block("Late"), 80);
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("an overnight event: its first day has no handle", () => {
+    renderToday([late]);
+    expect(handle("Late")).toBeNull();
+  });
+
+  it("a pending create has no handle and a press-drag does nothing", () => {
+    const { actions } = renderToday([]);
+    actions.create.mockReturnValue(new Promise(() => {}));
+    down(timeline(), 360);
+    move(420);
+    up(timeline(), 420);
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Title"), {
+      target: { value: "Run" },
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(actions.create).toHaveBeenCalledTimes(1);
+
+    expect(handle("Run")).toBeNull();
+    down(block("Run"), 370);
+    move(445);
+    expect(ghost()).toBeNull();
+    up(block("Run"), 445);
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(actions.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Move on Week", () => {
+  function pointAt(column: string) {
+    const target = screen.getByRole("group", { name: column });
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => target,
+    });
+    return target;
+  }
+
+  it("drags Gym from Tuesday to Thursday at the same height", async () => {
+    const { actions } = renderWeek([gym]);
+    const y = 360 * 0.6 + 6; // 10 minutes into the block
+    down(block("Gym"), y);
+    const thursday = pointAt("Thursday, Dec 10");
+    move(y, 400);
+    expect(within(thursday).getByText("2pm to 3pm")).toBeInTheDocument();
+    up(block("Gym"), y, 400);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-10T19:00:00Z", "2026-12-10T20:00:00Z") },
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Moved Gym to Thu 2pm");
+  });
+
+  it("an occurrence moved to Thursday targets its occurrence, not the series", () => {
+    const ref = {
+      kind: "occurrence",
+      seriesId: ID_1,
+      originalStart: "2026-12-08T19:00:00Z",
+    } as const;
+    const weekly: CalendarItem = {
+      ...gym,
+      key: `event:${ID_1}:2026-12-08T19:00:00Z`,
+      ref: ref as never,
+      repeat: "Weekly on Tuesday",
+    };
+    const { actions } = renderWeek([weekly]);
+    const y = 360 * 0.6 + 6;
+    down(block("Gym"), y);
+    pointAt("Thursday, Dec 10");
+    move(y, 400);
+    up(block("Gym"), y, 400);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: ref,
+      patch: { timing: timed("2026-12-10T19:00:00Z", "2026-12-10T20:00:00Z") },
+    });
+  });
+});
+
+describe("Touch", () => {
+  /** Gym's block spans y 360 to 418 on Today. */
+  const placeGym = () =>
+    vi
+      .spyOn(block("Gym"), "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 0, y: 360, width: 300, height: 58 }));
+
+  it("a hold lifts Gym with its label at once; a move and a drop save", () => {
+    const { actions } = renderToday([gym]);
+    placeGym();
+    down(block("Gym"), 370, "touch");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(ghost()).toHaveTextContent("2pm to 3pm");
+    expect(wrapper("Gym")).toHaveClass("opacity-40");
+    move(445);
+    expect(ghost()).toHaveTextContent("3:15pm to 4:15pm");
+    up(block("Gym"), 445);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-08T20:15:00Z", "2026-12-08T21:15:00Z") },
+    });
+  });
+
+  it("a hold released without moving opens nothing and saves nothing", () => {
+    const { actions } = renderToday([gym]);
+    placeGym();
+    down(block("Gym"), 370, "touch");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    up(block("Gym"), 370);
+    vi.advanceTimersByTime(1000);
+    expect(ghost()).toBeNull();
+    expect(wrapper("Gym")).not.toHaveClass("opacity-40");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it("a hold in the bottom 12 px resizes", () => {
+    const { actions } = renderToday([gym]);
+    placeGym();
+    down(block("Gym"), 412, "touch");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    move(450);
+    expect(ghost()).toHaveTextContent("2pm to 3:30pm");
+    up(block("Gym"), 450);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-08T19:00:00Z", "2026-12-08T20:30:00Z") },
+    });
+  });
+});

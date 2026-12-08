@@ -5,7 +5,7 @@ import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domai
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { createDragStore, DragGhost } from "./drag-ghost";
-import { DraftBlock, EventBlock } from "./event-block";
+import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 import { useEmptyTime } from "./slot";
@@ -41,6 +41,7 @@ export function DayTimeline({
   const gesture = useDragGesture(scroller);
   const [dragStore] = useState(createDragStore);
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
+  const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, [day], zone, timeFormat);
 
   // On open: now near the top today, else the first block. The clock is read once, not every minute.
   useEffect(() => {
@@ -95,6 +96,8 @@ export function DayTimeline({
               areaName={(area && areaNames.get(area)) || null}
               timeFormat={timeFormat}
               zone={zone}
+              day={day.date}
+              drag={drag}
             />
           );
         })}

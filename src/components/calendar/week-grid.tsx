@@ -5,7 +5,7 @@ import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domai
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { createDragStore, DragGhost } from "./drag-ghost";
-import { DraftBlock, EventBlock } from "./event-block";
+import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 import { useEmptyTime } from "./slot";
@@ -39,6 +39,7 @@ export function WeekGrid({
   const gesture = useDragGesture(scroller);
   const [dragStore] = useState(createDragStore);
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
+  const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
   const weekKey = days[0]?.date;
 
   // On open: now near the top in the current week, else the earliest block. Read the clock once.
@@ -98,6 +99,8 @@ export function WeekGrid({
                     areaName={(area && areaNames.get(area)) || null}
                     timeFormat={timeFormat}
                     zone={zone}
+                    day={day.date}
+                    drag={drag}
                     compact
                   />
                 );
