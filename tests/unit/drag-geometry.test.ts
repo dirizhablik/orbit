@@ -65,6 +65,18 @@ describe("movedTiming", () => {
     expect(movedTiming(t, d("2026-12-10"), 1425, NY).end).toBe("2026-12-11T06:15:00Z");
   });
 
+  it("in fall-back's repeated hour, keeps the start's offset: no hour jump, and in place is a no-op", () => {
+    const second = timed("2026-11-01T06:30:00Z", "2026-11-01T07:00:00Z"); // the second 1:30 (EST)
+    expect(movedTiming(second, d("2026-11-01"), 90, NY)).toEqual(second);
+    expect(movedTiming(second, d("2026-11-01"), 105, NY)).toEqual(
+      timed("2026-11-01T06:45:00Z", "2026-11-01T07:15:00Z"),
+    );
+    const first = timed("2026-11-01T05:30:00Z", "2026-11-01T06:00:00Z"); // the first 1:30 (EDT)
+    expect(movedTiming(first, d("2026-11-01"), 90, NY)).toEqual(first);
+    // From outside the repeated hour into it: the first, as typing that time would give.
+    expect(movedTiming(t, d("2026-11-01"), 90, NY).start).toBe("2026-11-01T05:30:00Z");
+  });
+
   it("a start in spring-forward's gap moves to the next valid time", () => {
     expect(movedTiming(t, d("2027-03-14"), 150, NY).start).toBe("2027-03-14T07:30:00Z");
   });

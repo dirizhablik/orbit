@@ -1,6 +1,12 @@
 import { endInstant } from "@/components/editor/draft";
-import { addDays, wallTimeToInstant, type TimingInput } from "@/modules/events/domain";
-import { canonicalInstant, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
+import { addDays, minuteOfDay, wallTimeToInstant, type TimingInput } from "@/modules/events/domain";
+import {
+  canonicalInstant,
+  localDateAt,
+  zoneOffsetMs,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
 
 export type Timed = Extract<TimingInput, { kind: "timed" }>;
 
@@ -30,16 +36,33 @@ export const movedStart = (pointerMinute: number, grabOffset: number, timelineSt
 export const resizedEnd = (pointerMinute: number, segmentStart: number) =>
   clamp(snap(pointerMinute), segmentStart + SNAP_MINUTES, 1440);
 
-/** Moves to `date` at `startMinute`, keeping the duration in absolute time. */
+const DAY_MS = 86_400_000;
+
+/** The instants of `minute` on `date`: two in fall-back's repeated hour, else one. */
+function wallInstants(date: LocalDate, minute: number, zone: TimeZoneId): [number, number?] {
+  const first = Date.parse(wallTimeToInstant(date, minute, zone));
+  const after = zoneOffsetMs(first + DAY_MS, zone);
+  const second = first + zoneOffsetMs(first, zone) - after;
+  return second > first && zoneOffsetMs(second, zone) === after ? [first, second] : [first];
+}
+
+/**
+ * Moves to `date` at `startMinute`, keeping the duration in absolute time. An event in the second
+ * of fall-back's repeated hours stays in it, so a drop in place is a no-op, not an hour earlier.
+ */
 export function movedTiming(
   timing: Timed,
   date: LocalDate,
   startMinute: number,
   zone: TimeZoneId,
 ): Timed {
-  const start = wallTimeToInstant(date, startMinute, zone);
-  const duration = Date.parse(timing.end) - Date.parse(timing.start);
-  return { kind: "timed", start, end: canonicalInstant(Date.parse(start) + duration) };
+  const was = Date.parse(timing.start);
+  const wasDate = localDateAt(was, zone) as LocalDate;
+  const [, wasSecond] = wallInstants(wasDate, minuteOfDay(timing.start, wasDate, zone), zone);
+  const [first, second] = wallInstants(date, startMinute, zone);
+  const start = second !== undefined && wasSecond === was ? second : first;
+  const duration = Date.parse(timing.end) - was;
+  return { kind: "timed", start: canonicalInstant(start), end: canonicalInstant(start + duration) };
 }
 
 /** Ends at `endMinute` of `date` (1440 is midnight after it); the start never changes. */
