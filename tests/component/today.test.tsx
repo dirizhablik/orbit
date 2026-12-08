@@ -22,6 +22,9 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  ref: null,
+  repeat: null,
+  meetingLink: null,
   ...over,
 });
 const empty = (date: LocalDate = DATE): CalendarDay => ({ date, allDay: [], timed: [], due: [] });

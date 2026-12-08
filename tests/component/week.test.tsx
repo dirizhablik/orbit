@@ -26,6 +26,9 @@ const item = (over: Partial<CalendarItem>): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  ref: null,
+  repeat: null,
+  meetingLink: null,
   ...over,
 });
 const emptyDays = (from: LocalDate, count: number): CalendarDay[] =>

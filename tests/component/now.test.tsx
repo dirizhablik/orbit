@@ -20,6 +20,9 @@ const block = (title: string, start: string, end: string): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  ref: null,
+  repeat: null,
+  meetingLink: null,
 });
 const day: CalendarDay = {
   date: TODAY,
