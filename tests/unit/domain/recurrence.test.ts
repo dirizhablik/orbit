@@ -3,6 +3,7 @@ import {
   formatRule,
   parseDateList,
   parseRule,
+  wallTimeToInstant,
   type EventTiming,
   type RepeatRule,
 } from "@/modules/events/domain";
@@ -60,6 +61,16 @@ describe("parseRule", () => {
     expect(parseRule("RRULE:FREQ=MONTHLY", timedStart)).toMatchObject({ on: { kind: "day" } });
   });
 
+  it("reads a single BYMONTHDAY equal to the start's day as monthly on the day", () => {
+    expect(parseRule("RRULE:FREQ=MONTHLY;BYMONTHDAY=8", timedStart)).toMatchObject({
+      freq: "monthly",
+      on: { kind: "day" },
+    });
+    expect(parseRule("RRULE:FREQ=MONTHLY;BYMONTHDAY=8", allDayStart)).toMatchObject({
+      on: { kind: "day" },
+    });
+  });
+
   it("reads interval and count", () => {
     expect(parseRule("RRULE:FREQ=DAILY;INTERVAL=2;COUNT=10", timedStart)).toEqual({
       freq: "daily",
@@ -100,6 +111,9 @@ describe("parseRule", () => {
     "RRULE:FREQ=HOURLY",
     "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1",
     "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15",
+    "RRULE:FREQ=MONTHLY;BYMONTHDAY=15",
+    "RRULE:FREQ=WEEKLY;BYMONTHDAY=8",
+    "RRULE:FREQ=MONTHLY;BYMONTHDAY=8;BYDAY=TU",
     "RRULE:FREQ=MONTHLY;BYDAY=1MO,3MO",
     "RRULE:FREQ=MONTHLY;BYDAY=5TU",
     "RRULE:FREQ=MONTHLY;BYDAY=MO,TU",
@@ -159,6 +173,23 @@ describe("formatRule", () => {
   });
 });
 
+describe("wallTimeToInstant", () => {
+  const at = (date: string, minutes: number) =>
+    wallTimeToInstant(LocalDateSchema.parse(date), minutes, ny);
+
+  it("converts an ordinary wall time", () => {
+    expect(at("2026-12-15", 9 * 60 + 15)).toBe("2026-12-15T14:15:00Z");
+  });
+
+  it("moves a spring-forward gap time forward by the gap", () => {
+    expect(at("2027-03-14", 2 * 60 + 30)).toBe("2027-03-14T07:30:00Z"); // 3:30 EDT
+  });
+
+  it("uses the first of two fall-back times", () => {
+    expect(at("2026-11-01", 60 + 30)).toBe("2026-11-01T05:30:00Z"); // EDT
+  });
+});
+
 describe("parseDateList", () => {
   it("reads TZID wall times", () => {
     expect(
@@ -184,6 +215,12 @@ describe("parseDateList", () => {
     ]);
     expect(parseDateList("EXDATE;TZID=America/New_York:20260309T093000", ny)).toEqual([
       "2026-03-09T13:30:00Z", // EDT
+    ]);
+  });
+
+  it("moves an EXDATE in the spring-forward gap to 3:30", () => {
+    expect(parseDateList("EXDATE;TZID=America/New_York:20270314T023000", ny)).toEqual([
+      "2027-03-14T07:30:00Z",
     ]);
   });
 

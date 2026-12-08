@@ -74,7 +74,15 @@ const FREQUENCIES = {
   MONTHLY: "monthly",
   YEARLY: "yearly",
 } as const;
-const ALLOWED_PARTS = new Set(["FREQ", "INTERVAL", "BYDAY", "COUNT", "UNTIL", "WKST"]);
+const ALLOWED_PARTS = new Set([
+  "FREQ",
+  "INTERVAL",
+  "BYDAY",
+  "BYMONTHDAY",
+  "COUNT",
+  "UNTIL",
+  "WKST",
+]);
 
 export function parseRule(line: string, start: EventTiming): RepeatRule | "unsupported" {
   const [name, body] = splitOnce(line, ":");
@@ -95,6 +103,8 @@ export function parseRule(line: string, start: EventTiming): RepeatRule | "unsup
   if (interval === null || end === null) return "unsupported";
 
   const byDay = parts.get("BYDAY")?.split(",");
+  const byMonthDay = parts.get("BYMONTHDAY");
+  if (byMonthDay !== undefined && freq !== "monthly") return "unsupported";
   switch (freq) {
     case "daily":
     case "yearly":
@@ -106,6 +116,12 @@ export function parseRule(line: string, start: EventTiming): RepeatRule | "unsup
         : "unsupported";
     }
     case "monthly": {
+      if (byMonthDay !== undefined) {
+        // Google's "monthly on day N" is only the same-day-as-start case.
+        const sameDay =
+          !byDay && Number(byMonthDay) === dayOfMonthOfStart(start) && /^\d+$/.test(byMonthDay);
+        return sameDay ? { freq, interval, on: { kind: "day" }, end } : "unsupported";
+      }
       if (!byDay) return { freq, interval, on: { kind: "day" }, end };
       const match = byDay.length === 1 ? /^(-1|[1-4])([A-Z]{2})$/.exec(byDay[0]!) : null;
       const day = match?.[2];
@@ -185,32 +201,55 @@ function parseValue(value: string, zone: TimeZoneId | null, endOfDay = false) {
   const date = LocalDateSchema.safeParse(`${y}-${mo}-${d}`);
   if (!date.success) return null;
   if (h === undefined) {
-    return endOfDay && zone ? wallTimeToInstant(date.data, 23, 59, 59, zone) : date.data;
+    return endOfDay && zone ? withSeconds(date.data, 23 * 60 + 59, 59, zone) : date.data;
   }
   if (Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return null;
   if (utc) return InstantSchema.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
-  return zone ? wallTimeToInstant(date.data, Number(h), Number(mi), Number(s), zone) : null;
+  return zone ? withSeconds(date.data, Number(h) * 60 + Number(mi), Number(s), zone) : null;
 }
 
-/** shortcut: a wall time inside a DST gap resolves an hour early and an ambiguous one to one of its two instants; upgrade if exceptions at those times matter. */
-function wallTimeToInstant(date: LocalDate, h: number, mi: number, s: number, zone: TimeZoneId) {
+function withSeconds(date: LocalDate, minutes: number, seconds: number, zone: TimeZoneId) {
+  const base = Date.parse(wallTimeToInstant(date, minutes, zone));
+  return InstantSchema.parse(new Date(base + seconds * 1000).toISOString().replace(".000Z", "Z"));
+}
+
+/**
+ * The instant of a local wall time. A time skipped by spring-forward moves forward by the gap
+ * (2:30 becomes 3:30); on fall-back the first of the two times is used.
+ */
+export function wallTimeToInstant(
+  date: LocalDate,
+  minutesOfDay: number,
+  zone: TimeZoneId,
+): Instant {
   const [y = 0, mo = 0, d = 0] = date.split("-").map(Number);
-  const wall = utcMs(y, mo, d, h, mi, s);
-  const guess = wall - zoneOffsetMs(wall, zone);
-  return InstantSchema.parse(
-    new Date(wall - zoneOffsetMs(guess, zone)).toISOString().replace(".000Z", "Z"),
-  );
+  const wall = utcMs(y, mo, d, 0, 0, 0) + minutesOfDay * 60_000;
+  const offsets = [-86_400_000, 86_400_000].map((shift) => zoneOffsetMs(wall + shift, zone));
+  const valid = [...new Set(offsets)]
+    .map((offset) => wall - offset)
+    .filter((candidate) => wall - candidate === zoneOffsetMs(candidate, zone));
+  // No valid candidate means a gap: apply the offset from before the jump.
+  const epoch = valid.length > 0 ? Math.min(...valid) : wall - offsets[0]!;
+  return InstantSchema.parse(new Date(epoch).toISOString().replace(".000Z", "Z"));
 }
 
 function compact(value: Instant | LocalDate): string {
   return value.replace(/[-:]/g, "").replace(/\.\d+/, "");
 }
 
+function startDate(start: EventTiming): string {
+  return start.kind === "timed"
+    ? localDateAt(Date.parse(start.start), start.timeZone)
+    : start.startDate;
+}
+
+function dayOfMonthOfStart(start: EventTiming): number {
+  return Number(startDate(start).slice(8));
+}
+
 function weekdayOfStart(start: EventTiming): Weekday {
-  const date =
-    start.kind === "timed" ? localDateAt(Date.parse(start.start), start.timeZone) : start.startDate;
   // getUTCDay: 0 = Sunday.
-  return WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+  return WEEKDAYS[(new Date(`${startDate(start)}T00:00:00Z`).getUTCDay() + 6) % 7]!;
 }
 
 const isWeekday = (value: string): value is Weekday =>
