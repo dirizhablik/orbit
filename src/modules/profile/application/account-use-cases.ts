@@ -6,9 +6,10 @@ import type { IntegrationDeps } from "@/modules/integrations/application/ports";
 import type {
   CalendarSource,
   Connection,
-  StoredEvent,
+  ImportRecord,
   StoredTask,
 } from "@/modules/integrations/domain";
+import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { requireActor, type Actor } from "@/modules/shared/application";
@@ -25,7 +26,10 @@ export interface AccountExport {
   lifeAreas: LifeArea[];
   connections: Pick<Connection, "provider" | "status" | "lastSyncedAt">[];
   calendarSources: Omit<CalendarSource, "syncToken" | "etag">[];
-  events: Omit<StoredEvent, "etag">[];
+  /** Orbit's own events; a series' `rule` is the domain object, not the stored RRULE line. */
+  events: StoredEvent[];
+  /** Ids and calendar names only: where each event came from. */
+  imports: ImportRecord[];
   tasks: StoredTask[];
 }
 
@@ -33,17 +37,19 @@ export async function exportAccountData(
   actor: Actor | null,
   deps: { profiles: ProfileRepository; areas: LifeAreaRepository } & Pick<
     IntegrationDeps,
-    "connections" | "sources" | "items"
+    "connections" | "sources" | "items" | "events" | "imports"
   >,
   now: Instant,
 ): Promise<AccountExport> {
   const { userId } = requireActor(actor);
   const profile = await getProfile(actor, deps);
-  const [lifeAreas, connections, sources, items] = await Promise.all([
+  const [lifeAreas, connections, sources, items, events, imports] = await Promise.all([
     deps.areas.list(userId),
     deps.connections.list(userId),
     deps.sources.list(userId),
     deps.items.listAll(userId),
+    deps.events.listAll(userId),
+    deps.imports.listAll(userId),
   ]);
   return {
     exportedAt: now,
@@ -55,7 +61,8 @@ export async function exportAccountData(
       lastSyncedAt,
     })),
     calendarSources: sources.map(({ syncToken: _token, etag: _etag, ...source }) => source),
-    events: items.events.map(({ etag: _etag, ...event }) => event),
+    events,
+    imports,
     tasks: items.tasks,
   };
 }

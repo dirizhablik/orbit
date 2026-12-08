@@ -24,7 +24,11 @@ const PROVIDERS = {
     name: "Google Calendar",
     pitch: "Brings in events from the calendars you pick.",
     can: ["See events on the calendars you pick."],
-    cant: ["See calendars you didn't pick", "Change or delete your events", "Read your email"],
+    cant: [
+      "See calendars you didn't pick",
+      "Change or delete anything in Google Calendar",
+      "Read your email",
+    ],
   },
   canvas: {
     name: "Canvas",

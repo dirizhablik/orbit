@@ -33,7 +33,7 @@ test("Connections lists Google and Canvas with what Orbit can and can't do", asy
   const google = page.getByRole("region", { name: "Google Calendar" });
   await expect(google.getByText("Not connected.", { exact: false })).toBeVisible();
   await expect(google.getByText("See events on the calendars you pick.")).toBeVisible();
-  await expect(google.getByText("Change or delete your events")).toBeVisible();
+  await expect(google.getByText("Change or delete anything in Google Calendar")).toBeVisible();
   const canvas = page.getByRole("region", { name: "Canvas" });
   await expect(canvas.getByRole("heading", { name: "Orbit can't" })).toBeVisible();
   await expect(canvas.getByText("Submit or change your work")).toBeVisible();

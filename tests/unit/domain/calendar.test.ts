@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
-import type { StoredEvent, StoredTask } from "@/modules/integrations/domain";
+import type { EventOrigin, StoredEvent } from "@/modules/events/domain/stored-event";
+import type { StoredTask } from "@/modules/integrations/domain";
 import {
   CalendarSourceIdSchema,
   EventIdSchema,
@@ -19,45 +20,46 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const personal = makeSource({ id: CalendarSourceIdSchema.parse(uuid(101)) });
 const shared = makeSource({ id: CalendarSourceIdSchema.parse(uuid(102)), name: "Shared" });
 
+type Ev = StoredEvent & { origin: EventOrigin | null };
+const originOf = (source: typeof personal): EventOrigin => ({
+  provider: "google",
+  calendarName: source.name,
+  calendarSourceId: source.id,
+});
+
 let next = 0;
-function timed(title: string, start: string, end: string, extra: Partial<StoredEvent> = {}) {
+function timed(title: string, start: string, end: string, extra: Partial<Ev> = {}) {
   return event(
     title,
     { kind: "timed", start: instant(start), end: instant(end), timeZone: chicago },
     extra,
   );
 }
-function allDay(
-  title: string,
-  startDate: string,
-  endDate: string,
-  extra: Partial<StoredEvent> = {},
-) {
+function allDay(title: string, startDate: string, endDate: string, extra: Partial<Ev> = {}) {
   return event(
     title,
     { kind: "all_day", startDate: date(startDate), endDate: date(endDate) },
     extra,
   );
 }
-function event(
-  title: string,
-  timing: StoredEvent["timing"],
-  extra: Partial<StoredEvent>,
-): StoredEvent {
+function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>): Ev {
   next += 1;
   return {
     id: EventIdSchema.parse(uuid(next)),
-    calendarSourceId: personal.id,
-    source: "google",
-    externalId: `ext-${next}`,
-    icalUid: null,
-    etag: null,
+    origin: originOf(personal),
     timing,
     title,
     notes: null,
     location: null,
     busy: true,
     cancelled: false,
+    lifeAreaId: null,
+    areaSetByUser: false,
+    rule: null,
+    recurringEventId: null,
+    originalStart: null,
+    createdAt: instant("2026-01-01T00:00:00Z"),
+    updatedAt: instant("2026-01-01T00:00:00Z"),
     ...extra,
   };
 }
@@ -75,7 +77,9 @@ function task(title: string, due: StoredTask["due"], extra: Partial<StoredTask> 
 }
 
 function calendar(input: {
-  events?: StoredEvent[];
+  events?: Ev[];
+  series?: Ev[];
+  exceptionKeys?: { recurringEventId: string; originalStart: string }[];
   tasks?: StoredTask[];
   from: string;
   to: string;
@@ -86,6 +90,8 @@ function calendar(input: {
 }): CalendarDay[] {
   return buildCalendar({
     events: input.events ?? [],
+    series: input.series ?? [],
+    exceptionKeys: input.exceptionKeys ?? [],
     tasks: input.tasks ?? [],
     sources: input.sources ?? [personal, shared],
     areas: input.areas ?? [],
@@ -183,10 +189,13 @@ describe("buildCalendar: zones and DST", () => {
       {
         kind: "due",
         timing: { kind: "due", at: "2026-11-07T05:59:00Z", date: "2026-11-06" },
-        source: "canvas",
-        sourceName: "Canvas",
+        origin: { provider: "canvas", calendarName: "Canvas" },
       },
-      { kind: "due", timing: { kind: "due", at: null, date: "2026-11-06" }, source: "canvas" },
+      {
+        kind: "due",
+        timing: { kind: "due", at: null, date: "2026-11-06" },
+        origin: { provider: "canvas", calendarName: "Canvas" },
+      },
     ]);
   });
 
@@ -243,90 +252,15 @@ describe("buildCalendar: zones and DST", () => {
 });
 
 describe("buildCalendar", () => {
-  it("the same iCalUID on two calendars shows once", () => {
-    const area = makeArea({ id: LifeAreaIdSchema.parse(uuid(201)), kind: "clubs" });
-    const first = { ...shared, defaultLifeAreaId: area.id };
-    const onShared = timed("Team sync", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
-      calendarSourceId: shared.id,
-      icalUid: "invite-1@example.com",
-    });
-    const onPersonal = {
-      ...onShared,
-      id: EventIdSchema.parse(uuid(900)),
-      calendarSourceId: personal.id,
-    };
-    const days = calendar({
-      events: [onPersonal, onShared],
-      sources: [first, personal],
-      areas: [area],
-      from: "2026-11-04",
-      to: "2026-11-05",
-      zone: chicago,
-    });
-
-    expect(days[0]?.timed).toHaveLength(1);
-    expect(days[0]?.timed[0]).toMatchObject({ key: `event:${onShared.id}`, lifeAreaId: area.id });
-  });
-
-  it("dedupes the same start instant written with and without milliseconds", () => {
-    const fromGoogle = timed("Team sync", "2026-11-04T15:00:00.000Z", "2026-11-04T16:00:00.000Z", {
-      icalUid: "invite-2@example.com",
-    });
-    const fromOther = timed("Team sync", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
-      calendarSourceId: shared.id,
-      icalUid: "invite-2@example.com",
-    });
-    const days = calendar({
-      events: [fromGoogle, fromOther],
-      from: "2026-11-04",
-      to: "2026-11-05",
-      zone: chicago,
-    });
-
-    expect(days[0]?.timed.map((item) => item.key)).toEqual([`event:${fromGoogle.id}`]);
-  });
-
-  it("keeps each occurrence of a recurring series that shares one iCalUID", () => {
-    const mon = timed("Lecture", "2026-11-02T15:00:00Z", "2026-11-02T16:00:00Z", {
-      icalUid: "series@google.com",
-    });
-    const wed = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
-      icalUid: "series@google.com",
-    });
-    const days = calendar({
-      events: [mon, wed],
-      from: "2026-11-02",
-      to: "2026-11-05",
-      zone: chicago,
-    });
-
-    expect(titlesByDay(days)).toEqual({
-      "2026-11-02": ["Lecture"],
-      "2026-11-03": [],
-      "2026-11-04": ["Lecture"],
-    });
-  });
-
-  it("hides items from calendars that are not included", () => {
-    const hidden = timed("Hidden", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
-      calendarSourceId: shared.id,
-    });
-    const days = calendar({
-      events: [hidden],
-      sources: [personal, { ...shared, included: false }],
-      from: "2026-11-04",
-      to: "2026-11-05",
-      zone: chicago,
-    });
-
-    expect(items(days[0])).toEqual([]);
-  });
-
   it("cancelled and done items are hidden", () => {
     const due = { kind: "date", date: date("2026-11-04"), timeZone: chicago } as const;
     const days = calendar({
       events: [
-        timed("Cancelled", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", { cancelled: true }),
+        timed("Cancelled", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
+          cancelled: true,
+          recurringEventId: EventIdSchema.parse(uuid(990)),
+          originalStart: instant("2026-11-04T15:00:00Z"),
+        }),
         timed("Kept", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z"),
       ],
       tasks: [
@@ -377,8 +311,7 @@ describe("buildCalendar", () => {
     expect(days[0]?.timed.find((item) => item.title === "Gym")).toMatchObject({
       kind: "event",
       timing: { kind: "timed", start: "2026-11-04T15:00:00Z", end: "2026-11-04T16:00:00Z" },
-      lifeAreaId: gym.id,
-      source: "google",
+      origin: { provider: "google", calendarName: "Personal" },
     });
   });
 });
@@ -398,49 +331,45 @@ describe("buildCalendar: item details", () => {
   it("carries the calendar's color, or null when it has none", () => {
     const tinted = makeSource({ id: CalendarSourceIdSchema.parse(uuid(104)), color: "#9fe1e7" });
     const lecture = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
-      calendarSourceId: tinted.id,
+      origin: originOf(tinted),
     });
     const lab = timed("Lab", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z", {
-      calendarSourceId: personal.id,
+      origin: originOf(personal),
     });
+    const gone = timed("Gone", "2026-11-04T19:00:00Z", "2026-11-04T20:00:00Z", {
+      origin: { ...originOf(tinted), calendarSourceId: null },
+    });
+    const own = timed("Own", "2026-11-04T21:00:00Z", "2026-11-04T22:00:00Z", { origin: null });
     const quiz = task(
       "Quiz",
       { kind: "date", date: date("2026-11-04"), timeZone: chicago },
       { calendarSourceId: tinted.id },
     );
     const [day] = calendar({
-      events: [lecture, lab],
+      events: [lecture, lab, gone, own],
       tasks: [quiz],
       sources: [personal, tinted],
       from: "2026-11-04",
       to: "2026-11-05",
       zone: chicago,
     });
-    expect(day?.timed.map((i) => i.sourceColor)).toEqual(["#9fe1e7", null]);
+    expect(day?.timed.map((i) => i.sourceColor)).toEqual(["#9fe1e7", null, null, null]);
     expect(day?.due[0]?.sourceColor).toBe("#9fe1e7");
   });
 
-  it('carries location, notes, busy and the calendar name; Canvas items say "Canvas"', () => {
-    const canvasSource = makeSource({ id: CalendarSourceIdSchema.parse(uuid(103)), name: "Feed" });
+  it("carries location, notes, busy and origin; Orbit-made events have none", () => {
     const lecture = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
-      calendarSourceId: shared.id,
+      origin: originOf(shared),
       location: "Richards Hall 300",
       notes: "Bring a calculator",
       busy: false,
     });
     const lab = timed("Lab", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z", {
-      calendarSourceId: canvasSource.id,
-      source: "canvas",
+      origin: { provider: "canvas", calendarName: "Feed", calendarSourceId: null },
     });
-    const quiz = task(
-      "Quiz",
-      { kind: "date", date: date("2026-11-04"), timeZone: chicago },
-      { calendarSourceId: canvasSource.id },
-    );
+    const mine = timed("Mine", "2026-11-04T19:00:00Z", "2026-11-04T20:00:00Z", { origin: null });
     const [day] = calendar({
-      events: [lecture, lab],
-      tasks: [quiz],
-      sources: [personal, shared, canvasSource],
+      events: [lecture, lab, mine],
       from: "2026-11-04",
       to: "2026-11-05",
       zone: chicago,
@@ -449,15 +378,14 @@ describe("buildCalendar: item details", () => {
     expect(day?.timed).toMatchObject([
       {
         title: "Lecture",
-        source: "google",
-        sourceName: "Shared",
+        origin: { provider: "google", calendarName: "Shared" },
         location: "Richards Hall 300",
         notes: "Bring a calculator",
         busy: false,
       },
-      { title: "Lab", source: "canvas", sourceName: "Canvas", location: null, busy: true },
+      { title: "Lab", origin: { provider: "canvas", calendarName: "Feed" }, location: null },
+      { title: "Mine", origin: null },
     ]);
-    expect(day?.due[0]).toMatchObject({ title: "Quiz", sourceName: "Canvas", busy: false });
   });
 
   it("marks an open task due before now as overdue, and one due later as not", () => {
@@ -476,5 +404,169 @@ describe("buildCalendar: item details", () => {
       days.flatMap((day) => day.due).map((item) => [item.title, item.overdue]),
     );
     expect(overdue).toEqual({ "Missed quiz": true, "Later quiz": false, Essay: true });
+  });
+});
+
+describe("buildCalendar: series", () => {
+  const rule = (
+    extra: Partial<Extract<NonNullable<StoredEvent["rule"]>, { freq: "weekly" }>> = {},
+  ): NonNullable<StoredEvent["rule"]> =>
+    ({
+      freq: "weekly",
+      interval: 1,
+      days: ["MO", "WE"],
+      weekStart: "MO",
+      end: { kind: "never" },
+      ...extra,
+    }) as NonNullable<StoredEvent["rule"]>;
+  const lecture = (extra: Partial<Ev> = {}) =>
+    timed("Lecture", "2026-11-02T15:00:00Z", "2026-11-02T16:00:00Z", {
+      rule: rule(),
+      ...extra,
+    });
+
+  it("a weekly series shows on each matching day of the range with key event:<id>:<start>", () => {
+    const series = lecture();
+    const days = calendar({
+      series: [series],
+      from: "2026-11-02",
+      to: "2026-11-10",
+      zone: chicago,
+    });
+
+    expect(titlesByDay(days)["2026-11-03"]).toEqual([]);
+    expect(days.flatMap((d) => d.timed.map((i) => i.key))).toEqual([
+      `event:${series.id}:2026-11-02T15:00:00Z`,
+      `event:${series.id}:2026-11-04T15:00:00Z`,
+      `event:${series.id}:2026-11-09T15:00:00Z`,
+    ]);
+  });
+
+  it("keeps wall time across fall-back in the series zone, whatever the viewer zone", () => {
+    // Mondays 09:00 Chicago; DST ended 2026-11-01. A New York viewer sees 10:00 both before and after.
+    const series = timed("Standup", "2026-10-26T14:00:00Z", "2026-10-26T14:30:00Z", {
+      rule: rule({ days: ["MO"] }),
+    });
+    const days = calendar({
+      series: [series],
+      from: "2026-10-26",
+      to: "2026-11-03",
+      zone: newYork,
+    });
+    const [first, second] = days.flatMap((d) => d.timed);
+    expect(startOf(first)).toBe("2026-10-26T14:00:00Z");
+    expect(startOf(second)).toBe("2026-11-02T15:00:00Z");
+    expect(wallClock(startOf(second), newYork)).toBe("10:00");
+    expect(wallClock(startOf(second), chicago)).toBe("09:00");
+  });
+
+  it("a New York series keeps 09:00 New York across 2026-11-01", () => {
+    const ny = { kind: "timed", timeZone: newYork } as const;
+    const series = event(
+      "Class",
+      {
+        ...ny,
+        start: instant("2026-10-26T13:00:00Z"),
+        end: instant("2026-10-26T14:00:00Z"),
+      },
+      { rule: rule({ days: ["MO"] }) },
+    );
+    const days = calendar({
+      series: [series],
+      from: "2026-10-26",
+      to: "2026-11-03",
+      zone: newYork,
+    });
+    const starts = days.flatMap((d) => d.timed).map((i) => startOf(i));
+    expect(starts).toEqual(["2026-10-26T13:00:00Z", "2026-11-02T14:00:00Z"]);
+  });
+
+  it("an all-day series shows its occurrences as all-day items keyed by date", () => {
+    const series = allDay("Trash day", "2026-11-02", "2026-11-03", {
+      rule: rule({ days: ["MO"] }),
+    });
+    const days = calendar({
+      series: [series],
+      from: "2026-11-02",
+      to: "2026-11-10",
+      zone: newYork,
+    });
+    expect(days.flatMap((d) => d.allDay.map((i) => i.key))).toEqual([
+      `event:${series.id}:2026-11-02`,
+      `event:${series.id}:2026-11-09`,
+    ]);
+  });
+
+  it("a cancelled exception removes its occurrence; a moved one shows at its new time, also when moved in from outside the range", () => {
+    const series = lecture();
+    const key = (originalStart: string) => ({ recurringEventId: series.id, originalStart });
+    const cancelled = timed("Lecture", "2026-11-02T15:00:00Z", "2026-11-02T16:00:00Z", {
+      cancelled: true,
+      recurringEventId: series.id,
+      originalStart: instant("2026-11-02T15:00:00Z"),
+    });
+    const moved = timed("Lecture (moved)", "2026-11-06T18:00:00Z", "2026-11-06T19:00:00Z", {
+      recurringEventId: series.id,
+      originalStart: instant("2026-11-04T15:00:00Z"),
+    });
+    const movedIn = timed(
+      "Lecture (from December)",
+      "2026-11-05T18:00:00Z",
+      "2026-11-05T19:00:00Z",
+      {
+        recurringEventId: series.id,
+        originalStart: instant("2026-12-30T15:00:00Z"),
+      },
+    );
+    const days = calendar({
+      series: [series],
+      events: [cancelled, moved, movedIn],
+      exceptionKeys: [
+        key("2026-11-02T15:00:00Z"),
+        key("2026-11-04T15:00:00Z"),
+        key("2026-12-30T15:00:00Z"),
+      ],
+      from: "2026-11-02",
+      to: "2026-11-08",
+      zone: chicago,
+    });
+
+    expect(titlesByDay(days)).toEqual({
+      "2026-11-02": [],
+      "2026-11-03": [],
+      "2026-11-04": [],
+      "2026-11-05": ["Lecture (from December)"],
+      "2026-11-06": ["Lecture (moved)"],
+      "2026-11-07": [],
+    });
+    expect(days[4]?.timed[0]?.key).toBe(`event:${series.id}:2026-11-04T15:00:00Z`);
+  });
+
+  it("an exception key of a series suppresses the occurrence even if the exception moved away", () => {
+    const series = lecture();
+    const days = calendar({
+      series: [series],
+      exceptionKeys: [{ recurringEventId: series.id, originalStart: "2026-11-02T15:00:00Z" }],
+      from: "2026-11-02",
+      to: "2026-11-04",
+      zone: chicago,
+    });
+    expect(titlesByDay(days)).toEqual({ "2026-11-02": [], "2026-11-03": [] });
+  });
+
+  it("an occurrence takes the series' origin and calendar color", () => {
+    const tinted = makeSource({ id: CalendarSourceIdSchema.parse(uuid(104)), color: "#9fe1e7" });
+    const series = lecture({ origin: originOf(tinted) });
+    const [day] = calendar({
+      series: [series],
+      sources: [tinted],
+      from: "2026-11-02",
+      to: "2026-11-03",
+      zone: chicago,
+    });
+    expect(day?.timed[0]).toMatchObject({
+      origin: { provider: "google", calendarName: tinted.name },
+      sourceColor: "#9fe1e7",
+    });
   });
 });

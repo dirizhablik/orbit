@@ -56,24 +56,32 @@ export async function getCalendar(
   actor: Actor | null,
   range: { from: LocalDate; to: LocalDate },
   now: Instant,
-  deps: Pick<IntegrationDeps, "profiles" | "areas" | "connections" | "sources" | "items">,
+  deps: Pick<
+    IntegrationDeps,
+    "profiles" | "areas" | "connections" | "sources" | "items" | "events"
+  >,
 ): Promise<CalendarView> {
   const { userId } = requireActor(actor);
   const { timeZone: zone } = await getProfile(actor, deps);
-  const [areas, connections, sources, { events, tasks }] = await Promise.all([
-    deps.areas.list(userId),
-    deps.connections.list(userId),
-    // All sources, not only included ones: buildCalendar drops the rest itself.
-    deps.sources.list(userId),
-    deps.items.listRange(userId, {
-      start: localMidnightInstant(range.from, zone),
-      end: localMidnightInstant(range.to, zone),
-    }),
-  ]);
+  const window = {
+    start: localMidnightInstant(range.from, zone),
+    end: localMidnightInstant(range.to, zone),
+  };
+  const [areas, connections, sources, { events, series, exceptionKeys }, { tasks }] =
+    await Promise.all([
+      deps.areas.list(userId),
+      deps.connections.list(userId),
+      // All sources, not only included ones: buildCalendar drops the rest itself.
+      deps.sources.list(userId),
+      deps.events.listRange(userId, window),
+      deps.items.listRange(userId, window),
+    ]);
   const googleConnected = connections.some((c) => c.provider === "google");
   return {
     days: buildCalendar({
       events,
+      series,
+      exceptionKeys,
       tasks,
       sources,
       areas,

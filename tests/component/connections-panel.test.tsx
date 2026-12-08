@@ -71,7 +71,7 @@ describe("ConnectionsPanel", () => {
     expect(within(googleRow).getByText("See events on the calendars you pick.")).toBeVisible();
     for (const cant of [
       "See calendars you didn't pick",
-      "Change or delete your events",
+      "Change or delete anything in Google Calendar",
       "Read your email",
     ]) {
       expect(within(googleRow).getByText(cant)).toBeVisible();
