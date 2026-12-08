@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFlip, type FlipFrom } from "@/components/calendar/use-flip";
@@ -13,7 +13,7 @@ function Grid({
   from?: FlipFrom | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFlip(ref, from);
+  useFlip(ref, from, tops); // `tops` stands for the view's days: a new object is new data
   return (
     <div ref={ref}>
       {Object.entries(tops).map(([key, top]) => (
@@ -59,7 +59,10 @@ beforeEach(() => {
   });
   window.matchMedia = ((q: string) => ({ matches: reduced && q.includes("reduce") })) as never;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  delete (window as { ResizeObserver?: unknown }).ResizeObserver;
+});
 
 describe("useFlip", () => {
   it("slides a moved block and leaves an unchanged one", () => {
@@ -113,6 +116,35 @@ describe("useFlip", () => {
     expect(animate).toHaveBeenCalledTimes(1);
     expect(first.play).toHaveBeenCalled();
     expect(first.currentTime).toBe(100);
+  });
+
+  it("a render with the same data measures nothing (a keystroke in the card)", () => {
+    const tops = { gym: 840, db: 900 };
+    const { rerender } = render(<Grid tops={tops} />);
+    const reads = vi.mocked(Element.prototype.getBoundingClientRect).mock.calls.length;
+    rerender(<Grid tops={tops} />);
+    expect(vi.mocked(Element.prototype.getBoundingClientRect).mock.calls.length).toBe(reads);
+  });
+
+  it("after a resize, the next change slides only the block that moved", () => {
+    let resized = () => {};
+    window.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {}
+      disconnect() {}
+    } as never;
+    const tops = { gym: 840, db: 900 };
+    const { rerender, getByTestId } = render(<Grid tops={tops} widths={{ gym: 600, db: 600 }} />);
+    // The window narrowed: the boxes changed, the data didn't.
+    rerender(<Grid tops={tops} widths={{ gym: 300, db: 300 }} />);
+    act(() => resized());
+    expect(animate).not.toHaveBeenCalled();
+    rerender(<Grid tops={{ gym: 960, db: 900 }} widths={{ gym: 300, db: 300 }} />);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.instances[0]).toBe(getByTestId("gym"));
+    expect(animate.mock.calls[0]![0][0].width).toBe("300px");
   });
 
   it("never animates with reduced motion", () => {

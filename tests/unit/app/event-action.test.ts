@@ -46,9 +46,14 @@ beforeEach(() => {
 });
 
 describe("event actions", () => {
-  it("update: returns the undo and refreshes the layout", async () => {
-    updateEvent.mockResolvedValue({ undo: UNDO });
-    expect(await updateEventAction(UPDATE)).toEqual({ ok: true, undo: UNDO });
+  it("update: returns the undo and the time after the write, and refreshes the layout", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000 });
+    updateEvent.mockImplementation(async () => {
+      vi.setSystemTime(2_000); // the write takes a second
+      return { undo: UNDO };
+    });
+    expect(await updateEventAction(UPDATE)).toEqual({ ok: true, savedAt: 2_000, undo: UNDO });
+    vi.useRealTimers();
     expect(updateEvent).toHaveBeenCalledWith(ACTOR, UPDATE, fakeDeps);
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
@@ -59,11 +64,16 @@ describe("event actions", () => {
     undoEdit.mockResolvedValue(undefined);
     expect(await createEventAction({ title: "x" })).toEqual({
       ok: true,
+      savedAt: expect.any(Number),
       id: EVENT_ID,
       undo: { kind: "delete", eventId: EVENT_ID },
     });
-    expect(await deleteEventAction({ target: UPDATE.target })).toEqual({ ok: true, undo: UNDO });
-    expect(await undoEventAction(UNDO)).toEqual({ ok: true });
+    expect(await deleteEventAction({ target: UPDATE.target })).toEqual({
+      ok: true,
+      savedAt: expect.any(Number),
+      undo: UNDO,
+    });
+    expect(await undoEventAction(UNDO)).toEqual({ ok: true, savedAt: expect.any(Number) });
     expect(undoEdit).toHaveBeenCalledWith(ACTOR, UNDO, fakeDeps);
     expect(revalidatePath).toHaveBeenCalledTimes(3);
   });

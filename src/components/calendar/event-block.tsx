@@ -1,6 +1,12 @@
 "use client";
 
-import type { CSSProperties, PointerEvent } from "react";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import {
   addDays,
   wallTimeToInstant,
@@ -34,6 +40,7 @@ const JOIN_PX = 30;
 /** A touch hold this close to a resizable block's bottom (at most a third of it) resizes it. */
 const TOUCH_EDGE_PX = 12;
 const LIFTED = "opacity-40";
+const noSubscribe = () => () => {};
 
 export type BlockDrag = (
   event: PointerEvent<HTMLElement>,
@@ -55,6 +62,7 @@ export function EventBlock({
   zone,
   day,
   drag,
+  dragStore,
   compact = false,
 }: {
   block: PlacedBlock;
@@ -67,11 +75,19 @@ export function EventBlock({
   /** The column's date: a segment continued from the day before can't move. */
   day: LocalDate;
   drag?: BlockDrag;
+  /** The timeline's drag: this block dims while its lifted copy is in flight. */
+  dragStore?: DragStore;
   /** Week columns: smaller type, time above the title. */
   compact?: boolean;
 }) {
   const { select } = useEditor();
   const { item } = block;
+  // From the drag's state, not the DOM node: a block re-made mid-drag (new server days) stays dim.
+  const lifted = useSyncExternalStore(
+    dragStore?.subscribe ?? noSubscribe,
+    () => dragStore?.get()?.lift?.key === item.key,
+    () => false,
+  );
   const timing = item.timing;
   // Only events the server has (a pending create has no ref yet).
   const draggable = drag && item.kind === "event" && item.ref !== null && timing.kind === "timed";
@@ -106,7 +122,10 @@ export function EventBlock({
     <div
       data-flip-key={item.key}
       style={style}
-      className="absolute z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]"
+      className={cn(
+        "absolute z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]",
+        lifted && LIFTED,
+      )}
     >
       <button
         type="button"
@@ -196,6 +215,11 @@ export function useBlockDrag(
   timeFormat: TimeFormat,
 ): BlockDrag {
   const { close, reschedule } = useEditor();
+  // The days of the latest render: server days that arrive mid-drag can bring a new ref.
+  const latest = useRef(days);
+  useLayoutEffect(() => {
+    latest.current = days;
+  });
   return (event, block, mode) => {
     const { item } = block;
     if (item.timing.kind !== "timed") return;
@@ -236,19 +260,15 @@ export function useBlockDrag(
         start,
         end,
         label,
-        lift: { title: item.title, color, touch },
+        lift: { key: item.key, title: item.title, color, touch },
       });
     };
-    const putBack = () => {
-      store.set(null);
-      node.classList.remove(LIFTED);
-    };
+    const putBack = () => store.set(null);
 
     gesture.begin(event, {
       onStart(at, pointerType) {
         touch = pointerType === "touch";
         close();
-        node.classList.add(LIFTED);
         show(at);
       },
       onMove: show,
@@ -262,7 +282,6 @@ export function useBlockDrag(
           Date.parse(next.end) === Date.parse(timing.end)
         )
           return;
-        const day = days.find((d) => d.date === column.dataset.day);
         const newDay = localDateAt(Date.parse(next.start), zone) as LocalDate;
         const text = dropText(
           {
@@ -270,13 +289,15 @@ export function useBlockDrag(
             title: item.title,
             timing: next,
             newDay: newDay === localDateAt(Date.parse(timing.start), zone) ? null : newDay,
-            overlap: day ? firstOverlap(item.key, next, day) : null,
+            // Every loaded day: a timing past midnight may overlap the next day's events.
+            overlap: firstOverlap(item.key, next, latest.current),
           },
           zone,
           timeFormat,
         );
         store.drop = dropped; // read by the next commit only (useFlip), then cleared
-        reschedule(item, next, text);
+        const now = latest.current.flatMap((d) => d.timed).find((i) => i.key === item.key);
+        reschedule(now ?? item, next, text);
       },
       onCancel: putBack,
       onHoldRelease: putBack,

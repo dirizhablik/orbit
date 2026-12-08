@@ -3,17 +3,23 @@ import { rangesOverlap, type LocalDate, type TimeZoneId } from "@/modules/shared
 import type { Timed } from "./drag-geometry";
 import { formatClock, type TimeFormat } from "./format";
 
-/** The first other busy timed event on the day that `timing` overlaps (half-open). */
-export function firstOverlap(key: string, timing: Timed, day: CalendarDay): CalendarItem | null {
+/** The first other busy timed event on the loaded `days` that `timing` overlaps (half-open). */
+export function firstOverlap(
+  key: string,
+  timing: Timed,
+  days: readonly CalendarDay[],
+): CalendarItem | null {
   return (
-    day.timed.find(
-      (i) =>
-        i.key !== key &&
-        i.kind === "event" &&
-        i.busy &&
-        i.timing.kind === "timed" &&
-        rangesOverlap(i.timing, timing),
-    ) ?? null
+    days
+      .flatMap((day) => day.timed)
+      .find(
+        (i) =>
+          i.key !== key &&
+          i.kind === "event" &&
+          i.busy &&
+          i.timing.kind === "timed" &&
+          rangesOverlap(i.timing, timing),
+      ) ?? null
   );
 }
 

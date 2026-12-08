@@ -43,7 +43,14 @@ export function DayTimeline({
   const [dragStore] = useState(createDragStore);
   const scrolledFor = useRef<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  useFlip(content, dragStore.drop);
+  useFlip(content, dragStore.drop, day, start * PX_PER_MINUTE);
+  // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
+  const shownStart = useRef(start);
+  useLayoutEffect(() => {
+    if (scroller.current)
+      scroller.current.scrollTop += (shownStart.current - start) * PX_PER_MINUTE;
+    shownStart.current = start;
+  }, [start]);
   // After useFlip's effect: the drop's rect is for one commit only.
   useLayoutEffect(() => {
     dragStore.clearDrop();
@@ -111,6 +118,7 @@ export function DayTimeline({
               zone={zone}
               day={day.date}
               drag={drag}
+              dragStore={dragStore}
             />
           );
         })}

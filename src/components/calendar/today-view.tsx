@@ -31,6 +31,7 @@ export function TodayView({
   dueItems,
   showDue,
   areas,
+  asOf,
   zone,
   timeFormat,
   windowNotes,
@@ -43,13 +44,15 @@ export function TodayView({
   dueItems: readonly CalendarItem[];
   showDue: boolean;
   areas: readonly LifeArea[];
+  /** When the server read `days` (loadCalendar): saves up to then are in them. */
+  asOf: number;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
-  const [day = serverDay] = usePendingDays([serverDay]);
+  const [day = serverDay] = usePendingDays([serverDay], asOf);
   const start = timelineStart([day], zone);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));

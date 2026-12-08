@@ -3,7 +3,6 @@
 import {
   Suspense,
   createContext,
-  startTransition,
   useContext,
   useEffect,
   useEffectEvent,
@@ -68,8 +67,8 @@ export interface Editor {
   /** Saves any open editor, then saves `timing` for `item`; `text` is the success toast. */
   reschedule(item: CalendarItem, timing: TimingInput, text: string): void;
   withPending(days: readonly CalendarDay[]): CalendarDay[];
-  /** A view got new days from the server; `usePendingDays` calls it. */
-  refreshed(): void;
+  /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
+  refreshed(asOf: number): void;
   zone: TimeZoneId;
   areas: readonly LifeArea[];
 }
@@ -111,11 +110,17 @@ export function EditorProvider({
 }) {
   const [view, setView] = useState<ViewContext>({ zone: "UTC" as TimeZoneId, areas: [] });
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
-  const [state, dispatch] = useReducer(savesReducer, { saves: [], done: null });
+  const [state, dispatch] = useReducer(savesReducer, {
+    saves: [],
+    done: null,
+    asOf: Number.NEGATIVE_INFINITY,
+  });
   // The current editor for handlers: a second close in the same tick must not save twice.
   const current = useRef<EditorState>(CLOSED);
   const opener = useRef<HTMLElement | null>(null);
   const ids = useRef(0);
+  /** Per item key, its last save: the next one waits for it. */
+  const queue = useRef(new Map<string, Promise<unknown>>());
   const { zone, areas } = view;
   const pending = useMemo(() => pendingOf(state.saves), [state.saves]);
 
@@ -127,7 +132,16 @@ export function EditorProvider({
   async function run(save: Save) {
     dispatch({ type: "start", save });
     const send = actions[save.op] as (input: unknown) => ReturnType<EditorActions[Save["op"]]>;
-    const result = await send(save.input).catch(() => ({ ok: false as const }));
+    // One save of an item at a time: they reach the server in order, and two can't race to
+    // make the same exception of a repeating event.
+    const key = save.item?.key;
+    const before = key ? queue.current.get(key) : undefined;
+    const sent: Promise<Awaited<ReturnType<typeof send>> | { ok: false }> = (
+      before ? before.then(() => send(save.input)) : send(save.input)
+    ).catch(() => ({ ok: false as const }));
+    if (key) queue.current.set(key, sent);
+    const result = await sent;
+    if (key && queue.current.get(key) === sent) queue.current.delete(key);
     if (!result.ok) return dispatch({ type: "fail", id: save.id });
     const done =
       save.op !== "undo" && "undo" in result
@@ -137,8 +151,7 @@ export function EditorProvider({
             undo: result.undo,
           }
         : null;
-    // In a transition, so the overlay goes with the refreshed server payload, not a frame before.
-    startTransition(() => dispatch({ type: "succeed", id: save.id, done }));
+    dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
 
@@ -232,7 +245,7 @@ export function EditorProvider({
       start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
     },
     withPending: (days) => applyPending(days, pending, zone),
-    refreshed: () => dispatch({ type: "refreshed" }),
+    refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
     zone,
     areas,
   };
@@ -296,20 +309,14 @@ export function useEditor(): Editor {
 }
 
 /**
- * The server's `days` with unsaved and just-saved changes shown over them. A save leaves the
- * overlay only once new days from the server reach the view, before paint, so the old layout
- * never shows in between.
+ * The server's `days` (read at `asOf`) with unsaved and just-saved changes shown over them. A save
+ * leaves the overlay once a view shows days read after its write, so the old layout never shows.
  */
-export function usePendingDays(days: readonly CalendarDay[]): CalendarDay[] {
+export function usePendingDays(days: readonly CalendarDay[], asOf: number): CalendarDay[] {
   const { withPending, refreshed } = useEditor();
-  const shown = useRef<readonly CalendarDay[] | null>(null);
-  useLayoutEffect(() => {
-    const before = shown.current;
-    shown.current = days;
-    // Server days keep their identity until the server sends new ones.
-    if (before?.length === days.length && before.every((day, i) => day === days[i])) return;
-    refreshed();
-  });
+  const report = useEffectEvent(() => refreshed(asOf));
+  // Before paint: a create's overlay and its server copy never show together.
+  useLayoutEffect(() => report(), [asOf]);
   return withPending(days);
 }
 

@@ -42,6 +42,7 @@ export default async function TodayPage({
       dueItems={dueItems}
       showDue={view.canvasConnected || dueItems.length > 0}
       areas={view.areas}
+      asOf={view.asOf}
       zone={zone}
       timeFormat={profile.preferences.timeFormat}
       // The note is about the shown day, not the 15 days loaded for the Due list.

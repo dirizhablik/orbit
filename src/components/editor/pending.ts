@@ -9,10 +9,11 @@ import {
 import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
 
 /**
- * One save: in flight, failed and waiting for Retry or Dismiss, or saved and still shown until the
- * server's refreshed days reach the view (so the old layout never shows in between).
+ * One save: in flight, failed and waiting for Retry or Dismiss, or saved (`savedAt`, the server's
+ * time after the write) and still shown until a view shows server days read after it, so the old
+ * layout never shows in between.
  */
-export type Save = { id: number; failed: boolean; saved?: true } & (
+export type Save = { id: number; failed: boolean; savedAt?: number } & (
   | {
       op: "update";
       input: { target: EventRef; patch: EventPatch };
@@ -29,13 +30,15 @@ export type Save = { id: number; failed: boolean; saved?: true } & (
 export interface Saves {
   saves: Save[];
   done: { id: number; text: string; undo: Undo } | null;
+  /** The server's time when the newest days a view showed were read. */
+  asOf: number;
 }
 
 export type SaveEvent =
   | { type: "start"; save: Save }
-  | { type: "succeed"; id: number; done: Saves["done"] }
-  /** A view got new days from the server: saved saves are in them now. */
-  | { type: "refreshed" }
+  | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number }
+  /** A view shows server days read at `asOf`: saves written by then are in them. */
+  | { type: "refreshed"; asOf: number }
   | { type: "fail"; id: number }
   | { type: "dismiss" }
   | { type: "hide" };
@@ -53,22 +56,30 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
     case "succeed": {
       // A success toast never replaces a failure toast.
       const failing = saves.some((s) => s.failed);
+      // Days already shown that were read after the write hold it: nothing left to show over them.
+      const shown = event.savedAt <= state.asOf;
       return {
-        saves: saves.map((s) => (s.id === event.id ? { ...s, saved: true as const } : s)),
+        ...state,
+        saves: shown
+          ? saves.filter((s) => s.id !== event.id)
+          : saves.map((s) => (s.id === event.id ? { ...s, savedAt: event.savedAt } : s)),
         done: failing ? state.done : (event.done ?? state.done),
       };
     }
-    case "refreshed":
-      return saves.some((s) => s.saved)
-        ? { ...state, saves: saves.filter((s) => !s.saved) }
-        : state;
+    case "refreshed": {
+      const asOf = Math.max(state.asOf, event.asOf);
+      const kept = saves.filter((s) => s.savedAt === undefined || s.savedAt > asOf);
+      if (asOf === state.asOf && kept.length === saves.length) return state;
+      return { ...state, asOf, saves: kept };
+    }
     case "fail":
       return {
+        ...state,
         saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),
         done: null,
       };
     case "dismiss":
-      return { saves: saves.filter((s) => !s.failed), done: null };
+      return { ...state, saves: saves.filter((s) => !s.failed), done: null };
     case "hide":
       return { ...state, done: null };
   }

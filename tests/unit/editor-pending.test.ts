@@ -82,7 +82,7 @@ describe("applyPending", () => {
 });
 
 describe("saves", () => {
-  const empty: Saves = { saves: [], done: null };
+  const empty: Saves = { saves: [], done: null, asOf: Number.NEGATIVE_INFINITY };
   const update = (id: number, patch: EventPatch, of: CalendarItem = a): Save => ({
     id,
     failed: false,
@@ -98,14 +98,14 @@ describe("saves", () => {
       { type: "start", save: update(1, { title: "X", location: "Lab" }) },
       { type: "fail", id: 1 },
       { type: "start", save: update(2, { title: "Y" }) },
-      { type: "succeed", id: 2, done: null },
-      { type: "refreshed" },
+      { type: "succeed", id: 2, done: null, savedAt: 100 },
+      { type: "refreshed", asOf: 100 },
     );
     expect(state.saves).toEqual([{ ...update(1, { location: "Lab" }), failed: true }]);
     expect(pendingOf(state.saves).updated.get(a.key)).toEqual({ location: "Lab" });
   });
 
-  it("a saved save stays shown until the server's days are refreshed, so nothing flickers back", () => {
+  it("a saved save stays shown until a view shows server days read after it", () => {
     const done = {
       id: 1,
       text: "Event updated",
@@ -113,22 +113,48 @@ describe("saves", () => {
     };
     const saved = run(
       { type: "start", save: update(1, { title: "X" }) },
-      { type: "succeed", id: 1, done },
+      { type: "succeed", id: 1, done, savedAt: 100 },
     );
     expect(pendingOf(saved.saves).updated.get(a.key)).toEqual({ title: "X" });
     expect(saved.done).toEqual(done);
-    const refreshed = savesReducer(saved, { type: "refreshed" });
-    expect(refreshed.saves).toEqual([]);
-    expect(refreshed.done).toEqual(done);
+    // Days read before the write don't have it: it stays, so nothing flickers back.
+    const older = savesReducer(saved, { type: "refreshed", asOf: 99 });
+    expect(pendingOf(older.saves).updated.get(a.key)).toEqual({ title: "X" });
+    const fresh = savesReducer(older, { type: "refreshed", asOf: 100 });
+    expect(fresh.saves).toEqual([]);
+    expect(fresh.done).toEqual(done);
   });
 
-  it("a refresh keeps saves still in flight or failed, and changes nothing when none is saved", () => {
+  it("days read after the write that arrive before the success: the success drops it at once", () => {
+    const state = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "refreshed", asOf: 200 },
+      { type: "succeed", id: 1, done: null, savedAt: 150 },
+    );
+    expect(state.saves).toEqual([]);
+  });
+
+  it("one save's refresh, read before another's write, keeps the other shown", () => {
+    const state = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "start", save: update(2, { title: "Y" }, b) },
+      { type: "succeed", id: 1, done: null, savedAt: 100 },
+      { type: "succeed", id: 2, done: null, savedAt: 120 },
+      { type: "refreshed", asOf: 110 },
+    );
+    expect(state.saves.map((s) => s.id)).toEqual([2]);
+  });
+
+  it("a refresh keeps saves in flight or failed, and returns the same state when nothing changes", () => {
     const state = run(
       { type: "start", save: update(1, { title: "X" }) },
       { type: "start", save: update(2, { title: "Y" }, b) },
       { type: "fail", id: 2 },
+      { type: "refreshed", asOf: 50 },
     );
-    expect(savesReducer(state, { type: "refreshed" })).toBe(state);
+    expect(state.saves.map((s) => s.id)).toEqual([1, 2]);
+    expect(savesReducer(state, { type: "refreshed", asOf: 50 })).toBe(state);
+    expect(savesReducer(state, { type: "refreshed", asOf: 40 })).toBe(state);
   });
 
   it("an older save left with no fields is dropped", () => {

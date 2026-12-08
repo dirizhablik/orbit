@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({
 import { TodayView } from "@/components/calendar/today-view";
 import { WeekView } from "@/components/calendar/week-view";
 import { EditorProvider } from "@/components/editor/editor-provider";
-import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import { addDays, type CalendarItem } from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -53,16 +53,17 @@ function fakeActions() {
   return {
     create: vi.fn(async () => ({
       ok: true as const,
+      savedAt: 0,
       id: ID_3 as never,
       undo: { kind: "delete" as const, eventId: ID_3 as never },
     })),
-    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    undo: vi.fn(async () => ({ ok: true as const })),
+    update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
   };
 }
 
-const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], zone: NY };
+const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], asOf: 0, zone: NY };
 const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
 
 /** Today: 1 px a minute from 8am; the scroller spans y 0 to `height`, the hours scroll under it. */
@@ -93,23 +94,31 @@ function renderToday(items: CalendarItem[], date = DATE, height = 2000) {
 
 function renderWeek(items: CalendarItem[]) {
   const actions = fakeActions();
-  const days: CalendarDay[] = Array.from({ length: 7 }, (_, i) => ({
-    date: addDays(MONDAY, i),
-    allDay: [],
-    timed: addDays(MONDAY, i) === DATE ? items : [],
-    due: [],
-  }));
-  render(
+  const tree = (timed: CalendarItem[], on: LocalDate) => (
     <EditorProvider actions={actions}>
-      <WeekView start={MONDAY} days={days} {...common} />
-    </EditorProvider>,
+      <WeekView
+        start={MONDAY}
+        days={Array.from({ length: 7 }, (_, i) => ({
+          date: addDays(MONDAY, i),
+          allDay: [],
+          timed: addDays(MONDAY, i) === on ? timed : [],
+          due: [],
+        }))}
+        {...common}
+      />
+    </EditorProvider>
   );
+  const { rerender } = render(tree(items, DATE));
   const scroller = screen.getByRole("region", { name: "Week timeline" });
   scroller.scrollTop = 0;
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
     DOMRect.fromRect({ x: 0, y: 0, width: 700, height: 2000 }),
   );
-  return { actions };
+  return {
+    actions,
+    /** The server's days with `next` on `on`. */
+    rerender: (next: CalendarItem[], on: LocalDate) => rerender(tree(next, on)),
+  };
 }
 
 const timeline = () => screen.getByRole("region", { name: "Timeline" }).lastElementChild!;
@@ -235,6 +244,23 @@ describe("Move on Today (mouse)", () => {
   });
 });
 
+describe("Server days during a drag", () => {
+  it("the drop saves against the latest ref: an occurrence that became an exception mid-drag", () => {
+    const ref = {
+      kind: "occurrence",
+      seriesId: ID_1,
+      originalStart: "2026-12-08T19:00:00Z",
+    } as const;
+    const { actions, rerender } = renderToday([{ ...gym, ref: ref as never }]);
+    down(block("Gym"), 370);
+    move(445);
+    const exception = { ...gym, ref: { kind: "event", id: ID_2 as never } as const };
+    rerender([exception]);
+    up(block("Gym"), 445);
+    expect(actions.update).toHaveBeenCalledWith(expect.objectContaining({ target: exception.ref }));
+  });
+});
+
 describe("Resize on Today", () => {
   it("drags Databases' bottom edge down 30 px: only the end changes", async () => {
     const { actions } = renderToday([databases]);
@@ -333,6 +359,21 @@ describe("Move on Week", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Moved Gym to Thu 2pm");
+  });
+
+  it("server days that move Gym mid-drag keep its new block dimmed; the drop undims it", () => {
+    const { rerender } = renderWeek([gym]);
+    const y = 360 * 0.6 + 6;
+    down(block("Gym"), y);
+    pointAt("Thursday, Dec 10");
+    move(y, 400);
+    expect(wrapper("Gym")).toHaveClass("opacity-40");
+    // Another device moved Gym to Wednesday: a new block in another column.
+    const wednesday = { ...gym, timing: timed("2026-12-09T19:00:00Z", "2026-12-09T20:00:00Z") };
+    rerender([wednesday], "2026-12-09" as LocalDate);
+    expect(wrapper("Gym")).toHaveClass("opacity-40");
+    up(block("Gym"), y, 400);
+    expect(wrapper("Gym")).not.toHaveClass("opacity-40");
   });
 
   it("an occurrence moved to Thursday targets its occurrence, not the series", () => {
@@ -436,6 +477,21 @@ describe("Touch", () => {
   });
 });
 
+/** Blocks and the ghost sit at their style's top and height inside the timeline (y 0). */
+function layOutByStyle() {
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const el = this as HTMLElement;
+    if (!el.matches("[data-flip-key], [data-drag-ghost]")) return original.call(this);
+    return DOMRect.fromRect({
+      x: 0,
+      y: parseFloat(el.style.top),
+      width: 300,
+      height: parseFloat(el.style.height),
+    });
+  });
+}
+
 describe("Scroll after a drop", () => {
   beforeEach(() => {
     vi.useFakeTimers({
@@ -483,6 +539,33 @@ describe("Scroll after a drop", () => {
     expect(scroller.scrollTop).toBe(300); // 2pm, 60 px below the top
   });
 
+  it("Today: a block moved before the first hour keeps the view still, and only it slides", () => {
+    const animate = vi.fn();
+    Element.prototype.animate = animate as never;
+    const actions = fakeActions();
+    const today = (items: CalendarItem[]) => (
+      <EditorProvider actions={actions}>
+        <TodayView
+          date={DATE}
+          day={{ date: DATE, allDay: [], timed: items, due: [] }}
+          dueItems={[]}
+          showDue={false}
+          {...common}
+        />
+      </EditorProvider>
+    );
+    layOutByStyle();
+    const { rerender } = render(today([gym, databases]));
+    const scroller = screen.getByRole("region", { name: "Timeline" });
+    scroller.scrollTop = 300;
+    // The server's days after Gym moved to 6am: the timeline now starts at 6am, not 8am.
+    const early = { ...gym, timing: timed("2026-12-08T11:00:00Z", "2026-12-08T12:00:00Z") };
+    rerender(today([early, databases]));
+    expect(scroller.scrollTop).toBe(420); // 120 px more above, so the same hours stay in view
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.instances[0]).toBe(wrapper("Gym"));
+  });
+
   it("Week: moving the first block keeps the scroll; another week still scrolls", () => {
     const actions = fakeActions();
     const week = (start: LocalDate, items: CalendarItem[]) => (
@@ -517,23 +600,6 @@ describe("Scroll after a drop", () => {
 });
 
 describe("FLIP after a drop", () => {
-  /** Blocks and the ghost sit at their style's top and height inside the timeline (y 0). */
-  function layOutByStyle() {
-    const original = Element.prototype.getBoundingClientRect;
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
-      this: Element,
-    ) {
-      const el = this as HTMLElement;
-      if (!el.matches("[data-flip-key], [data-drag-ghost]")) return original.call(this);
-      return DOMRect.fromRect({
-        x: 0,
-        y: parseFloat(el.style.top),
-        width: 300,
-        height: parseFloat(el.style.height),
-      });
-    });
-  }
-
   it("the dropped block starts from where the ghost was", () => {
     const animate = vi.fn();
     Element.prototype.animate = animate as never;

@@ -33,6 +33,7 @@ export function MonthView({
   today,
   days: serverDays,
   areas,
+  asOf,
   zone,
   timeFormat,
   windowNotes,
@@ -41,13 +42,15 @@ export function MonthView({
   today: LocalDate;
   days: readonly CalendarDay[];
   areas: readonly LifeArea[];
+  /** When the server read `days` (loadCalendar): saves up to then are in them. */
+  asOf: number;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
   useEditorContext(zone, areas);
   const { select } = useEditor();
-  const days = usePendingDays(serverDays);
+  const days = usePendingDays(serverDays, asOf);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const monthHref = (first: LocalDate) => `/week?view=month&month=${first.slice(0, 7)}`;

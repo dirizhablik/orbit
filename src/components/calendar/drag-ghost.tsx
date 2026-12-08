@@ -11,7 +11,7 @@ export interface Ghost {
   end: number;
   label: string;
   /** A block being moved or resized: drawn lifted, in its color, instead of the create outline. */
-  lift?: { title: string; color: string; touch: boolean };
+  lift?: { key: string; title: string; color: string; touch: boolean };
 }
 
 export interface DragStore {

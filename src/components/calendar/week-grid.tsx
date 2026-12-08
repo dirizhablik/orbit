@@ -42,7 +42,14 @@ export function WeekGrid({
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
   const content = useRef<HTMLDivElement>(null);
-  useFlip(content, dragStore.drop);
+  useFlip(content, dragStore.drop, days, start * PX_PER_MINUTE);
+  // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
+  const shownStart = useRef(start);
+  useLayoutEffect(() => {
+    if (scroller.current)
+      scroller.current.scrollTop += (shownStart.current - start) * PX_PER_MINUTE;
+    shownStart.current = start;
+  }, [start]);
   // After useFlip's effect: the drop's rect is for one commit only.
   useLayoutEffect(() => {
     dragStore.clearDrop();
@@ -113,6 +120,7 @@ export function WeekGrid({
                     zone={zone}
                     day={day.date}
                     drag={drag}
+                    dragStore={dragStore}
                     compact
                   />
                 );

@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 export interface FlipFrom {
   key: string;
@@ -17,22 +17,56 @@ interface Box {
 const MIN_MOVE = 1;
 
 /**
- * After each commit, blocks (`[data-flip-key]`) whose place in `container` changed slide from the old
- * place to the new one. `from` is where the dropped block was drawn (the ghost); it applies once.
- * No animation on first sight of a key, under reduced motion, or for keys that appear twice.
+ * After a commit with new `data` (the view's days), blocks (`[data-flip-key]`) whose place in
+ * `container` changed slide from the old place to the new one. A commit with the same data measures
+ * nothing, and a resize of the container takes the new places without a slide. `from` is where the
+ * dropped block was drawn (the ghost); it applies once. No animation on first sight of a key, under
+ * reduced motion, or for keys that appear twice. `originY` is the container's top in timeline
+ * pixels (the first hour's minute times px a minute), so a new first hour moves no block.
  */
-export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFrom | null): void {
+export function useFlip(
+  container: RefObject<HTMLElement | null>,
+  from: FlipFrom | null | undefined,
+  data: unknown,
+  originY = 0,
+): void {
   const previous = useRef(new Map<string, Box>());
+  const origin = useRef(originY);
+  useLayoutEffect(() => {
+    origin.current = originY;
+  });
   const usedFrom = useRef<FlipFrom | null>(null);
   const running = useRef(new WeakMap<Element, { animation: Animation; target: Box }>());
+
+  // A resize moves blocks without a commit: take their new places as the ones to slide from.
+  useEffect(() => {
+    const root = container.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const rootRect = root.getBoundingClientRect();
+      for (const el of root.querySelectorAll<HTMLElement>("[data-flip-key]")) {
+        running.current.get(el)?.animation.finish();
+        running.current.delete(el);
+        const r = el.getBoundingClientRect();
+        previous.current.set(el.dataset.flipKey!, {
+          x: r.left - rootRect.left,
+          y: r.top - rootRect.top + origin.current,
+          width: r.width,
+          height: r.height,
+        });
+      }
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [container]);
 
   useLayoutEffect(() => {
     const root = container.current;
     if (!root) return;
-    const origin = root.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
     const relative = (r: DOMRect): Box => ({
-      x: r.left - origin.left,
-      y: r.top - origin.top,
+      x: r.left - rootRect.left,
+      y: r.top - rootRect.top + originY,
       width: r.width,
       height: r.height,
     });
@@ -96,5 +130,5 @@ export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFro
       );
       if (animation) running.current.set(el, { animation, target: box });
     }
-  });
+  }, [container, from, data, originY]);
 }

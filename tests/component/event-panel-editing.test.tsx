@@ -51,12 +51,13 @@ function fakeActions() {
   return {
     create: vi.fn(async () => ({
       ok: true as const,
+      savedAt: 0,
       id: ID_1 as never,
       undo: { kind: "delete" as const, eventId: ID_1 as never },
     })),
-    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    undo: vi.fn(async () => ({ ok: true as const })),
+    update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
   };
 }
 
@@ -73,6 +74,7 @@ function renderToday(items: CalendarItem[] = [lecture]) {
         dueItems={[]}
         showDue={false}
         areas={AREAS}
+        asOf={0}
         zone={NY}
         timeFormat="12h"
         windowNotes={{ before: null, after: null }}
@@ -98,6 +100,7 @@ function renderWeek() {
         now={Date.parse("2026-12-08T13:00:00Z")}
         days={days}
         areas={AREAS}
+        asOf={0}
         zone={NY}
         timeFormat="12h"
         windowNotes={{ before: null, after: null }}

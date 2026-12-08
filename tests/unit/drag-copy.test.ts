@@ -51,10 +51,24 @@ const day: CalendarDay = {
 
 describe("firstOverlap", () => {
   it("finds the first busy timed event, half-open, skipping itself", () => {
-    expect(firstOverlap("X", timed("09:45", "10:15"), day)).toBe(A);
-    expect(firstOverlap("X", timed("10:00", "10:30"), day)).toBe(C);
-    expect(firstOverlap("A", timed("09:00", "09:30"), day)).toBeNull();
-    expect(firstOverlap("X", timed("12:00", "13:00"), day)).toBeNull();
+    expect(firstOverlap("X", timed("09:45", "10:15"), [day])).toBe(A);
+    expect(firstOverlap("X", timed("10:00", "10:30"), [day])).toBe(C);
+    expect(firstOverlap("A", timed("09:00", "09:30"), [day])).toBeNull();
+    expect(firstOverlap("X", timed("12:00", "13:00"), [day])).toBeNull();
+  });
+
+  it("finds one on the next day when the timing crosses midnight", () => {
+    const early = item("F", {
+      timing: {
+        kind: "timed",
+        start: "2026-12-09T05:30:00Z" as Instant, // 00:30 Wednesday in New York
+        end: "2026-12-09T06:30:00Z" as Instant,
+      },
+    });
+    const wednesday: CalendarDay = { ...day, date: "2026-12-09" as LocalDate, timed: [early] };
+    const lateTuesday = timed("23:00", "23:59");
+    lateTuesday.end = "2026-12-09T06:00:00Z" as Instant; // 23:00 Tuesday to 01:00 Wednesday
+    expect(firstOverlap("X", lateTuesday, [day, wednesday])).toBe(early);
   });
 });
 
