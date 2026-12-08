@@ -85,7 +85,7 @@ export interface EventPatch {
   busy?: boolean;
 }
 
-const atLeastOne = (o: object) => Object.keys(o).length > 0;
+const atLeastOne = (o: object) => Object.values(o).some((v) => v !== undefined);
 
 export const EventPatchSchema = z
   .object({
@@ -135,15 +135,16 @@ export type Undo =
   | { kind: "patch"; eventId: EventId; fields: UndoFields }
   | { kind: "restore"; event: RestorableEvent; importId: string | null };
 
-// Stored values are replayed as they were, so no trimming or emptying here.
+// Stored values are replayed as they were: the stored shape only, no edit limits.
+// Imported notes can exceed NOTES_MAX, and an imported location can be "".
 const UndoFieldsSchema = z
   .object({
     title: z.string().min(1).max(TITLE_MAX),
     timing: EventTimingSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
-    location: z.string().max(LOCATION_MAX).nullable(),
+    location: z.string().nullable(),
     meetingLink: MeetingLinkSchema.nullable(),
-    notes: z.string().max(NOTES_MAX).nullable(),
+    notes: z.string().nullable(),
     busy: z.boolean(),
     areaSetByUser: z.boolean(),
     cancelled: z.boolean(),
@@ -157,8 +158,8 @@ const RestorableEventSchema = z
     id: EventIdSchema,
     timing: EventTimingSchema,
     title: z.string().min(1).max(TITLE_MAX),
-    notes: z.string().max(NOTES_MAX).nullable(),
-    location: z.string().max(LOCATION_MAX).nullable(),
+    notes: z.string().nullable(),
+    location: z.string().nullable(),
     meetingLink: MeetingLinkSchema.nullable(),
     busy: z.boolean(),
     cancelled: z.boolean(),

@@ -481,7 +481,8 @@ export function describeRule(rule: RepeatRule, start: EventTiming, zone: TimeZon
       break;
   }
 
-  if (rule.end.kind === "count") return `${text}, ${rule.end.count} times`;
+  if (rule.end.kind === "count")
+    return `${text}, ${rule.end.count === 1 ? "once" : `${rule.end.count} times`}`;
   if (rule.end.kind === "until") {
     const u = LocalDateSchema.safeParse(rule.end.until).success
       ? rule.end.until

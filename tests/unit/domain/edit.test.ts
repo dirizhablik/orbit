@@ -34,6 +34,7 @@ describe("EventPatchSchema", () => {
   const ok = (v: unknown) => EventPatchSchema.safeParse(v);
   it("refuses an empty patch and a blank title", () => {
     expect(ok({}).success).toBe(false);
+    expect(ok({ title: undefined }).success).toBe(false);
     expect(ok({ title: "  " }).success).toBe(false);
   });
   it("turns empty text into null", () => {
@@ -80,6 +81,28 @@ describe("UndoSchema", () => {
   ];
   it.each(cases)("round-trips $kind", (undo) => {
     expect(UndoSchema.parse(undo)).toEqual(undo);
+  });
+  it("replays stored values as they are: long notes, empty location", () => {
+    const stored = { notes: "x".repeat(10_001), location: "", title: " Lunch " };
+    expect(UndoSchema.parse({ kind: "patch", eventId: ID, fields: stored })).toEqual({
+      kind: "patch",
+      eventId: ID,
+      fields: stored,
+    });
+    const restore = { kind: "restore", event: { ...event, ...stored }, importId: null };
+    expect(UndoSchema.parse(restore)).toEqual(restore);
+  });
+  it("refuses a patch whose only key is undefined, and a script link", () => {
+    expect(
+      UndoSchema.safeParse({ kind: "patch", eventId: ID, fields: { title: undefined } }).success,
+    ).toBe(false);
+    expect(
+      UndoSchema.safeParse({
+        kind: "patch",
+        eventId: ID,
+        fields: { meetingLink: "javascript:alert(1)" },
+      }).success,
+    ).toBe(false);
   });
   it("refuses a restore that carries a rule", () => {
     const rule = { freq: "daily", interval: 1, end: { kind: "never" } };

@@ -532,6 +532,7 @@ describe("describeRule", () => {
     [{ freq: "monthly", interval: 3, on: { kind: "day" }, end: never }, "Every 3 months on day 8"],
     [{ freq: "yearly", interval: 1, end: never }, "Yearly on December 8"],
     [weekly(["MO"], 1, { kind: "count", count: 10 }), "Weekly on Monday, 10 times"],
+    [weekly(["MO"], 1, { kind: "count", count: 1 }), "Weekly on Monday, once"],
     [
       {
         freq: "daily",
