@@ -253,7 +253,7 @@ export function useBlockDrag(
       // The timing the ghost last showed, not one re-read from the release point.
       onDrop() {
         const ghost = document.querySelector("[data-drag-ghost]");
-        store.drop = ghost ? { key: item.key, rect: ghost.getBoundingClientRect() } : null;
+        const dropped = ghost ? { key: item.key, rect: ghost.getBoundingClientRect() } : null;
         putBack();
         if (
           Date.parse(next.start) === Date.parse(timing.start) &&
@@ -273,6 +273,7 @@ export function useBlockDrag(
           zone,
           timeFormat,
         );
+        store.drop = dropped; // read by the next commit only (useFlip), then cleared
         reschedule(item, next, text);
       },
       onCancel: putBack,

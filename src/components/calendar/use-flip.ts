@@ -23,7 +23,7 @@ const MIN_MOVE = 1;
 export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFrom | null): void {
   const previous = useRef(new Map<string, Box>());
   const usedFrom = useRef<FlipFrom | null>(null);
-  const running = useRef(new WeakMap<Element, Animation>());
+  const running = useRef(new WeakMap<Element, { animation: Animation; target: Box }>());
 
   useLayoutEffect(() => {
     const root = container.current;
@@ -40,38 +40,57 @@ export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFro
     const fresh = from && from !== usedFrom.current ? from : null;
     usedFrom.current = from ?? usedFrom.current;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const same = (a: Box, b: Box) =>
+      Math.abs(a.x - b.x) < MIN_MOVE &&
+      Math.abs(a.y - b.y) < MIN_MOVE &&
+      Math.abs(a.height - b.height) < MIN_MOVE;
 
     const next = new Map<string, Box>();
     for (const el of els) {
       const key = el.dataset.flipKey!;
       if (seen.get(key) !== 1) continue; // shortcut: an overnight block's two segments aren't animated
-      const old = previous.current.get(key);
-      // Mid-slide, the rect includes the transform: keep the box it is heading to.
-      if (running.current.get(el)?.playState === "running" && old) {
-        next.set(key, old);
+      let was = fresh?.key === key ? relative(fresh.rect) : previous.current.get(key);
+      // Mid-slide: the rect includes the transform. Read where it looks to be, then take the
+      // animation off to measure where it really is.
+      const live = running.current.get(el);
+      let resume: Animation | null = null;
+      if (live?.animation.playState === "running") {
+        if (fresh?.key !== key) was = relative(el.getBoundingClientRect());
+        const at = live.animation.currentTime;
+        live.animation.cancel();
+        const box = relative(el.getBoundingClientRect());
+        if (same(box, live.target)) {
+          // The same destination again (overlay, then server): the slide carries on.
+          live.animation.play();
+          live.animation.currentTime = at;
+          resume = live.animation;
+        }
+        next.set(key, box);
+        if (resume) continue;
+        running.current.delete(el);
+        if (!was || reduced || same(was, box)) continue;
+        play(el, was, box);
         continue;
       }
       const box = relative(el.getBoundingClientRect());
       next.set(key, box);
-      const was = fresh?.key === key ? relative(fresh.rect) : old;
-      if (!was || reduced) continue;
-      const dx = was.x - box.x;
-      const dy = was.y - box.y;
-      if (
-        Math.abs(dx) < MIN_MOVE &&
-        Math.abs(dy) < MIN_MOVE &&
-        Math.abs(was.height - box.height) < MIN_MOVE
-      )
-        continue;
+      if (!was || reduced || same(was, box)) continue;
+      play(el, was, box);
+    }
+    previous.current = next;
+
+    function play(el: HTMLElement, was: Box, box: Box) {
       const animation = el.animate?.(
         [
-          { transform: `translate(${dx}px, ${dy}px)`, height: `${was.height}px` },
+          {
+            transform: `translate(${was.x - box.x}px, ${was.y - box.y}px)`,
+            height: `${was.height}px`,
+          },
           { transform: "none", height: `${box.height}px` },
         ],
         { duration: 480, easing: "cubic-bezier(.16, 1, .3, 1)" },
       );
-      if (animation) running.current.set(el, animation);
+      if (animation) running.current.set(el, { animation, target: box });
     }
-    previous.current = next;
   });
 }

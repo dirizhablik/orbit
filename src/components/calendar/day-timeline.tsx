@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
@@ -44,6 +44,10 @@ export function DayTimeline({
   const scrolledFor = useRef<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
   useFlip(content, dragStore.drop);
+  // After useFlip's effect: the drop's rect is for one commit only.
+  useLayoutEffect(() => {
+    dragStore.clearDrop();
+  });
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, [day], zone, timeFormat);
 

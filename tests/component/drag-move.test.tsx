@@ -68,12 +68,18 @@ const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after:
 /** Today: 1 px a minute from 8am; the scroller spans y 0 to `height`, the hours scroll under it. */
 function renderToday(items: CalendarItem[], date = DATE, height = 2000) {
   const actions = fakeActions();
-  const day: CalendarDay = { date, allDay: [], timed: items, due: [] };
-  render(
+  const tree = (timed: CalendarItem[]) => (
     <EditorProvider actions={actions}>
-      <TodayView date={date} day={day} dueItems={[]} showDue={false} {...common} />
-    </EditorProvider>,
+      <TodayView
+        date={date}
+        day={{ date, allDay: [], timed, due: [] }}
+        dueItems={[]}
+        showDue={false}
+        {...common}
+      />
+    </EditorProvider>
   );
+  const { rerender } = render(tree(items));
   const scroller = screen.getByRole("region", { name: "Timeline" });
   scroller.scrollTop = 0;
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
@@ -82,7 +88,7 @@ function renderToday(items: CalendarItem[], date = DATE, height = 2000) {
   vi.spyOn(timeline(), "getBoundingClientRect").mockImplementation(() =>
     DOMRect.fromRect({ x: 0, y: -scroller.scrollTop, width: 300, height: 960 }),
   );
-  return { actions };
+  return { actions, rerender: (next: CalendarItem[]) => rerender(tree(next)) };
 }
 
 function renderWeek(items: CalendarItem[]) {
@@ -507,5 +513,60 @@ describe("Scroll after a drop", () => {
       week(next, [event(`event:${ID_3}`, "Run", "2026-12-15T19:00:00Z", "2026-12-15T20:00:00Z")]),
     );
     expect(scroller.scrollTop).toBe(176); // 2pm at 0.6 px a minute, 40 px below the top
+  });
+});
+
+describe("FLIP after a drop", () => {
+  /** Blocks and the ghost sit at their style's top and height inside the timeline (y 0). */
+  function layOutByStyle() {
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const el = this as HTMLElement;
+      if (!el.matches("[data-flip-key], [data-drag-ghost]")) return original.call(this);
+      return DOMRect.fromRect({
+        x: 0,
+        y: parseFloat(el.style.top),
+        width: 300,
+        height: parseFloat(el.style.height),
+      });
+    });
+  }
+
+  it("the dropped block starts from where the ghost was", () => {
+    const animate = vi.fn();
+    Element.prototype.animate = animate as never;
+    const { actions } = renderToday([gym]);
+    layOutByStyle();
+    down(block("Gym"), 370);
+    move(445);
+    up(block("Gym"), 445);
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    // The ghost was 60 px tall at the drop spot; the block lands 2 px shorter, in the same place.
+    // Had the old layout been used, it would slide up from 75 px below.
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.instances[0]).toBe(wrapper("Gym"));
+    const [frames] = animate.mock.calls[0]!;
+    expect(frames[0]).toEqual({ transform: "translate(0px, 0px)", height: "60px" });
+    expect(frames[1]).toEqual({ transform: "none", height: "58px" });
+  });
+
+  it("a same-time drop leaves no stale rect for a later move", () => {
+    const animate = vi.fn();
+    Element.prototype.animate = animate as never;
+    const { rerender } = renderToday([gym]);
+    layOutByStyle();
+    rerender([gym]); // measures Gym at its place
+    animate.mockClear();
+    down(block("Gym"), 370);
+    move(376);
+    up(block("Gym"), 376);
+    expect(animate).not.toHaveBeenCalled();
+    const later = event(gym.key, "Gym", "2026-12-08T20:00:00Z", "2026-12-08T21:00:00Z");
+    rerender([later]);
+    // From its previous layout (an hour earlier, 60 px up), not from the ghost.
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.calls[0]![0][0].transform).toBe("translate(0px, -60px)");
   });
 });

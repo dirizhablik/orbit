@@ -22,15 +22,32 @@ function Grid({ tops, from }: { tops: Record<string, number>; from?: FlipFrom | 
 
 const rectOf = (top: number) => ({ left: 0, top, height: 60 }) as DOMRect;
 let animate: ReturnType<typeof vi.fn>;
+/** Tops to report while a block's (mock) animation runs, as the transform would show them. */
+let visual: Record<string, number> = {};
+const cancelled = new Set<unknown>();
 let reduced = false;
 
 beforeEach(() => {
   reduced = false;
-  animate = vi.fn();
+  visual = {};
+  cancelled.clear();
+  animate = vi.fn(() => {
+    const el = animate.mock.contexts.at(-1);
+    const animation = {
+      playState: "running",
+      currentTime: 100,
+      cancel: vi.fn(() => cancelled.add(el)),
+      play: vi.fn(() => cancelled.delete(el)),
+    };
+    return animation;
+  });
   Element.prototype.animate = animate as never;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const style = (this as HTMLElement).style;
-    return rectOf(parseFloat(style.top || "0"));
+    const key = (this as HTMLElement).dataset.flipKey;
+    const top =
+      key && key in visual && !cancelled.has(this) ? visual[key]! : parseFloat(style.top || "0");
+    return rectOf(top);
   });
   window.matchMedia = ((q: string) => ({ matches: reduced && q.includes("reduce") })) as never;
 });
@@ -57,6 +74,28 @@ describe("useFlip", () => {
     expect(animate.mock.calls[0]![0][0].transform).toBe("translate(0px, -30px)");
     rerender(<Grid tops={{ gym: 900 }} from={from} />);
     expect(animate).toHaveBeenCalledTimes(1);
+  });
+
+  it("retargets a block that moves again mid-slide, from where it looks to be", () => {
+    const { rerender } = render(<Grid tops={{ gym: 840 }} />);
+    rerender(<Grid tops={{ gym: 900 }} />);
+    const first = animate.mock.results[0]!.value;
+    visual = { gym: 870 }; // halfway down
+    rerender(<Grid tops={{ gym: 840 }} />); // Undo
+    expect(first.cancel).toHaveBeenCalled();
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(animate.mock.calls[1]![0][0].transform).toBe("translate(0px, 30px)");
+  });
+
+  it("keeps the slide going when the same box is committed again", () => {
+    const { rerender } = render(<Grid tops={{ gym: 840 }} />);
+    rerender(<Grid tops={{ gym: 900 }} />);
+    const first = animate.mock.results[0]!.value;
+    visual = { gym: 870 };
+    rerender(<Grid tops={{ gym: 900 }} />); // the server's commit
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(first.play).toHaveBeenCalled();
+    expect(first.currentTime).toBe(100);
   });
 
   it("never animates with reduced motion", () => {
