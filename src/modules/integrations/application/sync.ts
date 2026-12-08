@@ -9,6 +9,8 @@ import {
 } from "@/modules/shared/domain";
 import {
   canvasItemToDraft,
+  GOOGLE_WINDOW_AHEAD_DAYS,
+  GOOGLE_WINDOW_BACK_DAYS,
   isStale,
   mapGoogleEvent,
   parseCanvasFeedUrl,
@@ -32,8 +34,6 @@ export type SyncDeps = Pick<
 
 const LEASE_SECONDS = 120;
 const DAY_MS = 86_400_000;
-const WINDOW_BACK_DAYS = 56; // 8 weeks
-const WINDOW_AHEAD_DAYS = 182; // 26 weeks
 const WINDOW_REFRESH_DAYS = 7; // a weekly full pull rolls the window forward
 
 /** A failure as a code only, so no title, URL or token can reach storage or logs. */
@@ -198,8 +198,8 @@ async function syncGoogleSource(
 ): Promise<number> {
   const { ownerId } = source;
   const window = {
-    timeMin: shiftDays(now, -WINDOW_BACK_DAYS),
-    timeMax: shiftDays(now, WINDOW_AHEAD_DAYS),
+    timeMin: shiftDays(now, -GOOGLE_WINDOW_BACK_DAYS),
+    timeMax: shiftDays(now, GOOGLE_WINDOW_AHEAD_DAYS),
   };
   const list = (query: { syncToken: string } | typeof window) =>
     deps.google.listEvents(accessToken, source.externalId, query);

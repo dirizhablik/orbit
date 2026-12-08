@@ -537,7 +537,7 @@ describe("integration repositories", () => {
         timed("ends-at-start", "2026-11-01T03:00:00.000Z", "2026-11-01T04:00:00.000Z"),
         timed("starts-at-end", "2026-11-02T05:00:00.000Z", "2026-11-02T06:00:00.000Z"),
         allDay("the-day", "2026-11-01", "2026-11-02"),
-        allDay("day-before", "2026-10-31", "2026-11-01"), // widened; buildAgenda trims it
+        allDay("day-before", "2026-10-31", "2026-11-01"), // widened; buildCalendar trims it
         allDay("week-before", "2026-10-25", "2026-10-26"),
       ],
       NOW,

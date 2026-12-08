@@ -1,30 +1,55 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { AgendaList } from "@/components/agenda/agenda-list";
-import { PageHeader } from "@/components/page-header";
-import { todayRange } from "@/modules/events/domain";
-import { loadAgenda, loadLifeAreas, loadProfileOrSignIn } from "./data";
+import { TodayView } from "@/components/calendar/today-view";
+import { addDays, parseDayParam } from "@/modules/events/domain";
+import { syncWindowNotes } from "@/modules/integrations/domain";
+import { InstantSchema, LocalDateSchema, localDateAt } from "@/modules/shared/domain";
+import { loadCalendar, loadProfileOrSignIn } from "./data";
 
 export const metadata: Metadata = { title: "Today" };
 
 export const instant = false;
 
-export default async function TodayPage() {
+const DUE_DAYS = 7; // Due from Canvas: this many days either side of the shown day
+
+export default async function TodayPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await connection(); // per request: reading the clock below is safe in this server component
   const profile = await loadProfileOrSignIn();
-  const [agenda, areas] = await Promise.all([
-    loadAgenda(todayRange(new Date().getTime(), profile.timeZone)),
-    loadLifeAreas(),
-  ]);
+  const zone = profile.timeZone;
+  const nowMs = new Date().getTime();
+  const now = InstantSchema.parse(new Date(nowMs).toISOString());
+  const today = LocalDateSchema.parse(localDateAt(nowMs, zone));
+  const { date: param } = await searchParams;
+  const date = parseDayParam(typeof param === "string" ? param : undefined, today);
+
+  const view = await loadCalendar(
+    { from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) },
+    now,
+  );
+  const day = view.days.find((d) => d.date === date) ?? { date, allDay: [], timed: [], due: [] };
+  const dueItems = view.days.flatMap((d) => d.due);
+
   return (
-    <>
-      <PageHeader title="Today" />
-      <AgendaList
-        {...agenda}
-        areas={areas}
-        timeFormat={profile.preferences.timeFormat}
-        zone={profile.timeZone}
-      />
-    </>
+    <TodayView
+      date={date}
+      today={today}
+      now={nowMs}
+      day={day}
+      dueItems={dueItems}
+      showDue={view.canvasConnected || dueItems.length > 0}
+      areas={view.areas}
+      zone={zone}
+      timeFormat={profile.preferences.timeFormat}
+      // The note is about the shown day, not the 15 days loaded for the Due list.
+      windowNotes={
+        view.googleConnected
+          ? syncWindowNotes({ from: date, to: addDays(date, 1) }, now, zone)
+          : { before: null, after: null }
+      }
+    />
   );
 }

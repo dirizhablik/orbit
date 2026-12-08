@@ -1,0 +1,103 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
+import { itemColor } from "./color";
+import { EventBlock } from "./event-block";
+import { clockOfMinute, type TimeFormat } from "./format";
+import { NowLine } from "./now-line";
+
+const PX_PER_MINUTE = 1;
+const SCROLL_MARGIN = 60;
+
+/** One day's hours from `start` to midnight, with its timed blocks and the now line. */
+export function DayTimeline({
+  day,
+  start,
+  isToday,
+  zone,
+  timeFormat,
+  areaColors,
+  areaNames,
+}: {
+  day: CalendarDay;
+  start: number;
+  isToday: boolean;
+  zone: TimeZoneId;
+  timeFormat: TimeFormat;
+  areaColors: ReadonlyMap<string, string>;
+  areaNames: ReadonlyMap<string, string>;
+}) {
+  const blocks = layoutDay(day, zone);
+  const empty = day.allDay.length + day.timed.length + day.due.length === 0;
+  const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
+  const firstBlock = blocks[0]?.startMinute;
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // On open: now near the top today, else the first block. The clock is read once, not every minute.
+  useEffect(() => {
+    const target = isToday
+      ? minuteOfDay(InstantSchema.parse(new Date().toISOString()), day.date, zone)
+      : firstBlock;
+    if (scroller.current)
+      scroller.current.scrollTop = Math.max(
+        0,
+        ((target ?? start) - start) * PX_PER_MINUTE - SCROLL_MARGIN,
+      );
+  }, [day.date, isToday, zone, firstBlock, start]);
+
+  return (
+    <section
+      aria-label="Timeline"
+      ref={scroller}
+      // Focusable so keyboard users can scroll an empty day (no blocks to tab to).
+      tabIndex={0}
+      className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-y-auto rounded-[10px] border bg-card"
+    >
+      {empty && (
+        <p className="pointer-events-none sticky top-3 z-[2] -mb-5 h-5 text-center text-sm text-muted-foreground">
+          Nothing planned.
+        </p>
+      )}
+      <div
+        className="relative my-3.5 mr-3.5 ml-16"
+        style={{ height: `${(1440 - start) * PX_PER_MINUTE}px` }}
+      >
+        {hours.map((minute) => (
+          <div
+            key={minute}
+            className="absolute -right-3.5 -left-16 border-t"
+            style={{ top: `${(minute - start) * PX_PER_MINUTE}px` }}
+          >
+            <span className="absolute -top-[9px] left-3 bg-card pr-1.5 text-xs text-muted-foreground">
+              {clockOfMinute(minute, timeFormat)}
+            </span>
+          </div>
+        ))}
+        {blocks.map((block) => {
+          const area = block.item.lifeAreaId;
+          return (
+            <EventBlock
+              key={block.item.key}
+              block={block}
+              start={start}
+              pxPerMinute={PX_PER_MINUTE}
+              color={itemColor(block.item, areaColors)}
+              areaName={(area && areaNames.get(area)) || null}
+              timeFormat={timeFormat}
+              zone={zone}
+            />
+          );
+        })}
+        <NowLine
+          start={start}
+          pxPerMinute={PX_PER_MINUTE}
+          zone={zone}
+          date={day.date}
+          timeFormat={timeFormat}
+        />
+      </div>
+    </section>
+  );
+}

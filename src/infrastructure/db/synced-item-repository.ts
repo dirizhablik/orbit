@@ -178,7 +178,7 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
     }
   }
 
-  /** Date-only rows use the range's UTC dates widened a day each side; buildAgenda trims. */
+  /** Date-only rows use the range's UTC dates widened a day each side; buildCalendar trims. */
   async listRange(
     ownerId: UserId,
     range: InstantRange,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAgenda, todayRange, weekRange, type AgendaDay } from "@/modules/events/domain";
+import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
 import type { StoredEvent, StoredTask } from "@/modules/integrations/domain";
 import {
   CalendarSourceIdSchema,
@@ -74,7 +74,7 @@ function task(title: string, due: StoredTask["due"], extra: Partial<StoredTask> 
   };
 }
 
-function agenda(input: {
+function calendar(input: {
   events?: StoredEvent[];
   tasks?: StoredTask[];
   from: string;
@@ -82,8 +82,9 @@ function agenda(input: {
   zone: TimeZoneId;
   sources?: (typeof personal)[];
   areas?: ReturnType<typeof makeArea>[];
-}): AgendaDay[] {
-  return buildAgenda({
+  now?: string;
+}): CalendarDay[] {
+  return buildCalendar({
     events: input.events ?? [],
     tasks: input.tasks ?? [],
     sources: input.sources ?? [personal, shared],
@@ -91,10 +92,15 @@ function agenda(input: {
     from: date(input.from),
     to: date(input.to),
     zone: input.zone,
+    now: instant(input.now ?? "2026-01-01T00:00:00Z"),
   });
 }
-const titlesByDay = (days: AgendaDay[]) =>
-  Object.fromEntries(days.map((day) => [day.date, day.items.map((item) => item.title)]));
+const items = (day: CalendarDay | undefined) =>
+  day ? [...day.allDay, ...day.timed, ...day.due] : [];
+const titlesByDay = (days: CalendarDay[]) =>
+  Object.fromEntries(days.map((day) => [day.date, items(day).map((item) => item.title)]));
+const startOf = (item: CalendarDay["timed"][number] | undefined) =>
+  item?.timing.kind === "timed" ? item.timing.start : null;
 const wallClock = (at: string | null, timeZone: string) =>
   new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -103,12 +109,12 @@ const wallClock = (at: string | null, timeZone: string) =>
     hourCycle: "h23",
   }).format(Date.parse(at ?? ""));
 
-describe("buildAgenda: zones and DST", () => {
+describe("buildCalendar: zones and DST", () => {
   it("a 9:00 Chicago event in the week DST ends shows at 10:00 for a New York viewer", () => {
     // DST ended in the US on 2026-11-01: 9:00 Chicago is 14:00Z before it and 15:00Z after.
     const before = timed("Standup", "2026-10-30T14:00:00Z", "2026-10-30T14:30:00Z");
     const after = timed("Standup", "2026-11-02T15:00:00Z", "2026-11-02T15:30:00Z");
-    const days = agenda({
+    const days = calendar({
       events: [before, after],
       from: "2026-10-30",
       to: "2026-11-03",
@@ -128,15 +134,15 @@ describe("buildAgenda: zones and DST", () => {
       "2026-11-02": ["Standup"],
     });
     for (const day of [days[0], days[3]]) {
-      const [item] = day?.items ?? [];
-      expect(wallClock(item?.start ?? null, newYork)).toBe("10:00");
-      expect(wallClock(item?.start ?? null, chicago)).toBe("09:00");
+      const [item] = day?.timed ?? [];
+      expect(wallClock(startOf(item), newYork)).toBe("10:00");
+      expect(wallClock(startOf(item), chicago)).toBe("09:00");
     }
   });
 
   it("a multi-day all-day event appears on each day it spans, honouring the exclusive end", () => {
     const trip = allDay("Fall break trip", "2026-11-05", "2026-11-08");
-    const days = agenda({ events: [trip], from: "2026-11-04", to: "2026-11-09", zone: newYork });
+    const days = calendar({ events: [trip], from: "2026-11-04", to: "2026-11-09", zone: newYork });
 
     expect(titlesByDay(days)).toEqual({
       "2026-11-04": [],
@@ -145,11 +151,9 @@ describe("buildAgenda: zones and DST", () => {
       "2026-11-07": ["Fall break trip"],
       "2026-11-08": [],
     });
-    expect(days[1]?.items[0]).toMatchObject({
+    expect(days[1]?.allDay[0]).toMatchObject({
       kind: "event",
-      allDay: true,
-      start: null,
-      end: null,
+      timing: { kind: "all_day", startDate: "2026-11-05", endDate: "2026-11-08" },
     });
   });
 
@@ -164,7 +168,7 @@ describe("buildAgenda: zones and DST", () => {
       date: date("2026-11-06"),
       timeZone: newYork,
     });
-    const days = agenda({
+    const days = calendar({
       tasks: [pset, reading],
       from: "2026-11-06",
       to: "2026-11-08",
@@ -175,16 +179,21 @@ describe("buildAgenda: zones and DST", () => {
       "2026-11-06": ["Problem Set 7 [MATH-221-01]", "Reading response"],
       "2026-11-07": [],
     });
-    expect(days[0]?.items).toMatchObject([
-      { kind: "due", allDay: false, start: "2026-11-07T05:59:00Z", end: null, source: "canvas" },
-      { kind: "due", allDay: false, start: null, end: null, source: "canvas" },
+    expect(days[0]?.due).toMatchObject([
+      {
+        kind: "due",
+        timing: { kind: "due", at: "2026-11-07T05:59:00Z", date: "2026-11-06" },
+        source: "canvas",
+        sourceName: "Canvas",
+      },
+      { kind: "due", timing: { kind: "due", at: null, date: "2026-11-06" }, source: "canvas" },
     ]);
   });
 
   it("a timed event spanning midnight appears on each local day it touches", () => {
     const party = timed("Late show", "2026-11-03T04:00:00Z", "2026-11-03T06:00:00Z");
     const endsAtMidnight = timed("Evening class", "2026-11-03T04:00:00Z", "2026-11-03T05:00:00Z");
-    const days = agenda({
+    const days = calendar({
       events: [party, endsAtMidnight],
       from: "2026-11-02",
       to: "2026-11-04",
@@ -201,7 +210,7 @@ describe("buildAgenda: zones and DST", () => {
     // 2026-11-01 in New York runs 04:00Z to 05:00Z on 2 November; 01:00-02:00 happens twice.
     const repeated = timed("Night shift", "2026-11-01T06:30:00Z", "2026-11-01T06:45:00Z"); // 01:30 EST
     const late = timed("Late call", "2026-11-02T04:30:00Z", "2026-11-02T04:45:00Z"); // 23:30 EST
-    const days = agenda({
+    const days = calendar({
       events: [late, repeated],
       from: "2026-10-31",
       to: "2026-11-03",
@@ -219,7 +228,7 @@ describe("buildAgenda: zones and DST", () => {
     // 2026-03-08 in New York starts at 05:00Z and ends at 04:00Z on 9 March.
     const early = timed("Early run", "2026-03-08T07:30:00Z", "2026-03-08T08:00:00Z");
     const late = timed("Late call", "2026-03-09T03:30:00Z", "2026-03-09T04:30:00Z");
-    const days = agenda({
+    const days = calendar({
       events: [early, late],
       from: "2026-03-08",
       to: "2026-03-10",
@@ -233,7 +242,7 @@ describe("buildAgenda: zones and DST", () => {
   });
 });
 
-describe("buildAgenda", () => {
+describe("buildCalendar", () => {
   it("the same iCalUID on two calendars shows once", () => {
     const area = makeArea({ id: LifeAreaIdSchema.parse(uuid(201)), kind: "clubs" });
     const first = { ...shared, defaultLifeAreaId: area.id };
@@ -246,7 +255,7 @@ describe("buildAgenda", () => {
       id: EventIdSchema.parse(uuid(900)),
       calendarSourceId: personal.id,
     };
-    const days = agenda({
+    const days = calendar({
       events: [onPersonal, onShared],
       sources: [first, personal],
       areas: [area],
@@ -255,8 +264,8 @@ describe("buildAgenda", () => {
       zone: chicago,
     });
 
-    expect(days[0]?.items).toHaveLength(1);
-    expect(days[0]?.items[0]).toMatchObject({ key: `event:${onShared.id}`, lifeAreaId: area.id });
+    expect(days[0]?.timed).toHaveLength(1);
+    expect(days[0]?.timed[0]).toMatchObject({ key: `event:${onShared.id}`, lifeAreaId: area.id });
   });
 
   it("dedupes the same start instant written with and without milliseconds", () => {
@@ -267,14 +276,14 @@ describe("buildAgenda", () => {
       calendarSourceId: shared.id,
       icalUid: "invite-2@example.com",
     });
-    const days = agenda({
+    const days = calendar({
       events: [fromGoogle, fromOther],
       from: "2026-11-04",
       to: "2026-11-05",
       zone: chicago,
     });
 
-    expect(days[0]?.items.map((item) => item.key)).toEqual([`event:${fromGoogle.id}`]);
+    expect(days[0]?.timed.map((item) => item.key)).toEqual([`event:${fromGoogle.id}`]);
   });
 
   it("keeps each occurrence of a recurring series that shares one iCalUID", () => {
@@ -284,7 +293,7 @@ describe("buildAgenda", () => {
     const wed = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
       icalUid: "series@google.com",
     });
-    const days = agenda({
+    const days = calendar({
       events: [mon, wed],
       from: "2026-11-02",
       to: "2026-11-05",
@@ -302,7 +311,7 @@ describe("buildAgenda", () => {
     const hidden = timed("Hidden", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
       calendarSourceId: shared.id,
     });
-    const days = agenda({
+    const days = calendar({
       events: [hidden],
       sources: [personal, { ...shared, included: false }],
       from: "2026-11-04",
@@ -310,12 +319,12 @@ describe("buildAgenda", () => {
       zone: chicago,
     });
 
-    expect(days[0]?.items).toEqual([]);
+    expect(items(days[0])).toEqual([]);
   });
 
   it("cancelled and done items are hidden", () => {
     const due = { kind: "date", date: date("2026-11-04"), timeZone: chicago } as const;
-    const days = agenda({
+    const days = calendar({
       events: [
         timed("Cancelled", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", { cancelled: true }),
         timed("Kept", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z"),
@@ -334,17 +343,18 @@ describe("buildAgenda", () => {
   });
 
   it("days with nothing are present and empty", () => {
-    expect(agenda({ from: "2026-12-30", to: "2027-01-02", zone: chicago })).toEqual([
-      { date: "2026-12-30", items: [] },
-      { date: "2026-12-31", items: [] },
-      { date: "2027-01-01", items: [] },
+    const empty = { allDay: [], timed: [], due: [] };
+    expect(calendar({ from: "2026-12-30", to: "2027-01-02", zone: chicago })).toEqual([
+      { date: "2026-12-30", ...empty },
+      { date: "2026-12-31", ...empty },
+      { date: "2027-01-01", ...empty },
     ]);
-    expect(agenda({ from: "2026-12-30", to: "2026-12-30", zone: chicago })).toEqual([]);
+    expect(calendar({ from: "2026-12-30", to: "2026-12-30", zone: chicago })).toEqual([]);
   });
 
-  it("all-day before timed before date-only due", () => {
+  it("puts all-day, timed and due items in their own buckets", () => {
     const gym = makeArea({ id: LifeAreaIdSchema.parse(uuid(301)), kind: "fitness" });
-    const days = agenda({
+    const days = calendar({
       events: [
         timed("Gym", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z"),
         timed("Breakfast", "2026-11-04T13:00:00Z", "2026-11-04T14:00:00Z"),
@@ -360,78 +370,111 @@ describe("buildAgenda", () => {
       zone: chicago,
     });
 
-    expect(titlesByDay(days)).toEqual({
-      "2026-11-04": ["Reading day", "Breakfast", "Quiz", "Gym", "Essay"],
-    });
-    expect(days[0]?.items.find((item) => item.title === "Gym")).toMatchObject({
+    const titles = (list: CalendarDay["timed"] = []) => list.map((item) => item.title);
+    expect(titles(days[0]?.allDay)).toEqual(["Reading day"]);
+    expect(titles(days[0]?.timed)).toEqual(["Breakfast", "Gym"]);
+    expect(titles(days[0]?.due)).toEqual(["Quiz", "Essay"]);
+    expect(days[0]?.timed.find((item) => item.title === "Gym")).toMatchObject({
       kind: "event",
-      allDay: false,
-      start: "2026-11-04T15:00:00Z",
-      end: "2026-11-04T16:00:00Z",
+      timing: { kind: "timed", start: "2026-11-04T15:00:00Z", end: "2026-11-04T16:00:00Z" },
       lifeAreaId: gym.id,
       source: "google",
     });
   });
 });
 
-describe("todayRange and weekRange", () => {
-  const tokyo = zone("Asia/Tokyo");
-  const at = (iso: string) => Date.parse(iso);
+describe("buildCalendar: item details", () => {
+  it("a timed event from Fri 22:00 to Sat 01:00 is in both days' timed lists", () => {
+    // Fri Nov 6 22:00 to Sat Nov 7 01:00 in New York (EST, UTC-5).
+    const party = timed("Showcase afterparty", "2026-11-07T03:00:00Z", "2026-11-07T06:00:00Z");
+    const days = calendar({ events: [party], from: "2026-11-06", to: "2026-11-08", zone: newYork });
 
-  it("today is the profile zone's date, not the server's", () => {
-    // 03:00 UTC on Dec 5 is still Dec 4 in New York and already midday Dec 5 in Tokyo.
-    expect(todayRange(at("2026-12-05T03:00:00Z"), newYork)).toEqual({
-      from: date("2026-12-04"),
-      to: date("2026-12-05"),
-    });
-    expect(todayRange(at("2026-12-05T03:00:00Z"), tokyo)).toEqual({
-      from: date("2026-12-05"),
-      to: date("2026-12-06"),
-    });
+    expect(days.map((day) => day.timed.map((item) => item.title))).toEqual([
+      ["Showcase afterparty"],
+      ["Showcase afterparty"],
+    ]);
   });
 
-  it("today crosses the end of the month and year", () => {
-    expect(todayRange(at("2026-12-31T20:00:00Z"), newYork)).toEqual({
-      from: date("2026-12-31"),
-      to: date("2027-01-01"),
+  it("carries the calendar's color, or null when it has none", () => {
+    const tinted = makeSource({ id: CalendarSourceIdSchema.parse(uuid(104)), color: "#9fe1e7" });
+    const lecture = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
+      calendarSourceId: tinted.id,
     });
+    const lab = timed("Lab", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z", {
+      calendarSourceId: personal.id,
+    });
+    const quiz = task(
+      "Quiz",
+      { kind: "date", date: date("2026-11-04"), timeZone: chicago },
+      { calendarSourceId: tinted.id },
+    );
+    const [day] = calendar({
+      events: [lecture, lab],
+      tasks: [quiz],
+      sources: [personal, tinted],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+    expect(day?.timed.map((i) => i.sourceColor)).toEqual(["#9fe1e7", null]);
+    expect(day?.due[0]?.sourceColor).toBe("#9fe1e7");
   });
 
-  it("today is one local day across spring-forward and fall-back", () => {
-    expect(todayRange(at("2026-03-08T12:00:00Z"), newYork)).toEqual({
-      from: date("2026-03-08"),
-      to: date("2026-03-09"),
+  it('carries location, notes, busy and the calendar name; Canvas items say "Canvas"', () => {
+    const canvasSource = makeSource({ id: CalendarSourceIdSchema.parse(uuid(103)), name: "Feed" });
+    const lecture = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
+      calendarSourceId: shared.id,
+      location: "Richards Hall 300",
+      notes: "Bring a calculator",
+      busy: false,
     });
-    expect(todayRange(at("2026-11-01T06:30:00Z"), newYork)).toEqual({
-      from: date("2026-11-01"),
-      to: date("2026-11-02"),
+    const lab = timed("Lab", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z", {
+      calendarSourceId: canvasSource.id,
+      source: "canvas",
     });
+    const quiz = task(
+      "Quiz",
+      { kind: "date", date: date("2026-11-04"), timeZone: chicago },
+      { calendarSourceId: canvasSource.id },
+    );
+    const [day] = calendar({
+      events: [lecture, lab],
+      tasks: [quiz],
+      sources: [personal, shared, canvasSource],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+
+    expect(day?.timed).toMatchObject([
+      {
+        title: "Lecture",
+        source: "google",
+        sourceName: "Shared",
+        location: "Richards Hall 300",
+        notes: "Bring a calculator",
+        busy: false,
+      },
+      { title: "Lab", source: "canvas", sourceName: "Canvas", location: null, busy: true },
+    ]);
+    expect(day?.due[0]).toMatchObject({ title: "Quiz", sourceName: "Canvas", busy: false });
   });
 
-  it("the week starts on Monday or Sunday per the preference", () => {
-    // Saturday Dec 5, 2026.
-    const now = at("2026-12-05T15:00:00Z");
-    expect(weekRange(now, newYork, "monday")).toEqual({
-      from: date("2026-11-30"),
-      to: date("2026-12-07"),
+  it("marks an open task due before now as overdue, and one due later as not", () => {
+    const missed = task("Missed quiz", { kind: "instant", at: instant("2026-11-04T14:00:00Z") });
+    const later = task("Later quiz", { kind: "instant", at: instant("2026-11-04T20:00:00Z") });
+    const dateOnly = task("Essay", { kind: "date", date: date("2026-11-03"), timeZone: chicago });
+    const days = calendar({
+      tasks: [missed, later, dateOnly],
+      from: "2026-11-03",
+      to: "2026-11-05",
+      zone: chicago,
+      now: "2026-11-04T15:00:00Z",
     });
-    expect(weekRange(now, newYork, "sunday")).toEqual({
-      from: date("2026-11-29"),
-      to: date("2026-12-06"),
-    });
-  });
 
-  it("a Sunday is the last day of a Monday week and the first of a Sunday week", () => {
-    const sunday = at("2026-12-06T15:00:00Z");
-    expect(weekRange(sunday, newYork, "monday").from).toBe("2026-11-30");
-    expect(weekRange(sunday, newYork, "sunday").from).toBe("2026-12-06");
-  });
-
-  it("a week spans the year end and the zone's date decides the week", () => {
-    // Monday Jan 4 2027, 02:00 UTC: still Sunday Jan 3 in New York.
-    expect(weekRange(at("2027-01-04T02:00:00Z"), newYork, "monday")).toEqual({
-      from: date("2026-12-28"),
-      to: date("2027-01-04"),
-    });
+    const overdue = Object.fromEntries(
+      days.flatMap((day) => day.due).map((item) => [item.title, item.overdue]),
+    );
+    expect(overdue).toEqual({ "Missed quiz": true, "Later quiz": false, Essay: true });
   });
 });

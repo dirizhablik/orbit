@@ -1,0 +1,111 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
+import { itemColor } from "./color";
+import { EventBlock } from "./event-block";
+import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
+import { NowLine } from "./now-line";
+
+const PX_PER_MINUTE = 0.6;
+const SCROLL_MARGIN = 40;
+
+/** Seven day columns of timed blocks under shared hour labels, the now line in today's column. */
+export function WeekGrid({
+  days,
+  start,
+  zone,
+  timeFormat,
+  areaColors,
+  areaNames,
+}: {
+  days: readonly CalendarDay[];
+  start: number;
+  zone: TimeZoneId;
+  timeFormat: TimeFormat;
+  areaColors: ReadonlyMap<string, string>;
+  areaNames: ReadonlyMap<string, string>;
+}) {
+  const columns = days.map((day) => ({ day, blocks: layoutDay(day, zone) }));
+  const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
+  const height = (1440 - start) * PX_PER_MINUTE;
+  const firstBlock = Math.min(...columns.flatMap(({ blocks }) => blocks.map((b) => b.startMinute)));
+  const scroller = useRef<HTMLDivElement>(null);
+  const weekKey = days[0]?.date;
+
+  // On open: now near the top in the current week, else the earliest block. Read the clock once.
+  useEffect(() => {
+    const nowMs = new Date().getTime();
+    const today = days.find((d) => d.date === localDateAt(nowMs, zone))?.date;
+    const target = today
+      ? minuteOfDay(InstantSchema.parse(new Date(nowMs).toISOString()), today, zone)
+      : Number.isFinite(firstBlock)
+        ? firstBlock
+        : start;
+    if (scroller.current)
+      scroller.current.scrollTop = Math.max(0, (target - start) * PX_PER_MINUTE - SCROLL_MARGIN);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run per week, not per render
+  }, [weekKey, zone, firstBlock, start]);
+
+  return (
+    <div
+      ref={scroller}
+      tabIndex={0}
+      aria-label="Week timeline"
+      role="region"
+      className="max-h-[calc(100dvh-17rem)] min-h-72 overflow-y-auto"
+    >
+      <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] pt-2">
+        <div className="relative" style={{ height }}>
+          {hours.map((minute) => (
+            <span
+              key={minute}
+              className="absolute left-2.5 -translate-y-1/2 text-[11px] text-muted-foreground"
+              style={{ top: (minute - start) * PX_PER_MINUTE }}
+            >
+              {minute === start ? "" : clockOfMinute(minute, timeFormat)}
+            </span>
+          ))}
+        </div>
+        {columns.map(({ day, blocks }) => (
+          <div
+            key={day.date}
+            role="group"
+            aria-label={formatDayTitle(day.date)}
+            className="relative border-l bg-[repeating-linear-gradient(to_bottom,var(--border)_0_1px,transparent_1px_36px)]"
+            style={{ height }}
+          >
+            {/* 10px on the right keeps same-time blocks on neighbouring days apart. */}
+            <div className="absolute inset-y-0 right-2.5 left-0.5">
+              {blocks.map((block) => {
+                const area = block.item.lifeAreaId;
+                return (
+                  <EventBlock
+                    key={block.item.key}
+                    block={block}
+                    start={start}
+                    pxPerMinute={PX_PER_MINUTE}
+                    color={itemColor(block.item, areaColors)}
+                    areaName={(area && areaNames.get(area)) || null}
+                    timeFormat={timeFormat}
+                    zone={zone}
+                    compact
+                  />
+                );
+              })}
+            </div>
+            <NowLine
+              start={start}
+              pxPerMinute={PX_PER_MINUTE}
+              zone={zone}
+              date={day.date}
+              timeFormat={timeFormat}
+              showLabel={false}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

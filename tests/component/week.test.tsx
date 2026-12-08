@@ -1,0 +1,170 @@
+import { render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MonthView } from "@/components/calendar/month-grid";
+import { WeekView } from "@/components/calendar/week-view";
+import {
+  addDays,
+  monthGridRange,
+  parseWeekParam,
+  type CalendarDay,
+  type CalendarItem,
+} from "@/modules/events/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+
+const NY = "America/New_York" as TimeZoneId;
+const TODAY = "2026-12-07" as LocalDate; // a Monday
+
+const item = (over: Partial<CalendarItem>): CalendarItem => ({
+  key: over.key ?? over.title ?? "x",
+  kind: "event",
+  title: "x",
+  timing: { kind: "all_day", startDate: TODAY, endDate: "2026-12-08" as LocalDate },
+  lifeAreaId: null,
+  source: "google",
+  sourceName: "Personal",
+  sourceColor: null,
+  location: null,
+  notes: null,
+  busy: true,
+  overdue: false,
+  ...over,
+});
+const emptyDays = (from: LocalDate, count: number): CalendarDay[] =>
+  Array.from({ length: count }, (_, i) => ({
+    date: addDays(from, i),
+    allDay: [],
+    timed: [],
+    due: [],
+  }));
+
+function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () => {}) {
+  const days = emptyDays(start, 7);
+  edit(days);
+  return render(
+    <WeekView
+      start={start}
+      today={TODAY}
+      now={Date.now()}
+      days={days}
+      areas={[]}
+      zone={NY}
+      timeFormat="12h"
+      windowNotes={{ before: null, after: null }}
+    />,
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(new Date("2026-12-07T15:20:00Z"));
+});
+afterEach(() => vi.useRealTimers());
+
+describe("WeekView", () => {
+  it("a Wednesday ?start= shows the week from Monday", () => {
+    renderWeek(parseWeekParam("2026-12-09", TODAY, "monday"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Dec 7 – Dec 13");
+    const days = screen.getAllByRole("link", { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+$/ });
+    expect(days.map((d) => d.textContent)).toEqual([
+      "Mon7",
+      "Tue8",
+      "Wed9",
+      "Thu10",
+      "Fri11",
+      "Sat12",
+      "Sun13",
+    ]);
+  });
+
+  it("a 10h day header is red and the sentence says it is heavy", () => {
+    renderWeek(TODAY, (days) => {
+      days[1]!.timed.push(
+        item({
+          title: "Lab shift",
+          timing: {
+            kind: "timed",
+            start: "2026-12-08T13:00:00Z" as Instant,
+            end: "2026-12-08T23:00:00Z" as Instant,
+          },
+        }),
+      );
+    });
+    expect(screen.getByText("10h planned")).toHaveClass("text-destructive");
+    // Screen readers hear which day a block is on.
+    const tuesday = screen.getByRole("group", { name: "Tuesday, Dec 8" });
+    expect(within(tuesday).getByRole("button", { name: /^Lab shift/ })).toBeInTheDocument();
+    expect(screen.getByText(/Tuesday is heavy\./)).toBeInTheDocument();
+  });
+
+  it('the top row shows "Missed: …" for an overdue item', () => {
+    renderWeek(TODAY, (days) => {
+      days[0]!.due.push(
+        item({
+          kind: "due",
+          title: "Reading quiz",
+          source: "canvas",
+          sourceName: "Canvas",
+          sourceColor: null,
+          busy: false,
+          overdue: true,
+          timing: { kind: "due", at: "2026-12-07T14:00:00Z" as Instant, date: TODAY },
+        }),
+      );
+      days[3]!.due.push(
+        item({
+          kind: "due",
+          title: "Problem set",
+          source: "canvas",
+          sourceName: "Canvas",
+          sourceColor: null,
+          busy: false,
+          timing: { kind: "due", at: null, date: "2026-12-10" as LocalDate },
+        }),
+      );
+    });
+    expect(screen.getByRole("button", { name: "Missed: Reading quiz" })).toHaveClass(
+      "text-destructive",
+    );
+    expect(screen.getByRole("button", { name: "Due: Problem set" })).toBeInTheDocument();
+  });
+
+  it('an empty week says "Nothing planned." instead of naming every day', () => {
+    renderWeek(TODAY);
+    expect(screen.getByText("Nothing planned.")).toBeInTheDocument();
+    expect(screen.queryByText(/are open\./)).toBeNull();
+  });
+
+  it("a day name links to Today for that date", () => {
+    renderWeek(TODAY);
+    expect(screen.getByRole("link", { name: "Tue 8" })).toHaveAttribute(
+      "href",
+      "/?date=2026-12-08",
+    );
+  });
+});
+
+describe("MonthView", () => {
+  it('Month shows at most 3 big items per day, then "2 more"', () => {
+    const month = "2026-12-01" as LocalDate;
+    const range = monthGridRange(month, "monday");
+    const days = emptyDays(range.from, 35);
+    const tenth = days.find((d) => d.date === "2026-12-10")!;
+    for (const title of ["Exam 1", "Exam 2", "Exam 3", "Exam 4", "Exam 5"])
+      tenth.allDay.push(item({ title }));
+    render(
+      <MonthView
+        month={month}
+        today={TODAY}
+        days={days}
+        areas={[]}
+        windowNotes={{ before: null, after: null }}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("December 2026");
+    const cell = screen.getByRole("link", { name: /^Thursday, Dec 10/ });
+    expect(within(cell).getByText("Exam 3")).toBeInTheDocument();
+    expect(within(cell).queryByText("Exam 4")).toBeNull();
+    expect(within(cell).getByText("2 more")).toBeInTheDocument();
+    expect(cell).toHaveAttribute("href", "/?date=2026-12-10");
+  });
+});
