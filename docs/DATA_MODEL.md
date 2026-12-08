@@ -78,7 +78,7 @@ onboarding. They are not imposed.
 
 Helpers: `blocksTime` (not cancelled and not free), `isExternalEvent`, and
 `eventInstantRange(timing, viewerZone)`, which resolves all-day dates at local midnight in the
-viewer's zone. External events are read-only mirrors in V1.
+viewer's zone. Imported events are ordinary Orbit events; sync never changes them after the first import.
 
 ### Goal (`goals`)
 
@@ -159,11 +159,26 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   zone; null for Canvas), `default_life_area_id` (set null when the area goes), and the sync state
   `sync_token` (Google), `etag` (Canvas) and `window_pulled_at` (the last full Google window pull;
   a pull older than 7 days is redone, so the −8/+26-week window rolls forward).
-- `events`: synced and (later) own events. `source` `orbit | google | canvas`; exactly one timing
-  shape, `start_at`/`end_at`/`time_zone` or `start_date`/`end_date` (exclusive end); `ical_uid`
-  (dedupes one invite on several calendars), `etag`, `busy`, `cancelled`, `life_area_id`. A synced
-  row has `calendar_source_id` + `external_id` (unique per owner and source) and an `orbit` row has
-  neither. Indexes `(owner_id, start_at)` and `(owner_id, start_date)` serve the agenda.
+- `events`: every event is Orbit's own, imported or not. Exactly one timing shape,
+  `start_at`/`end_at`/`time_zone` or `start_date`/`end_date` (exclusive end); `busy`, `cancelled`,
+  `life_area_id`. `recurrence` is one stored RRULE line (series), expanded at read time. An
+  exception to a series has `recurring_event_id` (composite FK `(owner_id, recurring_event_id)`,
+  cascade) and its original start (`original_start_at` or `original_start_date`, matching its own
+  timing); a row is a series or an exception, never both; one exception per original start.
+  `area_set_by_user` marks a user-chosen area. A trigger (`events_set_updated_at`) keeps an
+  automatic `life_area_id` write from bumping `updated_at`, so an unedited event (`updated_at =
+created_at`) can still be replaced by `import_events`. No provider columns. Indexes
+  `(owner_id, start_at)` and `(owner_id, start_date)` serve the agenda.
+- `imports`: the "seen" table. One row per Google or Canvas id ever imported or skipped:
+  `provider`, `calendar_external_id`, `external_id` (unique per owner), `ical_uid` (cross-calendar
+  duplicates), `calendar_name`, `calendar_source_id` and `event_id` (both set null when the source
+  or event goes). RLS for owners; `authenticated` may only update `event_id`,
+  `calendar_source_id` and `calendar_name`.
+- `import_events(p_owner, p_events, p_imports, p_replace)`: writes one sync batch in a transaction
+  under a per-owner advisory lock. It skips already-seen keys, inserts series and one-offs before
+  exceptions, deletes only unedited events listed in `p_replace`, and returns the count. Security
+  invoker: a signed-in caller acts only for themselves; with no session only the service role
+  (daily job) may call it.
 - `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
   instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
   `completed_at`, `life_area_id`, and the same source consistency rule as `events`.
@@ -184,18 +199,18 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
 - Foreign keys to other user tables are composite (`(owner_id, x_id)`) or validated by trigger,
   so a record cannot reference another user's row
 
-| Table                  | Notable columns and constraints                                                                                                                                                                                                               | Indexes                                          |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `profiles`             | `id uuid pk references auth.users on delete cascade`, `time_zone text`, `preferences jsonb`, `onboarding_status` check                                                                                                                        | pk                                               |
-| `life_areas`           | `kind` check, `color` check `~ '^#[0-9a-fA-F]{6}$'`, `weight` check 0–10, `archived_at`                                                                                                                                                       | `(owner_id, sort_order)`                         |
-| `tasks`                | `status` check, `priority` 1–5, `deadline_at timestamptz` / `deadline_date date` + `deadline_tz` (exactly one kind), `estimated_minutes`, `spent_minutes >= 0`, `parent_task_id`                                                              | `(owner_id, status, deadline_at)`                |
-| `events`               | `timing_kind` check; `start_at`/`end_at`/`time_zone` or `start_date`/`end_date`; check `start < end`; `recurrence text[]`; `source_provider`; unique `(owner_id, connection_id, external_calendar_id, external_event_id)` for idempotent sync | `(owner_id, start_at)`, `(owner_id, start_date)` |
-| `goals`                | `status` check, `measure_*` columns with checks                                                                                                                                                                                               | `(owner_id, status)`                             |
-| `routines`             | `cadence jsonb` validated by the app, `duration_minutes > 0`                                                                                                                                                                                  | `(owner_id, active)`                             |
-| `protected_times`      | `rule jsonb`, `strength` check                                                                                                                                                                                                                | `(owner_id)`                                     |
-| `planning_preferences` | `owner_id` as pk (one per user)                                                                                                                                                                                                               | pk                                               |
-| `calendar_connections` | `provider` check, `status` check, `sync_cursor` (column privileges: not selectable by `authenticated`)                                                                                                                                        | `(owner_id, provider)`                           |
-| `oauth_tokens`         | **No policies for `authenticated`.** Only the server's elevated role can access it. Encrypted refresh token (app-level envelope encryption or Supabase Vault), `connection_id` fk on delete cascade                                           | `(connection_id)` unique                         |
+| Table                  | Notable columns and constraints                                                                                                                                                                                                                                            | Indexes                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `profiles`             | `id uuid pk references auth.users on delete cascade`, `time_zone text`, `preferences jsonb`, `onboarding_status` check                                                                                                                                                     | pk                                               |
+| `life_areas`           | `kind` check, `color` check `~ '^#[0-9a-fA-F]{6}$'`, `weight` check 0–10, `archived_at`                                                                                                                                                                                    | `(owner_id, sort_order)`                         |
+| `tasks`                | `status` check, `priority` 1–5, `deadline_at timestamptz` / `deadline_date date` + `deadline_tz` (exactly one kind), `estimated_minutes`, `spent_minutes >= 0`, `parent_task_id`                                                                                           | `(owner_id, status, deadline_at)`                |
+| `events`               | `timing_kind` check; `start_at`/`end_at`/`time_zone` or `start_date`/`end_date`; check `start < end`; `recurrence text` (one RRULE line); `recurring_event_id` + original start for exceptions; `area_set_by_user`; no provider columns (imports are tracked in `imports`) | `(owner_id, start_at)`, `(owner_id, start_date)` |
+| `goals`                | `status` check, `measure_*` columns with checks                                                                                                                                                                                                                            | `(owner_id, status)`                             |
+| `routines`             | `cadence jsonb` validated by the app, `duration_minutes > 0`                                                                                                                                                                                                               | `(owner_id, active)`                             |
+| `protected_times`      | `rule jsonb`, `strength` check                                                                                                                                                                                                                                             | `(owner_id)`                                     |
+| `planning_preferences` | `owner_id` as pk (one per user)                                                                                                                                                                                                                                            | pk                                               |
+| `calendar_connections` | `provider` check, `status` check, `sync_cursor` (column privileges: not selectable by `authenticated`)                                                                                                                                                                     | `(owner_id, provider)`                           |
+| `oauth_tokens`         | **No policies for `authenticated`.** Only the server's elevated role can access it. Encrypted refresh token (app-level envelope encryption or Supabase Vault), `connection_id` fk on delete cascade                                                                        | `(connection_id)` unique                         |
 
 Decisions deferred to later migrations: soft-delete versus hard-delete per
 table (default is hard delete; see [SECURITY.md](./SECURITY.md) on retention).
