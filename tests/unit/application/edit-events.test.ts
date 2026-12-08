@@ -456,6 +456,15 @@ describe("undoEdit", () => {
     expect(events.rows).toEqual([series()]);
   });
 
+  it("never patches a series row", async () => {
+    events.rows = [series()];
+    await expectCode(
+      undoEdit(actor, { kind: "patch", eventId: SERIES, fields: { title: "Changed" } }, deps),
+      "validation_failed",
+    );
+    expect(events.rows).toEqual([series()]);
+  });
+
   it("refuses a malformed undo", async () => {
     await expectCode(
       undoEdit(actor, { kind: "patch", eventId: ONE_OFF, fields: {} }, deps),

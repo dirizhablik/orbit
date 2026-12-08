@@ -125,9 +125,11 @@ export async function undoEdit(actor: Actor | null, input: unknown, deps: EditDe
       if (row.rule !== null) throw invalid("Undo never deletes a series");
       return deps.events.remove(owner.userId, row.id);
     }
-    case "patch":
-      requireOwned(owner, await deps.events.get(undo.eventId));
-      return deps.events.update(owner.userId, undo.eventId, undo.fields);
+    case "patch": {
+      const row = requireOwned(owner, await deps.events.get(undo.eventId));
+      if (row.rule !== null) throw invalid("Undo never patches a series");
+      return deps.events.update(owner.userId, row.id, undo.fields);
+    }
     case "restore":
       return deps.events.restore(owner.userId, undo.event, undo.importId);
   }
