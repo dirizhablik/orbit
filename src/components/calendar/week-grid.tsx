@@ -9,6 +9,7 @@ import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 import { useEmptyTime } from "./slot";
+import { useFlip } from "./use-flip";
 import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 0.6;
@@ -40,6 +41,8 @@ export function WeekGrid({
   const [dragStore] = useState(createDragStore);
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
+  const content = useRef<HTMLDivElement>(null);
+  useFlip(content, dragStore.drop);
   const weekKey = days[0]?.date;
   const scrolledFor = useRef<string | null>(null);
 
@@ -69,7 +72,7 @@ export function WeekGrid({
       role="region"
       className="max-h-[calc(100dvh-17rem)] min-h-72 overflow-y-auto"
     >
-      <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] pt-2">
+      <div ref={content} className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] pt-2">
         <div className="relative" style={{ height }}>
           {hours.map((minute) => (
             <span

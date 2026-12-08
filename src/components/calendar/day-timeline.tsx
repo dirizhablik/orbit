@@ -9,6 +9,7 @@ import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 import { useEmptyTime } from "./slot";
+import { useFlip } from "./use-flip";
 import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 1;
@@ -41,6 +42,8 @@ export function DayTimeline({
   const gesture = useDragGesture(scroller);
   const [dragStore] = useState(createDragStore);
   const scrolledFor = useRef<string | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useFlip(content, dragStore.drop);
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, [day], zone, timeFormat);
 
@@ -74,6 +77,7 @@ export function DayTimeline({
         </p>
       )}
       <div
+        ref={content}
         className="relative my-3.5 mr-3.5 ml-16 select-none [-webkit-touch-callout:none]"
         style={{ height: `${(1440 - start) * PX_PER_MINUTE}px` }}
         {...emptyTime(day.date)}

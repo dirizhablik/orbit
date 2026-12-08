@@ -15,6 +15,8 @@ export interface Ghost {
 }
 
 export interface DragStore {
+  /** Where the dropped block was drawn (the ghost), for the slide into its new place. */
+  drop: { key: string; rect: DOMRect } | null;
   get(): Ghost | null;
   set(ghost: Ghost | null): void;
   subscribe(listener: () => void): () => void;
@@ -25,6 +27,7 @@ export function createDragStore(): DragStore {
   let ghost: Ghost | null = null;
   const listeners = new Set<() => void>();
   return {
+    drop: null,
     get: () => ghost,
     set(next) {
       ghost = next;
