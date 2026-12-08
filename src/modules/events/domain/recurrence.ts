@@ -4,13 +4,15 @@ import {
   LocalDateSchema,
   TimeZoneIdSchema,
   localDateAt,
+  rangesOverlap,
   utcMs,
   zoneOffsetMs,
   type Instant,
+  type InstantRange,
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import type { EventTiming } from "./event";
+import { eventInstantRange, type EventTiming } from "./event";
 
 /**
  * The repeat rules Google Calendar's "Custom" dialog can produce, as a typed value.
@@ -37,11 +39,13 @@ export type RepeatRule =
   | { freq: "yearly"; interval: number; end: RuleEnd };
 
 const WeekdaySchema = z.enum(WEEKDAYS);
-const IntervalSchema = z.number().int().min(1);
+const MAX_INTERVAL = 999;
+const MAX_COUNT = 5000;
+const IntervalSchema = z.number().int().min(1).max(MAX_INTERVAL);
 const RuleEndSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("never") }),
   z.object({ kind: z.literal("until"), until: z.union([InstantSchema, LocalDateSchema]) }),
-  z.object({ kind: z.literal("count"), count: z.number().int().min(1) }),
+  z.object({ kind: z.literal("count"), count: z.number().int().min(1).max(MAX_COUNT) }),
 ]);
 
 export const RepeatRuleSchema: z.ZodType<RepeatRule> = z.discriminatedUnion("freq", [
@@ -98,7 +102,9 @@ export function parseRule(line: string, start: EventTiming): RepeatRule | "unsup
   const freq = FREQUENCIES[parts.get("FREQ") as keyof typeof FREQUENCIES];
   if (!freq) return "unsupported";
 
-  const interval = parts.has("INTERVAL") ? parsePositiveInt(parts.get("INTERVAL")!) : 1;
+  const interval = parts.has("INTERVAL")
+    ? parsePositiveInt(parts.get("INTERVAL")!, MAX_INTERVAL)
+    : 1;
   const end = parseEnd(parts.get("COUNT"), parts.get("UNTIL"), start);
   if (interval === null || end === null) return "unsupported";
 
@@ -110,7 +116,7 @@ export function parseRule(line: string, start: EventTiming): RepeatRule | "unsup
     case "yearly":
       return byDay ? "unsupported" : { freq, interval, end };
     case "weekly": {
-      const days = byDay ?? [weekdayOfStart(start)];
+      const days = [...new Set(byDay ?? [weekdayOfStart(start)])];
       return days.every(isWeekday)
         ? { freq, interval, days: days as Weekday[], end }
         : "unsupported";
@@ -177,7 +183,7 @@ export function parseDateList(
 function parseEnd(count: string | undefined, until: string | undefined, start: EventTiming) {
   if (count !== undefined && until !== undefined) return null;
   if (count !== undefined) {
-    const n = parsePositiveInt(count);
+    const n = parsePositiveInt(count, MAX_COUNT);
     return n === null ? null : ({ kind: "count", count: n } as const);
   }
   if (until === undefined) return { kind: "never" } as const;
@@ -255,12 +261,143 @@ function weekdayOfStart(start: EventTiming): Weekday {
 const isWeekday = (value: string): value is Weekday =>
   (WEEKDAYS as readonly string[]).includes(value);
 
-function parsePositiveInt(value: string): number | null {
+function parsePositiveInt(value: string, max: number): number | null {
   const n = /^\d+$/.test(value) ? Number(value) : 0;
-  return n >= 1 ? n : null;
+  return n >= 1 && n <= max ? n : null;
 }
 
 function splitOnce(text: string, separator: string): [string, string | undefined] {
   const i = text.indexOf(separator);
   return i < 0 ? [text, undefined] : [text.slice(0, i), text.slice(i + 1)];
+}
+
+export interface Occurrence {
+  /** The occurrence's start as the rule generated it: an Instant (timed) or LocalDate (all-day). */
+  originalStart: Instant | LocalDate;
+  timing: EventTiming; // same duration as the series' first occurrence
+}
+
+/**
+ * Safety cap on how many rule periods (days, weeks, months or years) are stepped through from the
+ * series start. A series needing more (a daily one started over 50 years before the range) just
+ * stops producing; it also guarantees termination for rules that skip most periods.
+ */
+const MAX_PERIODS = 20_000;
+const DAY_MS = 86_400_000;
+
+/** Occurrences overlapping `range`, in start order, generated in the series' zone. */
+export function occurrences(
+  series: { timing: EventTiming; rule: RepeatRule },
+  range: InstantRange,
+  viewerZone: TimeZoneId,
+): Occurrence[] {
+  const { timing, rule } = series;
+  const first = startDate(timing) as LocalDate;
+  const rangeStart = Date.parse(range.start);
+  const rangeEnd = Date.parse(range.end);
+
+  let minutes = 0;
+  let lengthMs: number;
+  if (timing.kind === "timed") {
+    const startMs = Date.parse(timing.start);
+    const wallMs = startMs + zoneOffsetMs(startMs, timing.timeZone);
+    minutes = Math.floor((((wallMs % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+    lengthMs = Date.parse(timing.end) - startMs;
+  } else {
+    lengthMs = Date.parse(timing.endDate) - Date.parse(timing.startDate);
+  }
+
+  const result: Occurrence[] = [];
+  let generated = 0;
+  for (const date of candidateDates(rule, first)) {
+    if (rule.end.kind === "count" && generated >= rule.end.count) break;
+    generated++;
+
+    // Cheap day-level bounds first, so the zone math only runs near the range.
+    const dayMs = Date.parse(date);
+    if (dayMs - 2 * DAY_MS >= rangeEnd) break;
+    if (dayMs + lengthMs + 2 * DAY_MS <= rangeStart) continue;
+
+    let occurrence: Occurrence;
+    if (timing.kind === "timed") {
+      const start = wallTimeToInstant(date, minutes, timing.timeZone);
+      const end = InstantSchema.parse(
+        new Date(Date.parse(start) + lengthMs).toISOString().replace(".000Z", "Z"),
+      );
+      occurrence = { originalStart: start, timing: { ...timing, start, end } };
+    } else {
+      const endDate = LocalDateSchema.parse(new Date(dayMs + lengthMs).toISOString().slice(0, 10));
+      occurrence = { originalStart: date, timing: { ...timing, startDate: date, endDate } };
+    }
+
+    if (rule.end.kind === "until" && occurrence.originalStart > rule.end.until) break;
+    if (rangesOverlap(eventInstantRange(occurrence.timing, viewerZone), range)) {
+      result.push(occurrence);
+    }
+  }
+  return result;
+}
+
+/** Local dates the rule generates, ascending, from `first` (the series' first local date). */
+function* candidateDates(rule: RepeatRule, first: LocalDate): Generator<LocalDate> {
+  const base = Date.parse(first);
+  const [year = 0, month = 1, day = 1] = first.split("-").map(Number);
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10) as LocalDate;
+  // A real calendar date, or null (Feb 30, Apr 31, ...). Years 0-99 are not remapped.
+  const calendarDay = (y: number, m: number, d: number): LocalDate | null => {
+    if (y > 9999) return null;
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    return date.getUTCMonth() === m - 1 ? iso(date.getTime()) : null;
+  };
+
+  for (let k = 0; k < MAX_PERIODS; k++) {
+    const step = k * rule.interval;
+    switch (rule.freq) {
+      case "daily":
+        yield iso(base + step * DAY_MS);
+        break;
+      case "weekly": {
+        const weekStart = base - ((new Date(base).getUTCDay() + 6) % 7) * DAY_MS;
+        const offsets = rule.days.map((d) => WEEKDAYS.indexOf(d)).sort((a, b) => a - b);
+        for (const offset of offsets) {
+          const ms = weekStart + (step * 7 + offset) * DAY_MS;
+          if (ms >= base) yield iso(ms);
+        }
+        break;
+      }
+      case "monthly": {
+        const total = month - 1 + step;
+        const y = year + Math.floor(total / 12);
+        const m = (total % 12) + 1;
+        const date =
+          rule.on.kind === "day" ? calendarDay(y, m, day) : nthWeekday(y, m, rule.on, calendarDay);
+        if (date && Date.parse(date) >= base) yield date;
+        if (y > 9999) return;
+        break;
+      }
+      case "yearly": {
+        if (year + step > 9999) return;
+        const date = calendarDay(year + step, month, day);
+        if (date) yield date;
+        break;
+      }
+    }
+  }
+}
+
+function nthWeekday(
+  y: number,
+  m: number,
+  on: { nth: 1 | 2 | 3 | 4 | -1; day: Weekday },
+  calendarDay: (y: number, m: number, d: number) => LocalDate | null,
+): LocalDate | null {
+  const target = (WEEKDAYS.indexOf(on.day) + 1) % 7; // getUTCDay: 0 = Sunday
+  const firstOfMonth = new Date(0);
+  firstOfMonth.setUTCFullYear(y, m - 1, 1);
+  const firstDow = firstOfMonth.getUTCDay();
+  if (on.nth > 0) return calendarDay(y, m, 1 + ((target - firstDow + 7) % 7) + (on.nth - 1) * 7);
+  const last = new Date(0);
+  last.setUTCFullYear(y, m, 0);
+  return calendarDay(y, m, last.getUTCDate() - ((last.getUTCDay() - target + 7) % 7));
 }

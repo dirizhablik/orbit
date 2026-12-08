@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   formatRule,
+  occurrences,
   parseDateList,
   parseRule,
+  RepeatRuleSchema,
   wallTimeToInstant,
   type EventTiming,
   type RepeatRule,
 } from "@/modules/events/domain";
-import { LocalDateSchema } from "@/modules/shared/domain";
+import { LocalDateSchema, type InstantRange } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
 
 const ny = zone("America/New_York");
@@ -233,5 +235,213 @@ describe("parseDateList", () => {
     "",
   ])("returns null for malformed %j", (line) => {
     expect(parseDateList(line, ny)).toBeNull();
+  });
+});
+
+describe("parseRule limits", () => {
+  it("dedupes a repeated BYDAY", () => {
+    expect(parseRule("RRULE:FREQ=WEEKLY;BYDAY=MO,MO", timedStart)).toMatchObject({ days: ["MO"] });
+  });
+
+  it("bounds INTERVAL to 1-999 and COUNT to 1-5000", () => {
+    expect(parseRule("RRULE:FREQ=DAILY;INTERVAL=999", timedStart)).toMatchObject({ interval: 999 });
+    expect(parseRule("RRULE:FREQ=DAILY;INTERVAL=1000", timedStart)).toBe("unsupported");
+    expect(parseRule("RRULE:FREQ=DAILY;COUNT=5000", timedStart)).toMatchObject({
+      end: { kind: "count", count: 5000 },
+    });
+    expect(parseRule("RRULE:FREQ=DAILY;COUNT=5001", timedStart)).toBe("unsupported");
+  });
+
+  it("applies the same bounds in RepeatRuleSchema", () => {
+    expect(RepeatRuleSchema.safeParse({ freq: "daily", interval: 1000, end: never }).success).toBe(
+      false,
+    );
+    expect(
+      RepeatRuleSchema.safeParse({
+        freq: "daily",
+        interval: 1,
+        end: { kind: "count", count: 5001 },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("occurrences", () => {
+  const range = (start: string, end: string): InstantRange => ({
+    start: instant(start),
+    end: instant(end),
+  });
+  const timed = (start: string, end: string, timeZone = ny): EventTiming => ({
+    kind: "timed",
+    start: instant(start),
+    end: instant(end),
+    timeZone,
+  });
+  const allDay = (startDate: string, endDate: string): EventTiming => ({
+    kind: "all_day",
+    startDate: LocalDateSchema.parse(startDate),
+    endDate: LocalDateSchema.parse(endDate),
+  });
+  const rule = (line: string, timing: EventTiming): RepeatRule => {
+    const parsed = parseRule(line, timing);
+    if (parsed === "unsupported") throw new Error(`unsupported ${line}`);
+    return parsed;
+  };
+  const starts = (timing: EventTiming, line: string, r: InstantRange, viewer = ny) =>
+    occurrences({ timing, rule: rule(line, timing) }, r, viewer).map((o) => o.originalStart);
+
+  it("expands weekly MO,WE with the series' duration", () => {
+    const timing = timed("2026-11-02T14:00:00Z", "2026-11-02T15:15:00Z");
+    const result = occurrences(
+      { timing, rule: rule("RRULE:FREQ=WEEKLY;BYDAY=MO,WE", timing) },
+      range("2026-11-02T00:00:00Z", "2026-11-16T00:00:00Z"),
+      ny,
+    );
+    expect(result.map((o) => o.originalStart)).toEqual([
+      "2026-11-02T14:00:00Z",
+      "2026-11-04T14:00:00Z",
+      "2026-11-09T14:00:00Z",
+      "2026-11-11T14:00:00Z",
+    ]);
+    expect(result[1]!.timing).toEqual(timed("2026-11-04T14:00:00Z", "2026-11-04T15:15:00Z"));
+  });
+
+  it("keeps 9:00 local across spring-forward", () => {
+    const timing = timed("2027-03-07T14:00:00Z", "2027-03-07T15:00:00Z");
+    expect(
+      starts(timing, "RRULE:FREQ=WEEKLY", range("2027-03-07T00:00:00Z", "2027-03-23T00:00:00Z")),
+    ).toEqual(["2027-03-07T14:00:00Z", "2027-03-14T13:00:00Z", "2027-03-21T13:00:00Z"]);
+  });
+
+  it("moves a 2:30 occurrence in the spring-forward gap to 3:30", () => {
+    const timing = timed("2027-03-13T07:30:00Z", "2027-03-13T08:30:00Z");
+    expect(
+      starts(timing, "RRULE:FREQ=DAILY", range("2027-03-13T00:00:00Z", "2027-03-16T00:00:00Z")),
+    ).toEqual(["2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z"]);
+  });
+
+  it("uses the first 1:30 on fall-back", () => {
+    const timing = timed("2026-10-31T05:30:00Z", "2026-10-31T06:00:00Z");
+    expect(
+      starts(timing, "RRULE:FREQ=DAILY", range("2026-10-31T00:00:00Z", "2026-11-03T00:00:00Z")),
+    ).toEqual(["2026-10-31T05:30:00Z", "2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z"]);
+  });
+
+  it("expands in the series' zone when the viewer is elsewhere", () => {
+    const timing = timed("2026-12-08T14:00:00Z", "2026-12-08T15:00:00Z");
+    // A Chicago day: 2026-12-15 00:00-24:00 CST.
+    expect(
+      starts(
+        timing,
+        "RRULE:FREQ=WEEKLY",
+        range("2026-12-15T06:00:00Z", "2026-12-16T06:00:00Z"),
+        zone("America/Chicago"),
+      ),
+    ).toEqual(["2026-12-15T14:00:00Z"]);
+  });
+
+  it("skips months without a 31st", () => {
+    const timing = timed("2027-01-31T14:00:00Z", "2027-01-31T15:00:00Z");
+    const months = starts(
+      timing,
+      "RRULE:FREQ=MONTHLY",
+      range("2027-01-01T00:00:00Z", "2028-01-01T00:00:00Z"),
+    ).map((s) => s.slice(5, 7));
+    expect(months).toEqual(["01", "03", "05", "07", "08", "10", "12"]);
+  });
+
+  it("expands the last Friday and the second Tuesday", () => {
+    const wide = range("2026-12-01T00:00:00Z", "2027-03-01T00:00:00Z");
+    expect(
+      starts(allDay("2026-12-25", "2026-12-26"), "RRULE:FREQ=MONTHLY;BYDAY=-1FR", wide),
+    ).toEqual(["2026-12-25", "2027-01-29", "2027-02-26"]);
+    expect(
+      starts(allDay("2026-12-08", "2026-12-09"), "RRULE:FREQ=MONTHLY;BYDAY=2TU", wide),
+    ).toEqual(["2026-12-08", "2027-01-12", "2027-02-09"]);
+  });
+
+  it("repeats Feb 29 only in leap years", () => {
+    expect(
+      starts(
+        allDay("2028-02-29", "2028-03-01"),
+        "RRULE:FREQ=YEARLY",
+        range("2028-01-01T00:00:00Z", "2033-01-01T00:00:00Z"),
+      ),
+    ).toEqual(["2028-02-29", "2032-02-29"]);
+  });
+
+  it("counts COUNT over generated occurrences, whatever the range", () => {
+    const timing = allDay("2026-12-08", "2026-12-09");
+    const line = "RRULE:FREQ=DAILY;COUNT=3";
+    expect(starts(timing, line, range("2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z"))).toEqual([
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+    ]);
+    expect(starts(timing, line, range("2026-12-10T05:00:00Z", "2027-01-01T00:00:00Z"))).toEqual([
+      "2026-12-10",
+    ]);
+    expect(starts(timing, line, range("2026-12-11T05:00:00Z", "2027-01-01T00:00:00Z"))).toEqual([]);
+  });
+
+  it("includes an occurrence starting exactly at UNTIL", () => {
+    const timing = timed("2026-12-08T14:00:00Z", "2026-12-08T15:00:00Z");
+    expect(
+      starts(
+        timing,
+        "RRULE:FREQ=DAILY;UNTIL=20261210T140000Z",
+        range("2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z"),
+      ),
+    ).toEqual(["2026-12-08T14:00:00Z", "2026-12-09T14:00:00Z", "2026-12-10T14:00:00Z"]);
+  });
+
+  it("steps INTERVAL=2 across a month end and the year end", () => {
+    const wide = range("2026-12-01T00:00:00Z", "2027-03-01T00:00:00Z");
+    expect(
+      starts(allDay("2026-12-30", "2026-12-31"), "RRULE:FREQ=DAILY;INTERVAL=2", wide).slice(0, 3),
+    ).toEqual(["2026-12-30", "2027-01-01", "2027-01-03"]);
+    expect(
+      starts(allDay("2027-01-30", "2027-01-31"), "RRULE:FREQ=DAILY;INTERVAL=2", wide).slice(0, 3),
+    ).toEqual(["2027-01-30", "2027-02-01", "2027-02-03"]);
+  });
+
+  it("keeps an all-day series' span", () => {
+    const timing = allDay("2026-12-08", "2026-12-10");
+    const result = occurrences(
+      { timing, rule: rule("RRULE:FREQ=WEEKLY", timing) },
+      range("2026-12-08T00:00:00Z", "2026-12-23T00:00:00Z"),
+      ny,
+    );
+    expect(result.map((o) => o.timing)).toEqual([
+      allDay("2026-12-08", "2026-12-10"),
+      allDay("2026-12-15", "2026-12-17"),
+      allDay("2026-12-22", "2026-12-24"),
+    ]);
+  });
+
+  it("includes an occurrence that started before the range but ends inside it", () => {
+    const timing = timed("2026-12-08T14:00:00Z", "2026-12-08T15:00:00Z");
+    expect(
+      starts(timing, "RRULE:FREQ=DAILY", range("2026-12-09T14:30:00Z", "2026-12-09T16:00:00Z")),
+    ).toEqual(["2026-12-09T14:00:00Z"]);
+    expect(
+      starts(timing, "RRULE:FREQ=DAILY", range("2026-12-09T15:00:00Z", "2026-12-09T16:00:00Z")),
+    ).toEqual([]);
+  });
+
+  it("answers quickly for a daily series started 20 years before the range", () => {
+    const timing = timed("2006-12-08T14:00:00Z", "2006-12-08T15:00:00Z");
+    const t0 = performance.now();
+    const result = starts(
+      timing,
+      "RRULE:FREQ=DAILY",
+      range("2026-12-07T00:00:00Z", "2026-12-10T00:00:00Z"),
+    );
+    expect(result).toEqual([
+      "2026-12-07T14:00:00Z",
+      "2026-12-08T14:00:00Z",
+      "2026-12-09T14:00:00Z",
+    ]);
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 });
