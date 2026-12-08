@@ -32,6 +32,8 @@ export interface CalendarItem {
   source: "google" | "canvas";
   /** The calendar's name; "Canvas" for Canvas. */
   sourceName: string;
+  /** The calendar's own color (#rrggbb), for items without an area. */
+  sourceColor: string | null;
   location: string | null;
   notes: string | null;
   busy: boolean;
@@ -116,6 +118,7 @@ export function buildCalendar(input: {
       lifeAreaId: resolveAreaId(event.title, source, areas),
       source: event.source,
       sourceName: nameOf(source, event),
+      sourceColor: source.color,
       location: event.location,
       notes: event.notes,
       busy: event.busy,
@@ -143,6 +146,7 @@ export function buildCalendar(input: {
       lifeAreaId: resolveAreaId(task.title, found.source, areas),
       source: "canvas",
       sourceName: "Canvas",
+      sourceColor: found.source.color,
       location: null,
       notes: null,
       busy: false,

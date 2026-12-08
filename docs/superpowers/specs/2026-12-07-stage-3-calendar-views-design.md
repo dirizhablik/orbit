@@ -307,3 +307,10 @@ apply on Today, Week and Month.
 - **Heavy is 10h or more and open is under 2h**, for the day headers and the Week sentence.
 - **The timeline starts at 8am** unless an event starts earlier that day.
 - **3a and 3b are separate pull requests.**
+- **Overlaps (decided with the developer after 3a's first build):** events starting less than an hour
+  apart sit side by side; a later start draws on top, a step (12%) to the right of what it overlaps,
+  or on the right half of a longer event it sits inside. Titles stop with "…" before a block drawn
+  over them. Week columns keep 10px free on the right; side-by-side blocks keep 2px apart.
+- **Block look (developer chose "B" over Google-style solid fills):** the prototype's tint at 22%
+  with a dark title in the block's hue. An event with no area takes its calendar's color (Google's
+  pale calendar color, darkened to 42% lightness), else gray.

@@ -43,6 +43,8 @@ export interface PlacedBlock {
   /** Horizontal place in the column, as fractions of its width (0–1). */
   left: number;
   width: number;
+  /** How much of the block's width its title may use before a block drawn over it (0–1). */
+  titleRoom: number;
 }
 
 /** Events starting less than an hour apart sit side by side (on Week an hour is 36px, room for
@@ -62,6 +64,7 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
             endMinute: minuteOfDay(item.timing.end, day.date, zone),
             left: 0,
             width: 1,
+            titleRoom: 1,
           },
         ]
       : [],
@@ -119,6 +122,18 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
   }
   const last = groups.at(-1);
   if (last) place(last);
+  // A later block starting within the hour, over this one's text, cuts its title short.
+  sorted.forEach((block, i) => {
+    for (const over of sorted.slice(i + 1)) {
+      if (
+        over.startMinute < block.startMinute + SIDE_BY_SIDE_MINUTES &&
+        overlaps(over, block) &&
+        over.left > block.left &&
+        over.left < block.left + block.width
+      )
+        block.titleRoom = Math.min(block.titleRoom, (over.left - block.left) / block.width);
+    }
+  });
   return sorted;
 }
 

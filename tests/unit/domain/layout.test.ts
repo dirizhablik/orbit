@@ -29,6 +29,7 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     lifeAreaId: null,
     source: "google",
     sourceName: "Personal",
+    sourceColor: null,
     location: null,
     notes: null,
     busy: true,
@@ -198,6 +199,33 @@ describe("layoutDay", () => {
     );
     const left = layoutDay(day("2026-11-04", { timed: chain }), ny).map((b) => +b.left.toFixed(2));
     expect(left).toEqual([0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.62]);
+  });
+});
+
+describe("layoutDay title room", () => {
+  const room = (blocks: PlacedBlock[]) =>
+    Object.fromEntries(blocks.map((b) => [b.item.title, +b.titleRoom.toFixed(2)]));
+
+  it("a block drawn over an earlier one's first hour limits that one's title to the space left of it", () => {
+    // Tue: FRIENDSGIVING 6:25–10:30pm, Tkd 7–8:15pm on its right half.
+    const party = timed("Friendsgiving", "2026-11-24T23:25:00Z", "2026-11-25T03:30:00Z");
+    const tkd = timed("Tkd", "2026-11-25T00:00:00Z", "2026-11-25T01:15:00Z");
+    expect(room(layoutDay(day("2026-11-24", { timed: [tkd, party] }), ny))).toEqual({
+      Friendsgiving: 0.5,
+      Tkd: 1,
+    });
+  });
+
+  it("a block starting an hour or more later, or in the lane beside, leaves the title whole", () => {
+    // Tue: Gym 12–2:30, two classes 1:35–3:15 side by side.
+    const gym = timed("Gym", "2026-12-01T17:00:00Z", "2026-12-01T19:30:00Z");
+    const db = timed("Databases", "2026-12-01T18:35:00Z", "2026-12-01T20:15:00Z");
+    const cs = timed("CS3200", "2026-12-01T18:35:00Z", "2026-12-01T20:15:00Z");
+    expect(room(layoutDay(day("2026-12-01", { timed: [cs, db, gym] }), ny))).toEqual({
+      Gym: 1,
+      CS3200: 1,
+      Databases: 1,
+    });
   });
 });
 

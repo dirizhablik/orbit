@@ -16,6 +16,7 @@ const block = (title: string, start: string, end: string): CalendarItem => ({
   lifeAreaId: null,
   source: "google",
   sourceName: "Personal",
+  sourceColor: null,
   location: null,
   notes: null,
   busy: true,

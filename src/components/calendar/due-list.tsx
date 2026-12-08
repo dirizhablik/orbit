@@ -3,7 +3,7 @@
 import { useId } from "react";
 import type { CalendarItem } from "@/modules/events/domain";
 import { useSelection } from "./calendar-selection";
-import { NO_AREA_COLOR } from "./event-block";
+import { itemColor } from "./color";
 import { formatClock, type TimeFormat } from "./format";
 
 const weekday = (date: string) =>
@@ -49,8 +49,7 @@ export function DueList({
                     aria-hidden="true"
                     className="size-2 rounded-full"
                     style={{
-                      background:
-                        (item.lifeAreaId && areaColors.get(item.lifeAreaId)) || NO_AREA_COLOR,
+                      background: itemColor(item, areaColors),
                     }}
                   />
                   <span className="truncate">{item.title}</span>

@@ -395,6 +395,31 @@ describe("buildCalendar: item details", () => {
     ]);
   });
 
+  it("carries the calendar's color, or null when it has none", () => {
+    const tinted = makeSource({ id: CalendarSourceIdSchema.parse(uuid(104)), color: "#9fe1e7" });
+    const lecture = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
+      calendarSourceId: tinted.id,
+    });
+    const lab = timed("Lab", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z", {
+      calendarSourceId: personal.id,
+    });
+    const quiz = task(
+      "Quiz",
+      { kind: "date", date: date("2026-11-04"), timeZone: chicago },
+      { calendarSourceId: tinted.id },
+    );
+    const [day] = calendar({
+      events: [lecture, lab],
+      tasks: [quiz],
+      sources: [personal, tinted],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+    expect(day?.timed.map((i) => i.sourceColor)).toEqual(["#9fe1e7", null]);
+    expect(day?.due[0]?.sourceColor).toBe("#9fe1e7");
+  });
+
   it('carries location, notes, busy and the calendar name; Canvas items say "Canvas"', () => {
     const canvasSource = makeSource({ id: CalendarSourceIdSchema.parse(uuid(103)), name: "Feed" });
     const lecture = timed("Lecture", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {

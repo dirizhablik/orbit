@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import type { CalendarDay } from "@/modules/events/domain";
 import { useSelection } from "./calendar-selection";
-import { NO_AREA_COLOR } from "./event-block";
+import { itemColor } from "./color";
 
 /** Per day: all-day events as tinted chips, then "Due: …" or "Missed: …" (red). */
 export function WeekTopRow({
@@ -28,13 +28,10 @@ export function WeekTopRow({
               onClick={(event) => select(item, event.currentTarget)}
               style={
                 {
-                  "--c": (item.lifeAreaId && areaColors.get(item.lifeAreaId)) || NO_AREA_COLOR,
+                  "--c": itemColor(item, areaColors),
                 } as CSSProperties
               }
-              className={cn(
-                chip,
-                "border-l-[3px] border-[var(--c)] bg-[color-mix(in_srgb,var(--c)_12%,var(--card))] font-medium",
-              )}
+              className={cn(chip, "font-medium event-tint")}
             >
               {item.title}
             </button>

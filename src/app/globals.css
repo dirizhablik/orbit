@@ -129,3 +129,10 @@
     }
   }
 }
+
+/* A calendar item tinted by its color (--c): fill at 22%, edge in full, title in a dark shade. */
+@utility event-tint {
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) 22%, var(--card));
+  color: color-mix(in srgb, var(--c) 35%, #111);
+}

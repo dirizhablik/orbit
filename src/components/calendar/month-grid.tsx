@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { bigItems, type CalendarDay } from "@/modules/events/domain";
 import { LocalDateSchema, type LocalDate } from "@/modules/shared/domain";
 import { CalendarHeader } from "./calendar-header";
-import { NO_AREA_COLOR } from "./event-block";
+import { itemColor } from "./color";
 import { formatDayTitle } from "./format";
 import { ViewToggle, WeekNav } from "./week-nav";
 import { WindowNotes } from "./window-notes";
@@ -112,8 +112,7 @@ export function MonthView({
                     aria-hidden="true"
                     className="size-2 flex-none rounded-full"
                     style={{
-                      background:
-                        (item.lifeAreaId && areaColors.get(item.lifeAreaId)) || NO_AREA_COLOR,
+                      background: itemColor(item, areaColors),
                     }}
                   />
                   <span className="truncate">{item.title}</span>

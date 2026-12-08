@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
+import { itemColor } from "./color";
 import { EventBlock } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
@@ -75,7 +76,8 @@ export function WeekGrid({
             className="relative border-l bg-[repeating-linear-gradient(to_bottom,var(--border)_0_1px,transparent_1px_36px)]"
             style={{ height }}
           >
-            <div className="absolute inset-x-[3px] inset-y-0">
+            {/* 10px on the right keeps same-time blocks on neighbouring days apart. */}
+            <div className="absolute inset-y-0 right-2.5 left-0.5">
               {blocks.map((block) => {
                 const area = block.item.lifeAreaId;
                 return (
@@ -84,7 +86,7 @@ export function WeekGrid({
                     block={block}
                     start={start}
                     pxPerMinute={PX_PER_MINUTE}
-                    color={(area && areaColors.get(area)) || null}
+                    color={itemColor(block.item, areaColors)}
                     areaName={(area && areaNames.get(area)) || null}
                     timeFormat={timeFormat}
                     zone={zone}

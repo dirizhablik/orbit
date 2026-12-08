@@ -22,6 +22,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   lifeAreaId: null,
   source: "google",
   sourceName: "Classes",
+  sourceColor: null,
   location: null,
   notes: null,
   busy: true,
@@ -34,6 +35,7 @@ const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
   endMinute: 750,
   left: 0,
   width: 1,
+  titleRoom: 1,
   ...over,
 });
 
@@ -75,8 +77,21 @@ describe("EventBlock", () => {
     renderBlock(block({ left: 0.5, width: 0.5 }));
     expect(screen.getByRole("button", { name: /Study/ })).toHaveStyle({
       left: "50%",
-      width: "50%",
+      width: "calc(50% - 2px)", // a 2px gap so side-by-side blocks don't touch
     });
+  });
+
+  it("a block alone in its column takes the full width", () => {
+    renderBlock();
+    expect(screen.getByRole("button", { name: /Study/ })).toHaveStyle({
+      left: "0%",
+      width: "100%",
+    });
+  });
+
+  it("a title with half its room covered stops at half the block", () => {
+    renderBlock(block({ titleRoom: 0.5 }));
+    expect(screen.getByText("Study: Linear Algebra")).toHaveStyle({ maxWidth: "50%" });
   });
 
   it("a Week block too short for two lines shows its start time beside the title", () => {

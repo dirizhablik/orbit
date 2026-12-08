@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
+import { itemColor } from "./color";
 import { EventBlock } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
@@ -82,7 +83,7 @@ export function DayTimeline({
               block={block}
               start={start}
               pxPerMinute={PX_PER_MINUTE}
-              color={(area && areaColors.get(area)) || null}
+              color={itemColor(block.item, areaColors)}
               areaName={(area && areaNames.get(area)) || null}
               timeFormat={timeFormat}
               zone={zone}

@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import type { CalendarItem } from "@/modules/events/domain";
 import { useSelection } from "./calendar-selection";
-import { NO_AREA_COLOR } from "./event-block";
+import { itemColor } from "./color";
 
 /** All-day events as tinted chips above the timeline; nothing when the day has none. */
 export function AllDayRow({
@@ -30,8 +30,8 @@ export function AllDayRow({
               .filter(Boolean)
               .join(", ")}
             onClick={(event) => select(item, event.currentTarget)}
-            style={{ "--c": (area && areaColors.get(area)) || NO_AREA_COLOR } as CSSProperties}
-            className="max-w-full truncate rounded-md border-l-[3px] border-[var(--c)] bg-[color-mix(in_srgb,var(--c)_11%,var(--card))] px-2.5 py-1 text-left text-sm font-medium hover:brightness-[.98]"
+            style={{ "--c": itemColor(item, areaColors) } as CSSProperties}
+            className="max-w-full truncate rounded-md px-2.5 py-1 text-left text-sm font-medium event-tint hover:brightness-[.98]"
           >
             {item.title}
           </button>
