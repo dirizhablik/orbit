@@ -550,7 +550,9 @@ describe("integration repositories", () => {
     const { data: events } = await ctx.user.client
       .from("events")
       .select("title, recurrence, recurring_event_id, cancelled")
-      .order("title");
+      .order("title")
+      // The series and its cancelled exception share a title; the series (no parent) comes first.
+      .order("recurring_event_id", { nullsFirst: true });
     expect(events).toEqual([
       expect.objectContaining({ title: "Databases", recurrence: expect.stringContaining("RRULE") }),
       expect.objectContaining({ title: "Databases", cancelled: true }),
