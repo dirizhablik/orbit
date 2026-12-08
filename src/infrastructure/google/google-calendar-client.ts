@@ -135,7 +135,7 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
     const pages = await this.allPages(
       EventsPageSchema,
       (pageToken) => {
-        const params = new URLSearchParams({ singleEvents: "true", maxResults: "2500", ...query });
+        const params = new URLSearchParams({ singleEvents: "false", maxResults: "2500", ...query });
         if (pageToken) params.set("pageToken", pageToken);
         return `${url}?${params}`;
       },
@@ -144,6 +144,25 @@ export class FetchGoogleCalendarClient implements GoogleCalendarClient {
     const nextSyncToken = pages.at(-1)?.nextSyncToken;
     if (!nextSyncToken) throw fail("google_unavailable");
     return { items: pages.flatMap((page) => page.items), nextSyncToken };
+  }
+
+  async listInstances(
+    accessToken: string,
+    calendarId: string,
+    eventId: string,
+    window: { timeMin: Instant; timeMax: Instant },
+  ) {
+    const url = `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}/instances`;
+    const pages = await this.allPages(
+      EventsPageSchema,
+      (pageToken) => {
+        const params = new URLSearchParams({ maxResults: "2500", ...window });
+        if (pageToken) params.set("pageToken", pageToken);
+        return `${url}?${params}`;
+      },
+      accessToken,
+    );
+    return pages.flatMap((page) => page.items);
   }
 
   async revoke(refreshToken: string): Promise<void> {

@@ -212,6 +212,13 @@ export interface GoogleCalendarClient {
     calendarId: string,
     query: { syncToken: string } | { timeMin: Instant; timeMax: Instant },
   ): Promise<{ items: unknown[]; nextSyncToken: string }>;
+  /** Every instance of one recurring event inside the window, raw. */
+  listInstances(
+    accessToken: string,
+    calendarId: string,
+    eventId: string,
+    window: { timeMin: Instant; timeMax: Instant },
+  ): Promise<unknown[]>;
   revoke(refreshToken: string): Promise<void>;
 }
 

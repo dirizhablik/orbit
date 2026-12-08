@@ -19,6 +19,14 @@ export const LocalTimeSchema = z.iso.time({ precision: -1 }).brand<"LocalTime">(
 export type LocalTime = z.infer<typeof LocalTimeSchema>;
 
 /**
+ * The one string form of an Instant: UTC, whole seconds end in `Z`, non-zero milliseconds kept.
+ * Takes an ISO string (any offset, as Postgres or Google return) or epoch ms.
+ */
+export function canonicalInstant(value: string | number): Instant {
+  return InstantSchema.parse(new Date(value).toISOString().replace(".000Z", "Z"));
+}
+
+/**
  * Canonical IANA name for `value`, or null when it is not a named region zone.
  * Fixed offsets (`+05:00`, `Etc/GMT+5`) are rejected because they do not
  * follow DST; casing and aliases are normalized so zones compare by string.

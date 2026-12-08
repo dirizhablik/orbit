@@ -5,6 +5,7 @@ import {
   TimeZoneIdSchema,
   localDateAt,
   rangesOverlap,
+  canonicalInstant,
   utcMs,
   zoneOffsetMs,
   type Instant,
@@ -221,7 +222,7 @@ function parseValue(value: string, zone: TimeZoneId | null, endOfDay = false) {
 
 function withSeconds(date: LocalDate, minutes: number, seconds: number, zone: TimeZoneId) {
   const base = Date.parse(wallTimeToInstant(date, minutes, zone));
-  return InstantSchema.parse(new Date(base + seconds * 1000).toISOString().replace(".000Z", "Z"));
+  return canonicalInstant(base + seconds * 1000);
 }
 
 /**
@@ -241,7 +242,7 @@ export function wallTimeToInstant(
     .filter((candidate) => wall - candidate === zoneOffsetMs(candidate, zone));
   // No valid candidate means a gap: apply the offset from before the jump.
   const epoch = valid.length > 0 ? Math.min(...valid) : wall - offsets[0]!;
-  return InstantSchema.parse(new Date(epoch).toISOString().replace(".000Z", "Z"));
+  return canonicalInstant(epoch);
 }
 
 function compact(value: Instant | LocalDate): string {
@@ -331,8 +332,10 @@ export function occurrences(
       const start =
         generated === 1
           ? timing.start
-          : toInstant(Date.parse(wallTimeToInstant(date, minutes, timing.timeZone)) + subMinuteMs);
-      const end = toInstant(Date.parse(start) + lengthMs);
+          : canonicalInstant(
+              Date.parse(wallTimeToInstant(date, minutes, timing.timeZone)) + subMinuteMs,
+            );
+      const end = canonicalInstant(Date.parse(start) + lengthMs);
       occurrence = { originalStart: start, timing: { ...timing, start, end } };
     } else {
       const endDate = LocalDateSchema.parse(new Date(dayMs + lengthMs).toISOString().slice(0, 10));
@@ -346,9 +349,6 @@ export function occurrences(
   }
   return result;
 }
-
-const toInstant = (ms: number) =>
-  InstantSchema.parse(new Date(ms).toISOString().replace(".000Z", "Z"));
 
 /** DTSTART is always the first occurrence (RFC 5545), even when the rule would not generate it. */
 function* fromStart(rule: RepeatRule, first: LocalDate): Generator<LocalDate> {

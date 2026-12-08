@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canonicalInstant,
   InstantRangeSchema,
   InstantSchema,
   LocalDateRangeSchema,
@@ -100,5 +101,15 @@ describe("localMidnightInstant", () => {
     expect(localMidnightInstant("2011-12-30", "Pacific/Apia")).toBe(
       localMidnightInstant("2011-12-31", "Pacific/Apia"),
     );
+  });
+});
+
+describe("canonicalInstant", () => {
+  it("drops .000, keeps milliseconds, takes epoch ms and +00:00 offsets", () => {
+    expect(canonicalInstant("2026-12-15T14:15:00.000Z")).toBe("2026-12-15T14:15:00Z");
+    expect(canonicalInstant("2026-12-15T14:15:00.250Z")).toBe("2026-12-15T14:15:00.250Z");
+    expect(canonicalInstant(Date.UTC(2026, 11, 15, 14, 15))).toBe("2026-12-15T14:15:00Z");
+    expect(canonicalInstant("2026-12-15T14:15:00+00:00")).toBe("2026-12-15T14:15:00Z");
+    expect(canonicalInstant("2026-12-15T09:15:00-05:00")).toBe("2026-12-15T14:15:00Z");
   });
 });

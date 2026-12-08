@@ -15,6 +15,15 @@ export interface SyncedEventDraft {
   cancelled: boolean;
 }
 
+/** A Google event or occurrence mapped to Orbit's shape; ids and sync bookkeeping live in `GoogleItem`. */
+export interface ImportedEventDraft {
+  timing: EventTiming;
+  title: string;
+  notes: string | null;
+  location: string | null;
+  busy: boolean;
+}
+
 /** A Canvas assignment mapped to Orbit's shape, before it is stored. */
 export interface SyncedTaskDraft {
   externalId: string;
