@@ -1,0 +1,286 @@
+"use client";
+
+import { useId, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { fromText } from "@/components/calendar/event-panel";
+import { LINK_MAX, LOCATION_MAX, NOTES_MAX, TITLE_MAX } from "@/modules/events/domain";
+import { LocalDateSchema, type LifeAreaId } from "@/modules/shared/domain";
+import { invalidFields, isMeetingLink, withStart } from "./draft";
+import { useEditor } from "./editor-provider";
+
+const INPUT =
+  "h-8 min-w-0 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
+const LABEL = "text-[13px] text-muted-foreground";
+
+const clock = (minute: number) =>
+  `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+/** "HH:MM" from a time input as minutes, or null while it is cleared. */
+function minuteOf(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+const dateOf = (value: string) => LocalDateSchema.safeParse(value).data ?? null;
+
+function FieldError({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p id={id} className="col-start-2 -mt-1 text-[13px] text-destructive">
+      {children}
+    </p>
+  );
+}
+
+/** Every field of the open event, edited in place; the card and the side panel share it. */
+export function EventForm({ variant }: { variant: "card" | "panel" }) {
+  const { open, draft, change, showDetails, remove, zone, areas } = useEditor();
+  const id = useId();
+  if (!open || !draft) return null;
+  const { item, isNew } = open;
+  const invalid = invalidFields(draft, zone);
+  const repeating = item.ref?.kind === "occurrence" || item.repeat !== null;
+  const link = draft.meetingLink.trim();
+  const from = variant === "panel" ? fromText(item.origin) : null;
+  const areaOptions = areas.filter((a) => a.archivedAt === null || a.id === draft.lifeAreaId);
+  const ids = {
+    title: `${id}title`,
+    starts: `${id}starts`,
+    ends: `${id}ends`,
+    endError: `${id}end-error`,
+    hint: `${id}hint`,
+    area: `${id}area`,
+    location: `${id}location`,
+    link: `${id}link`,
+    linkError: `${id}link-error`,
+    notes: `${id}notes`,
+  };
+  const endProps = {
+    "aria-invalid": invalid.end || undefined,
+    "aria-describedby": invalid.end ? ids.endError : undefined,
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <label htmlFor={ids.title} className="sr-only">
+        Title
+      </label>
+      <input
+        id={ids.title}
+        value={draft.title}
+        placeholder="Add title"
+        maxLength={TITLE_MAX}
+        autoFocus={isNew}
+        onChange={(e) => change({ title: e.target.value })}
+        className="-mx-1 rounded-md px-1 py-0.5 text-[19px] font-semibold tracking-[-0.01em] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      />
+
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+        <label className="flex items-center gap-2.5">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={draft.allDay}
+            disabled={repeating}
+            aria-describedby={repeating ? ids.hint : undefined}
+            onChange={(e) => change({ allDay: e.target.checked })}
+            className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          />
+          All day
+        </label>
+        {repeating && (
+          <span id={ids.hint} className="text-[13px] text-muted-foreground">
+            Change all events in 3d
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+        <label htmlFor={ids.starts} className={LABEL}>
+          Starts
+        </label>
+        <div className="flex gap-1.5">
+          <input
+            id={ids.starts}
+            type="date"
+            required
+            value={draft.startDate}
+            onChange={(e) => {
+              const date = dateOf(e.target.value);
+              if (date) change(withStart(draft, date, draft.startMinute, zone));
+            }}
+            className={cn(INPUT, "flex-1")}
+          />
+          {!draft.allDay && (
+            <input
+              type="time"
+              aria-label="Start time"
+              required
+              value={clock(draft.startMinute)}
+              onChange={(e) => {
+                const minute = minuteOf(e.target.value);
+                if (minute !== null) change(withStart(draft, draft.startDate, minute, zone));
+              }}
+              className={INPUT}
+            />
+          )}
+        </div>
+
+        <label htmlFor={ids.ends} className={LABEL}>
+          Ends
+        </label>
+        <div className="flex gap-1.5">
+          <input
+            id={ids.ends}
+            type="date"
+            required
+            value={draft.endDate}
+            onChange={(e) => {
+              const date = dateOf(e.target.value);
+              if (date) change({ endDate: date });
+            }}
+            className={cn(INPUT, "flex-1")}
+            {...endProps}
+          />
+          {!draft.allDay && (
+            <input
+              type="time"
+              aria-label="End time"
+              required
+              value={clock(draft.endMinute)}
+              onChange={(e) => {
+                const minute = minuteOf(e.target.value);
+                if (minute !== null) change({ endMinute: minute });
+              }}
+              className={INPUT}
+              {...endProps}
+            />
+          )}
+        </div>
+        {invalid.end && <FieldError id={ids.endError}>Must end after it starts.</FieldError>}
+
+        {item.repeat && (
+          <>
+            <span className={LABEL}>Repeats</span>
+            <span className="text-sm">{item.repeat}</span>
+          </>
+        )}
+
+        <label htmlFor={ids.area} className={LABEL}>
+          Area
+        </label>
+        <select
+          id={ids.area}
+          value={draft.lifeAreaId ?? ""}
+          onChange={(e) =>
+            change({ lifeAreaId: (e.target.value || null) as LifeAreaId | null, areaPicked: true })
+          }
+          className={INPUT}
+        >
+          <option value="">No area</option>
+          {areaOptions.map((area) => (
+            <option key={area.id} value={area.id}>
+              {area.name}
+            </option>
+          ))}
+        </select>
+
+        <label htmlFor={ids.location} className={LABEL}>
+          Location
+        </label>
+        <input
+          id={ids.location}
+          value={draft.location}
+          maxLength={LOCATION_MAX}
+          onChange={(e) => change({ location: e.target.value })}
+          className={INPUT}
+        />
+
+        <label htmlFor={ids.link} className={LABEL}>
+          Meeting link
+        </label>
+        <div className="flex items-center gap-1.5">
+          <input
+            id={ids.link}
+            type="url"
+            inputMode="url"
+            value={draft.meetingLink}
+            maxLength={LINK_MAX}
+            aria-invalid={invalid.meetingLink || undefined}
+            aria-describedby={invalid.meetingLink ? ids.linkError : undefined}
+            onChange={(e) => change({ meetingLink: e.target.value })}
+            className={cn(INPUT, "flex-1")}
+          />
+          {link !== "" && isMeetingLink(link) && (
+            <a
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-md bg-foreground px-2.5 py-1 text-[13px] font-semibold text-background hover:opacity-90"
+            >
+              Join
+            </a>
+          )}
+        </div>
+        {invalid.meetingLink && (
+          <FieldError id={ids.linkError}>
+            Use a link that starts with https:// or http://.
+          </FieldError>
+        )}
+
+        <label htmlFor={ids.notes} className={cn(LABEL, "self-start pt-1.5")}>
+          Notes
+        </label>
+        <textarea
+          id={ids.notes}
+          rows={variant === "card" ? 3 : 8}
+          value={draft.notes}
+          maxLength={NOTES_MAX}
+          onChange={(e) => change({ notes: e.target.value })}
+          className={cn(INPUT, "h-auto resize-y py-1.5")}
+        />
+
+        {from && (
+          <>
+            <span className={LABEL}>From</span>
+            <span className="text-sm">{from}</span>
+          </>
+        )}
+      </div>
+
+      <div
+        role="group"
+        aria-label="Busy or free"
+        className="flex gap-0.5 self-start rounded-md border p-0.5"
+      >
+        {[true, false].map((busy) => (
+          <button
+            key={String(busy)}
+            type="button"
+            aria-pressed={draft.busy === busy}
+            onClick={() => change({ busy })}
+            className="h-6 rounded px-2.5 text-[13px] text-muted-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+          >
+            {busy ? "Busy" : "Free"}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-between border-t pt-3">
+        <button
+          type="button"
+          onClick={remove}
+          className="rounded-md px-2 py-1 text-sm font-medium text-destructive hover:bg-muted"
+        >
+          Delete
+        </button>
+        {variant === "card" && (
+          <button
+            type="button"
+            onClick={showDetails}
+            className="rounded-md px-2 py-1 text-sm font-medium hover:bg-muted"
+          >
+            Open details
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

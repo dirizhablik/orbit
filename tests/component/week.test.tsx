@@ -1,7 +1,14 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/week",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 import { MonthView } from "@/components/calendar/month-grid";
 import { WeekView } from "@/components/calendar/week-view";
+import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
 import {
   addDays,
   monthGridRange,
@@ -43,16 +50,18 @@ function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () =
   const days = emptyDays(start, 7);
   edit(days);
   return render(
-    <WeekView
-      start={start}
-      today={TODAY}
-      now={Date.now()}
-      days={days}
-      areas={[]}
-      zone={NY}
-      timeFormat="12h"
-      windowNotes={{ before: null, after: null }}
-    />,
+    <EditorProvider actions={{} as EditorActions}>
+      <WeekView
+        start={start}
+        today={TODAY}
+        now={Date.now()}
+        days={days}
+        areas={[]}
+        zone={NY}
+        timeFormat="12h"
+        windowNotes={{ before: null, after: null }}
+      />
+    </EditorProvider>,
   );
 }
 
@@ -152,19 +161,24 @@ describe("MonthView", () => {
     for (const title of ["Exam 1", "Exam 2", "Exam 3", "Exam 4", "Exam 5"])
       tenth.allDay.push(item({ title }));
     render(
-      <MonthView
-        month={month}
-        today={TODAY}
-        days={days}
-        areas={[]}
-        windowNotes={{ before: null, after: null }}
-      />,
+      <EditorProvider actions={{} as EditorActions}>
+        <MonthView
+          month={month}
+          today={TODAY}
+          days={days}
+          areas={[]}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("December 2026");
-    const cell = screen.getByRole("link", { name: /^Thursday, Dec 10/ });
-    expect(within(cell).getByText("Exam 3")).toBeInTheDocument();
+    const dayLink = screen.getByRole("link", { name: "Thursday, Dec 10" });
+    expect(dayLink).toHaveAttribute("href", "/?date=2026-12-10");
+    const cell = dayLink.parentElement!;
+    expect(within(cell).getByRole("button", { name: "Exam 3" })).toBeInTheDocument();
     expect(within(cell).queryByText("Exam 4")).toBeNull();
     expect(within(cell).getByText("2 more")).toBeInTheDocument();
-    expect(cell).toHaveAttribute("href", "/?date=2026-12-10");
   });
 });

@@ -3,7 +3,9 @@ process.env.TZ = "Asia/Tokyo"; // nothing here may depend on the machine's zone
 import { describe, expect, it } from "vitest";
 import {
   draftFrom,
+  invalidFields,
   newDraft,
+  newEventOf,
   patchOf,
   timingOf,
   withStart,
@@ -146,6 +148,44 @@ describe("patchOf", () => {
     expect(edit({ meetingLink: "javascript:alert(1)" })).toBeNull();
     expect(edit({ meetingLink: "https://meet.example/abc" })).toEqual({
       meetingLink: "https://meet.example/abc",
+    });
+  });
+
+  it("an end at or before the start is invalid: the timing isn't sent, the rest is", () => {
+    const bad = { ...before, endMinute: 9 * 60, location: "Lab" }; // ends at its 9:00 start
+    expect(invalidFields(bad, NY)).toEqual({ end: true, meetingLink: false });
+    expect(patchOf(before, bad, NY)).toEqual({ location: "Lab" });
+    const allDay = draftFrom(
+      item({ timing: { kind: "all_day", startDate: d("2026-12-24"), endDate: d("2026-12-25") } }),
+      NY,
+    );
+    expect(invalidFields(allDay, NY).end).toBe(false); // a one-day event ends the day it starts
+    expect(invalidFields({ ...allDay, endDate: d("2026-12-23") }, NY).end).toBe(true);
+  });
+
+  it("a script link is invalid and never sent; a padded https link is fine", () => {
+    expect(invalidFields({ ...before, meetingLink: " JavaScript:alert(1)" }, NY).meetingLink).toBe(
+      true,
+    );
+    expect(invalidFields({ ...before, meetingLink: " https://meet.example/a " }, NY)).toEqual({
+      end: false,
+      meetingLink: false,
+    });
+    expect(invalidFields({ ...before, meetingLink: "" }, NY).meetingLink).toBe(false);
+  });
+});
+
+describe("newEventOf", () => {
+  it("a new event with an end before its start keeps its one-hour length; a bad link is null", () => {
+    const draft = {
+      ...newDraft(d("2026-12-08"), 600, NY),
+      title: "Gym",
+      endMinute: 9 * 60,
+      meetingLink: "data:text/html,x",
+    };
+    expect(newEventOf(draft, NY)).toMatchObject({
+      timing: { kind: "timed", start: "2026-12-08T15:00:00Z", end: "2026-12-08T16:00:00Z" },
+      meetingLink: null,
     });
   });
 });

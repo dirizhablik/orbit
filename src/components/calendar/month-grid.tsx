@@ -1,10 +1,16 @@
+"use client";
+
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { bigItems, type CalendarDay } from "@/modules/events/domain";
-import { LocalDateSchema, type LocalDate } from "@/modules/shared/domain";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import { LocalDateSchema, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
+import { EventCard } from "@/components/editor/event-card";
+import { useEditor, useEditorContext } from "@/components/editor/editor-provider";
 import { CalendarHeader } from "./calendar-header";
 import { itemColor } from "./color";
-import { formatDayTitle } from "./format";
+import { EventSheet } from "./event-sheet";
+import { formatDayTitle, type TimeFormat } from "./format";
 import { ViewToggle, WeekNav } from "./week-nav";
 import { WindowNotes } from "./window-notes";
 
@@ -21,21 +27,29 @@ const shiftMonth = (month: LocalDate, by: number) => {
 const weekdayOf = (date: LocalDate) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(Date.parse(date));
 
-/** Month: whole weeks of day cells, each with up to three big items; a cell opens that day. */
+/** Month: whole weeks of day cells, each with up to three big items; a day number opens that day. */
 export function MonthView({
   month,
   today,
-  days,
+  days: serverDays,
   areas,
+  zone,
+  timeFormat,
   windowNotes,
 }: {
   month: LocalDate;
   today: LocalDate;
   days: readonly CalendarDay[];
-  areas: readonly { id: string; color: string }[];
+  areas: readonly LifeArea[];
+  zone: TimeZoneId;
+  timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
+  useEditorContext(zone, areas);
+  const { select, withPending } = useEditor();
+  const days = withPending(serverDays);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
+  const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const monthHref = (first: LocalDate) => `/week?view=month&month=${first.slice(0, 7)}`;
   const thisMonth = month.slice(0, 7);
 
@@ -80,30 +94,31 @@ export function MonthView({
           const items = bigItems(day);
           const out = day.date.slice(0, 7) !== thisMonth;
           return (
-            <Link
+            <div
               key={day.date}
-              href={`/?date=${day.date}`}
               className={cn(
-                "flex min-h-26 min-w-0 flex-col gap-[3px] border-t p-2 hover:bg-muted",
+                "flex min-h-26 min-w-0 flex-col gap-[3px] border-t p-2",
                 i % 7 !== 0 && "border-l",
               )}
             >
-              <span className="sr-only">{formatDayTitle(day.date)}</span>
-              <span
-                aria-hidden="true"
+              <Link
+                href={`/?date=${day.date}`}
                 className={cn(
-                  "mb-0.5 -ml-[7px] self-start rounded-full px-[7px] text-[13px] font-semibold",
+                  "mb-0.5 -ml-[7px] self-start rounded-full px-[7px] text-[13px] font-semibold hover:bg-muted",
                   (out || day.date < today) && "text-muted-foreground",
-                  day.date === today && "ml-0 bg-foreground text-background",
+                  day.date === today && "ml-0 bg-foreground text-background hover:bg-foreground",
                 )}
               >
-                {Number(day.date.slice(8))}
-              </span>
+                <span className="sr-only">{formatDayTitle(day.date)}</span>
+                <span aria-hidden="true">{Number(day.date.slice(8))}</span>
+              </Link>
               {items.slice(0, MAX_ITEMS).map((item) => (
-                <span
+                <button
                   key={item.key}
+                  type="button"
+                  onClick={(event) => select(item, event.currentTarget)}
                   className={cn(
-                    "flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[1.35]",
+                    "flex min-w-0 items-center gap-1.5 rounded text-left text-[12.5px] leading-[1.35] hover:bg-muted",
                     out && "opacity-55",
                     item.overdue && "text-destructive",
                   )}
@@ -116,17 +131,19 @@ export function MonthView({
                     }}
                   />
                   <span className="truncate">{item.title}</span>
-                </span>
+                </button>
               ))}
               {items.length > MAX_ITEMS && (
                 <span className="text-[12.5px] text-muted-foreground">
                   {items.length - MAX_ITEMS} more
                 </span>
               )}
-            </Link>
+            </div>
           );
         })}
       </div>
+      <EventSheet areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
+      <EventCard />
     </div>
   );
 }

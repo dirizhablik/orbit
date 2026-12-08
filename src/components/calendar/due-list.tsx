@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import type { CalendarItem } from "@/modules/events/domain";
-import { useSelection } from "./calendar-selection";
+import { useEditor } from "@/components/editor/editor-provider";
 import { itemColor } from "./color";
 import { formatClock, type TimeFormat } from "./format";
 
@@ -21,7 +21,7 @@ export function DueList({
   zone: string;
   timeFormat: TimeFormat;
 }) {
-  const { select } = useSelection();
+  const { select } = useEditor();
   const headingId = useId();
   return (
     <section aria-labelledby={headingId}>

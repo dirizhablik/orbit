@@ -48,6 +48,8 @@ interface Open {
   item: CalendarItem;
   isNew: boolean;
   mode: "card" | "panel";
+  /** What opened it: the card's anchor. */
+  from: HTMLElement;
 }
 
 export interface Editor {
@@ -57,7 +59,8 @@ export interface Editor {
   createAt(date: LocalDate, minute: number, from: HTMLElement): void;
   change(next: Partial<Draft>): void;
   showDetails(): void;
-  close(): void;
+  /** Saves and closes; given `which`, only if that is still the open one. */
+  close(which?: Open): void;
   remove(): void;
   withPending(days: readonly CalendarDay[]): CalendarDay[];
   zone: TimeZoneId;
@@ -75,6 +78,8 @@ const EditorContext = createContext<
 
 /** A save before it has an id (distributes over the union, unlike Omit). */
 type NewSave = { [Op in Save["op"]]: Omit<Extract<Save, { op: Op }>, "id" | "failed"> }[Save["op"]];
+
+const PHONE = "(max-width: 760px)";
 
 const DONE_TEXT = { create: "Event added", update: "Event updated", delete: "Event deleted" };
 
@@ -146,12 +151,15 @@ export function EditorProvider({
   function openEditor(item: CalendarItem, isNew: boolean, draft: Draft | null, from: HTMLElement) {
     closeAndSave();
     opener.current = from;
-    const mode = item.kind === "due" ? "panel" : "card";
-    setEditor({ open: { item, isNew, mode }, draft, before: draft });
+    // No floating card on a phone: the panel (a bottom sheet) instead.
+    const phone = window.matchMedia?.(PHONE).matches;
+    const mode = item.kind === "due" || phone ? "panel" : "card";
+    setEditor({ open: { item, isNew, mode, from }, draft, before: draft });
   }
 
-  const close = () => {
-    if (!current.current.open) return;
+  const close = (which?: Open) => {
+    const { open } = current.current;
+    if (!open || (which && which !== open)) return;
     closeAndSave();
     opener.current?.focus();
   };

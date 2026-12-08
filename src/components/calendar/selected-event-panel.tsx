@@ -3,11 +3,11 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useSelection } from "./calendar-selection";
+import { useEditor } from "@/components/editor/editor-provider";
 import { EventPanel } from "./event-panel";
 import type { TimeFormat } from "./format";
 
-/** The open block's panel in a card, with a close button; nothing when no block is open. */
+/** The open item's panel in a card, with a close button; nothing unless the editor is a panel. */
 export function SelectedEventPanel({
   areaNames,
   timeFormat,
@@ -19,7 +19,8 @@ export function SelectedEventPanel({
   zone: string;
   className?: string;
 }) {
-  const { selected, clear } = useSelection();
+  const { open, close } = useEditor();
+  const selected = open?.mode === "panel" ? open.item : null;
   const panel = useRef<HTMLElement>(null);
   // Focus moves into the panel (and it scrolls into view on a one-column phone layout).
   useEffect(() => {
@@ -37,7 +38,7 @@ export function SelectedEventPanel({
     >
       <button
         type="button"
-        onClick={clear}
+        onClick={() => close()}
         aria-label="Close"
         className="absolute top-3 right-3 rounded-md p-1 text-muted-foreground hover:bg-muted"
       >

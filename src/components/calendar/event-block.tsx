@@ -3,15 +3,21 @@
 import type { CSSProperties } from "react";
 import type { PlacedBlock } from "@/modules/events/domain";
 import { cn } from "@/lib/utils";
-import { useSelection } from "./calendar-selection";
+import { useEditor } from "@/components/editor/editor-provider";
+import { isMeetingLink } from "@/components/editor/draft";
 import { formatClock, type TimeFormat } from "./format";
 const SHORT_MINUTES = 45;
 /** Week blocks shorter than this (in px) put the time beside the title, on one line. */
 const TWO_LINE_PX = 44;
 /** The start time, in a muted shade of the block's color. */
 const TIME = "text-[color-mix(in_srgb,var(--c)_60%,#333)]";
+/** Blocks at least this tall (in px) show a Join link for their meeting. */
+const JOIN_PX = 30;
 
-/** A Classic tinted block (`event-tint`): its color at 22% with a 3px left edge, placed by minutes. */
+/**
+ * A Classic tinted block (`event-tint`): its color at 22% with a 3px left edge, placed by minutes.
+ * The button opens the editor; a tall enough block with a meeting link gets a Join link beside it.
+ */
 export function EventBlock({
   block,
   start,
@@ -32,7 +38,7 @@ export function EventBlock({
   /** Week columns: smaller type, time above the title. */
   compact?: boolean;
 }) {
-  const { select } = useSelection();
+  const { select } = useEditor();
   const { item } = block;
   const timing = item.timing;
   const times =
@@ -44,10 +50,13 @@ export function EventBlock({
   const startTime = times.split(" to ")[0];
   // Blocks sharing the column with others get 2px off their width, so neighbours never touch.
   const overlapping = block.left > 0 || block.width < 1;
+  const height = Math.max(14, minutes * pxPerMinute - 2);
+  const link = item.meetingLink?.trim() ?? "";
+  const join = height >= JOIN_PX && isMeetingLink(link);
   const style = {
     "--c": color,
     top: `${(block.startMinute - start) * pxPerMinute}px`,
-    height: `${Math.max(14, (block.endMinute - block.startMinute) * pxPerMinute - 2)}px`,
+    height: `${height}px`,
     left: `${block.left * 100}%`,
     width: overlapping ? `calc(${block.width * 100}% - 2px)` : "100%",
   } as CSSProperties;
@@ -55,43 +64,56 @@ export function EventBlock({
   const room = block.titleRoom < 1 ? { maxWidth: `${block.titleRoom * 100}%` } : undefined;
 
   return (
-    <button
-      type="button"
-      data-event-block=""
-      aria-label={[item.title, times, areaName].filter(Boolean).join(", ")}
-      onClick={(event) => select(item, event.currentTarget)}
-      style={style}
-      className={cn(
-        "absolute z-[1] flex overflow-hidden rounded-md text-left leading-[1.3] event-tint hover:brightness-[.98] focus-visible:z-[2]",
-        compact ? "flex-col px-2 py-1 text-[12.5px]" : "gap-2.5 px-2.5 py-1.5 text-sm",
-        short && "items-center py-0",
-        // Overlapping blocks get a card-colored outline so their edges stay apart.
-        overlapping && "ring-[1.5px] ring-card",
-      )}
-    >
-      {compact && short ? (
-        <span className="w-full truncate" style={room}>
-          <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>{" "}
-          <span className="font-medium">{item.title}</span>
-        </span>
-      ) : compact ? (
-        <>
-          <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>
-          <span className="truncate font-medium" style={room}>
-            {item.title}
+    <div style={style} className="absolute z-[1] focus-within:z-[2]">
+      <button
+        type="button"
+        data-event-block=""
+        aria-label={[item.title, times, areaName].filter(Boolean).join(", ")}
+        onClick={(event) => select(item, event.currentTarget)}
+        className={cn(
+          "flex size-full overflow-hidden rounded-md text-left leading-[1.3] event-tint hover:brightness-[.98]",
+          compact ? "flex-col px-2 py-1 text-[12.5px]" : "gap-2.5 px-2.5 py-1.5 text-sm",
+          short && "items-center py-0",
+          join && (compact ? "pr-9" : "pr-12"),
+          // Overlapping blocks get a card-colored outline so their edges stay apart.
+          overlapping && "ring-[1.5px] ring-card",
+        )}
+      >
+        {compact && short ? (
+          <span className="w-full truncate" style={room}>
+            <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>{" "}
+            <span className="font-medium">{item.title}</span>
           </span>
-        </>
-      ) : (
-        <span className={cn("min-w-0", short && "truncate")} style={short ? room : undefined}>
-          <span
-            className={cn("font-medium", short ? "mr-2 inline" : "block")}
-            style={short ? undefined : room}
-          >
-            {item.title}
+        ) : compact ? (
+          <>
+            <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>
+            <span className="truncate font-medium" style={room}>
+              {item.title}
+            </span>
+          </>
+        ) : (
+          <span className={cn("min-w-0", short && "truncate")} style={short ? room : undefined}>
+            <span
+              className={cn("font-medium", short ? "mr-2 inline" : "block")}
+              style={short ? undefined : room}
+            >
+              {item.title}
+            </span>
+            <span className={cn("text-[12.5px]", TIME)}>{times}</span>
           </span>
-          <span className={cn("text-[12.5px]", TIME)}>{times}</span>
-        </span>
+        )}
+      </button>
+      {join && (
+        <a
+          href={link}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Join ${item.title}`}
+          className="absolute top-1 right-1 rounded bg-card/85 px-1.5 text-[11.5px] leading-[18px] font-semibold hover:bg-card"
+        >
+          Join
+        </a>
       )}
-    </button>
+    </div>
   );
 }

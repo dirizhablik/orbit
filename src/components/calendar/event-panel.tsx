@@ -17,6 +17,12 @@ function dayAndTime(item: CalendarItem, zone: string, timeFormat: TimeFormat) {
   };
 }
 
+/** Where an imported item came from ("Google Calendar · Classes", "Canvas"); null if made in Orbit. */
+export function fromText(origin: CalendarItem["origin"]): string | null {
+  if (!origin) return null;
+  return origin.provider === "google" ? `Google Calendar · ${origin.calendarName}` : "Canvas";
+}
+
 /** The read-only panel for any block: the prototype's detail panel with fields as text. */
 export function EventPanel({
   item,
@@ -30,13 +36,7 @@ export function EventPanel({
   zone: string;
 }) {
   const { day, time } = dayAndTime(item, zone, timeFormat);
-  const { origin } = item;
-  const from =
-    origin?.provider === "google"
-      ? `Google Calendar · ${origin.calendarName}`
-      : origin
-        ? "Canvas"
-        : null;
+  const from = fromText(item.origin);
   const rows: Array<[string, string | null]> = [
     ["Day", day],
     ["Time", time],

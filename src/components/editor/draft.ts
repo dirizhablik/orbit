@@ -37,6 +37,7 @@ export interface Draft {
 }
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 const LAST_START = 23 * 60;
 // Times an all-day draft falls back to if "All day" is switched off.
 const ALL_DAY_START = 9 * 60;
@@ -139,20 +140,33 @@ function endInstant(date: LocalDate, minute: number, zone: TimeZoneId, start: In
 }
 
 const text = (value: string) => value.trim() || null;
-const validLink = (value: string) =>
-  value.trim() === "" || MeetingLinkSchema.safeParse(value).success;
 
-/** The changed fields, or null. An empty title is dropped (keep the old one), as is a bad link. */
+/** An http(s) link, safe to render as an href. */
+export const isMeetingLink = (value: string) => MeetingLinkSchema.safeParse(value).success;
+
+/** Fields the form marks invalid. A save never sends them, so the stored value stays. */
+export function invalidFields(draft: Draft, zone: TimeZoneId) {
+  const t = timingOf(draft, zone);
+  return {
+    end: t.kind === "timed" ? Date.parse(t.end) <= Date.parse(t.start) : t.endDate <= t.startDate,
+    meetingLink: draft.meetingLink.trim() !== "" && !isMeetingLink(draft.meetingLink),
+  };
+}
+
+/** The changed fields, or null. An empty title is dropped (keep the old one), as are invalid fields. */
 export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPatch | null {
   const patch: EventPatch = {};
+  const invalid = invalidFields(after, zone);
   const title = after.title.trim();
   if (title !== "" && title !== before.title.trim()) patch.title = title;
   const timing = timingOf(after, zone);
-  if (JSON.stringify(timing) !== JSON.stringify(timingOf(before, zone))) patch.timing = timing;
+  if (!invalid.end && JSON.stringify(timing) !== JSON.stringify(timingOf(before, zone))) {
+    patch.timing = timing;
+  }
   if (after.lifeAreaId !== before.lifeAreaId) patch.lifeAreaId = after.lifeAreaId;
   for (const key of ["location", "notes", "meetingLink"] as const) {
     if (text(after[key]) === text(before[key])) continue;
-    if (key === "meetingLink" && !validLink(after[key])) continue;
+    if (key === "meetingLink" && invalid.meetingLink) continue;
     patch[key] = text(after[key]);
   }
   if (after.busy !== before.busy) patch.busy = after.busy;
@@ -163,12 +177,19 @@ export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPat
 export function newEventOf(draft: Draft, zone: TimeZoneId) {
   const title = draft.title.trim();
   if (title === "") return null;
+  const invalid = invalidFields(draft, zone);
+  const timing = timingOf(draft, zone);
   return {
     title,
-    timing: timingOf(draft, zone),
+    // An end at or before the start isn't sent: the event keeps its default length.
+    timing: !invalid.end
+      ? timing
+      : timing.kind === "timed"
+        ? { ...timing, end: canonicalInstant(Date.parse(timing.start) + HOUR_MS) }
+        : { ...timing, endDate: addDays(timing.startDate, 1) },
     lifeAreaId: draft.lifeAreaId,
     location: text(draft.location),
-    meetingLink: validLink(draft.meetingLink) ? text(draft.meetingLink) : null,
+    meetingLink: invalid.meetingLink ? null : text(draft.meetingLink),
     notes: text(draft.notes),
     busy: draft.busy,
   };
