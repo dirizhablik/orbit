@@ -12,6 +12,8 @@ import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repo
 import type { Database } from "@/infrastructure/db/database.types";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
+import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
+import { SupabaseImportRepository } from "@/infrastructure/db/import-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
@@ -34,6 +36,8 @@ export async function deps() {
     connections: new SupabaseConnectionRepository(db),
     sources: new SupabaseCalendarSourceRepository(db),
     items: new SupabaseSyncedItemRepository(db),
+    events: new SupabaseEventRepository(db),
+    imports: new SupabaseImportRepository(db),
   };
 }
 
@@ -73,6 +77,8 @@ export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDep
     secrets: new SupabaseSecretStore(createSecretBox(key)),
     sources: new SupabaseCalendarSourceRepository(db),
     items: new SupabaseSyncedItemRepository(db),
+    events: new SupabaseEventRepository(db),
+    imports: new SupabaseImportRepository(db),
     get google() {
       const { GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } = env;
       if (!clientId || !clientSecret) throw new IntegrationError("google_not_configured");

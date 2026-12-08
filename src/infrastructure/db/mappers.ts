@@ -1,15 +1,14 @@
 import { z } from "zod";
 import type { Sealed } from "@/infrastructure/crypto/secret-box";
 import { EventTimingSchema } from "@/modules/events/domain/event";
+import { formatRule, parseRule, RepeatRuleSchema } from "@/modules/events/domain/recurrence";
+import type { NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import {
   CalendarSourceSchema,
   ConnectionSchema,
   type CalendarSource,
   type Connection,
-  type Provider,
-  type StoredEvent,
   type StoredTask,
-  type SyncedEventDraft,
   type SyncedTaskDraft,
 } from "@/modules/integrations/domain";
 import { LifeAreaSchema, type LifeArea } from "@/modules/life-areas/domain";
@@ -18,6 +17,9 @@ import {
   CalendarSourceIdSchema,
   DomainError,
   EventIdSchema,
+  InstantSchema,
+  LifeAreaIdSchema,
+  LocalDateSchema,
   TaskIdSchema,
   type UserId,
 } from "@/modules/shared/domain";
@@ -117,19 +119,91 @@ export function calendarSourceFromRow(row: CalendarSourceRow): CalendarSource {
   );
 }
 
+export function eventFromRow(row: EventRow): StoredEvent {
+  const timing = parseRow(
+    "events",
+    EventTimingSchema.safeParse(
+      row.start_at === null
+        ? { kind: "all_day", startDate: row.start_date, endDate: row.end_date }
+        : {
+            kind: "timed",
+            start: instant(row.start_at),
+            end: maybeInstant(row.end_at),
+            timeZone: row.time_zone,
+          },
+    ),
+  );
+  // A stored rule that no longer parses is a bug or corruption: fail loudly, never skip the series.
+  const rule = row.recurrence === null ? null : parseRule(row.recurrence, timing);
+  if (rule === "unsupported") throw new DomainError("internal", "Stored repeat rule is invalid");
+  const originalStart =
+    row.original_start_at !== null
+      ? InstantSchema.parse(instant(row.original_start_at))
+      : row.original_start_date !== null
+        ? LocalDateSchema.parse(row.original_start_date)
+        : null;
+  return parseRow(
+    "events",
+    StoredEventSchema.safeParse({
+      id: row.id,
+      timing,
+      title: row.title,
+      notes: row.notes,
+      location: row.location,
+      busy: row.busy,
+      cancelled: row.cancelled,
+      lifeAreaId: row.life_area_id,
+      areaSetByUser: row.area_set_by_user,
+      rule,
+      recurringEventId: row.recurring_event_id,
+      originalStart,
+      createdAt: instant(row.created_at),
+      updatedAt: instant(row.updated_at),
+    }),
+  );
+}
+
+/** The `events` column names, as `import_events` reads them from JSON. */
+export function newEventToJson(event: NewEvent) {
+  const { timing, originalStart } = event;
+  const timed = timing.kind === "timed";
+  return {
+    id: event.id,
+    start_at: timed ? timing.start : null,
+    end_at: timed ? timing.end : null,
+    time_zone: timed ? timing.timeZone : null,
+    start_date: timed ? null : timing.startDate,
+    end_date: timed ? null : timing.endDate,
+    title: event.title,
+    notes: event.notes,
+    location: event.location,
+    busy: event.busy,
+    cancelled: event.cancelled,
+    life_area_id: event.lifeAreaId,
+    recurrence: event.rule ? formatRule(event.rule) : null,
+    recurring_event_id: event.recurringEventId,
+    // An instant has a time part; a local date doesn't.
+    original_start_at: originalStart !== null && timed ? originalStart : null,
+    original_start_date: originalStart !== null && !timed ? originalStart : null,
+    area_set_by_user: event.areaSetByUser,
+  };
+}
+
 const StoredEventSchema = z.object({
   id: EventIdSchema,
-  calendarSourceId: CalendarSourceIdSchema,
-  source: z.enum(["google", "canvas"]),
-  externalId: z.string(),
-  icalUid: z.string().nullable(),
-  etag: z.string().nullable(),
   timing: EventTimingSchema,
   title: z.string(),
   notes: z.string().nullable(),
   location: z.string().nullable(),
   busy: z.boolean(),
   cancelled: z.boolean(),
+  lifeAreaId: LifeAreaIdSchema.nullable(),
+  areaSetByUser: z.boolean(),
+  rule: RepeatRuleSchema.nullable(),
+  recurringEventId: EventIdSchema.nullable(),
+  originalStart: z.union([InstantSchema, LocalDateSchema]).nullable(),
+  createdAt: InstantSchema,
+  updatedAt: InstantSchema,
 });
 
 const StoredTaskSchema = z.object({
@@ -140,35 +214,6 @@ const StoredTaskSchema = z.object({
   due: TaskDeadlineSchema.nullable(),
   status: TaskStatusSchema,
 });
-
-export function storedEventFromRow(row: EventRow): StoredEvent {
-  const timing =
-    row.start_at === null
-      ? { kind: "all_day", startDate: row.start_date, endDate: row.end_date }
-      : {
-          kind: "timed",
-          start: instant(row.start_at),
-          end: maybeInstant(row.end_at),
-          timeZone: row.time_zone,
-        };
-  return parseRow(
-    "events",
-    StoredEventSchema.safeParse({
-      id: row.id,
-      calendarSourceId: row.calendar_source_id,
-      source: row.source,
-      externalId: row.external_id,
-      icalUid: row.ical_uid,
-      etag: row.etag,
-      timing,
-      title: row.title,
-      notes: row.notes,
-      location: row.location,
-      busy: row.busy,
-      cancelled: row.cancelled,
-    }),
-  );
-}
 
 export function storedTaskFromRow(row: TaskRow): StoredTask {
   const due =
@@ -188,35 +233,6 @@ export function storedTaskFromRow(row: TaskRow): StoredTask {
       status: row.status,
     }),
   );
-}
-
-/** Source-owned columns only: never status, life area or created_at. */
-export function eventToRow(
-  ownerId: UserId,
-  source: CalendarSource,
-  provider: Provider,
-  draft: SyncedEventDraft,
-) {
-  const { timing } = draft;
-  return {
-    owner_id: ownerId,
-    source: provider,
-    calendar_source_id: source.id,
-    external_id: draft.externalId,
-    ical_uid: draft.icalUid,
-    etag: draft.etag,
-    // Every timing column is written, so a timed event can become all-day and back.
-    start_at: timing.kind === "timed" ? timing.start : null,
-    end_at: timing.kind === "timed" ? timing.end : null,
-    time_zone: timing.kind === "timed" ? timing.timeZone : null,
-    start_date: timing.kind === "all_day" ? timing.startDate : null,
-    end_date: timing.kind === "all_day" ? timing.endDate : null,
-    title: draft.title,
-    notes: draft.notes,
-    location: draft.location,
-    busy: draft.busy,
-    cancelled: draft.cancelled,
-  };
 }
 
 /** Source-owned columns only: a task's status is the user's and never written by a sync. */

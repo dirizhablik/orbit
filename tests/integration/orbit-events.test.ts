@@ -332,3 +332,170 @@ describe("import_events", () => {
     expect(res.error).not.toBeNull();
   });
 });
+
+describe("event and import repositories", () => {
+  const range = { start: "2026-12-07T00:00:00.000Z", end: "2026-12-14T00:00:00.000Z" } as never;
+
+  async function repos(user: TestUser) {
+    const { SupabaseEventRepository } = await import("@/infrastructure/db/event-repository");
+    const { SupabaseImportRepository } = await import("@/infrastructure/db/import-repository");
+    return {
+      events: new SupabaseEventRepository(user.client),
+      imports: new SupabaseImportRepository(user.client),
+    };
+  }
+
+  it("listRange returns a one-off in range, a series that started before it, and the series' exception keys even when the exception moved out of range", async () => {
+    const a = await newUser("a");
+    const { events } = await repos(a);
+    const series = await insertSeries(a, {
+      start_at: "2026-11-02T15:00:00Z",
+      end_at: "2026-11-02T16:00:00Z",
+    });
+    // Exception moved a week out of range.
+    const moved = await exceptionOf(a, series.id, {
+      original_start_at: "2026-12-07T15:00:00Z",
+      start_at: "2026-12-30T15:00:00Z",
+      end_at: "2026-12-30T16:00:00Z",
+    });
+    expect(moved.error).toBeNull();
+    const oneOff = await a.client
+      .from("events")
+      .insert({ owner_id: a.id, title: "Dentist", ...timed })
+      .select()
+      .single();
+    const got = await events.listRange(a.id as never, range);
+    expect(got.events.map((e) => e.id)).toEqual([oneOff.data!.id]);
+    expect(got.series.map((e) => e.id)).toEqual([series.id]);
+    expect(got.series[0]!.rule).toMatchObject({ freq: "weekly", days: ["MO"] });
+    expect(got.exceptionKeys).toEqual([
+      { recurringEventId: series.id, originalStart: "2026-12-07T15:00:00.000Z" },
+    ]);
+  });
+
+  it("listRange gives an imported event its origin, null for Orbit-made", async () => {
+    const a = await newUser("a");
+    const { events } = await repos(a);
+    const made = await a.client
+      .from("events")
+      .insert({ owner_id: a.id, title: "Mine", ...timed })
+      .select()
+      .single();
+    const imported = await a.client
+      .from("events")
+      .insert({ owner_id: a.id, title: "Theirs", ...timed })
+      .select()
+      .single();
+    await insertImport(a, { event_id: imported.data!.id, calendar_name: "Work" });
+    const got = await events.listRange(a.id as never, range);
+    const byId = new Map<string, unknown>(got.events.map((e) => [e.id, e.origin]));
+    expect(byId.get(made.data!.id)).toBeNull();
+    expect(byId.get(imported.data!.id)).toEqual({
+      provider: "google",
+      calendarName: "Work",
+      calendarSourceId: null,
+    });
+  });
+
+  it("listAutoArea skips events with area_set_by_user", async () => {
+    const a = await newUser("a");
+    const { events } = await repos(a);
+    const conn = await a.client
+      .from("connections")
+      .insert({ owner_id: a.id, provider: "google" })
+      .select()
+      .single();
+    expect(conn.error).toBeNull();
+    const src = await a.client
+      .from("calendar_sources")
+      .insert({ owner_id: a.id, connection_id: conn.data!.id, external_id: "cal-1", name: "Main" })
+      .select()
+      .single();
+    expect(src.error).toBeNull();
+    const auto = await a.client
+      .from("events")
+      .insert({ owner_id: a.id, title: "Auto", ...timed })
+      .select()
+      .single();
+    const set = await a.client
+      .from("events")
+      .insert({ owner_id: a.id, title: "Set", area_set_by_user: true, ...timed })
+      .select()
+      .single();
+    for (const e of [auto, set]) {
+      await insertImport(a, { event_id: e.data!.id, calendar_source_id: src.data!.id });
+    }
+    const got = await events.listAutoArea(a.id as never, src.data!.id as never);
+    expect(got.map((e) => e.title)).toEqual(["Auto"]);
+  });
+
+  it("commit then seen finds the key with its event id; after deleting the event, seen still finds it with eventId null", async () => {
+    const a = await newUser("a");
+    const { events, imports } = await repos(a);
+    const id = events.newId();
+    const n = await imports.commit(a.id as never, {
+      events: [
+        {
+          id,
+          timing: { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" } as never,
+          title: "Holiday",
+          notes: null,
+          location: null,
+          busy: false,
+          cancelled: false,
+          lifeAreaId: null,
+          areaSetByUser: false,
+          rule: null,
+          recurringEventId: null,
+          originalStart: null,
+        },
+      ],
+      imports: [
+        {
+          provider: "google",
+          calendarExternalId: "cal-1",
+          externalId: "e1",
+          icalUid: "uid-1",
+          calendarSourceId: null as never,
+          calendarName: "Main",
+          eventId: id,
+        },
+      ],
+      replace: [],
+    });
+    expect(n).toBe(1);
+    const cal = { provider: "google", calendarExternalId: "cal-1" } as const;
+    expect((await imports.seen(a.id as never, cal, ["e1", "e2"])).get("e1")?.eventId).toBe(id);
+    expect((await events.listAll(a.id as never)).map((e) => e.id)).toEqual([id]);
+    await a.client.from("events").delete().eq("id", id);
+    const after = await imports.seen(a.id as never, cal, ["e1"]);
+    expect(after.get("e1")?.eventId).toBeNull();
+    expect(await imports.listAll(a.id as never)).toHaveLength(1);
+  });
+
+  it("seenIcalUids ignores the calendar being imported", async () => {
+    const a = await newUser("a");
+    const { imports } = await repos(a);
+    await insertImport(a, { calendar_external_id: "cal-1", ical_uid: "u1" });
+    await insertImport(a, { calendar_external_id: "cal-2", ical_uid: "u2" });
+    const got = await imports.seenIcalUids(a.id as never, ["u1", "u2", "u3"], "cal-1");
+    expect([...got]).toEqual(["u2"]);
+  });
+
+  it("owner B gets nothing from any of these for owner A", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const series = await insertSeries(a);
+    await insertImport(a, { event_id: series.id, ical_uid: "u1", external_id: "e1" });
+    const rb = await repos(b);
+    const got = await rb.events.listRange(b.id as never, range);
+    expect([got.events, got.series, got.exceptionKeys]).toEqual([[], [], []]);
+    expect(await rb.events.listAll(b.id as never)).toEqual([]);
+    expect(await rb.imports.listAll(b.id as never)).toEqual([]);
+    const cal = { provider: "google", calendarExternalId: "cal-1" } as const;
+    expect((await rb.imports.seen(b.id as never, cal, ["e1"])).size).toBe(0);
+    expect((await rb.imports.seenIcalUids(b.id as never, ["u1"], "x")).size).toBe(0);
+    // Asking as B for A's id (owner filter) also finds nothing.
+    const asA = await repos(a);
+    expect(await asA.events.listAll(b.id as never)).toEqual([]);
+  });
+});
