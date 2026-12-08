@@ -69,18 +69,25 @@ export type GoogleItem =
 export function mapGoogleItem(raw: unknown, calendarZone: TimeZoneId): GoogleItem {
   const parsed = GoogleEventSchema.safeParse(raw);
   if (!parsed.success) return { kind: "skip" };
-  const event = parsed.data;
+  try {
+    return mapEvent(parsed.data, calendarZone);
+  } catch {
+    return { kind: "skip" }; // e.g. a time past year 9999, which no Instant can hold
+  }
+}
+
+function mapEvent(event: GoogleEvent, calendarZone: TimeZoneId): GoogleItem {
   const externalId = event.id;
   const seriesExternalId = event.recurringEventId;
-  const cancelled = event.status === "cancelled";
+  const declined = event.attendees?.find((a) => a.self)?.responseStatus === "declined";
+  // A declined occurrence is a cancelled one, so the series stops showing it.
+  const cancelled = event.status === "cancelled" || (declined && seriesExternalId !== undefined);
   // Incremental syncs send cancelled stubs with only id and status.
   if (cancelled && seriesExternalId === undefined) return { kind: "cancelled", externalId };
   if (event.eventType !== undefined && SKIPPED_EVENT_TYPES.has(event.eventType)) {
     return { kind: "skip" };
   }
-  if (event.attendees?.find((a) => a.self)?.responseStatus === "declined") {
-    return { kind: "declined", externalId };
-  }
+  if (declined && seriesExternalId === undefined) return { kind: "declined", externalId };
 
   if (seriesExternalId !== undefined) {
     const original = event.originalStartTime;

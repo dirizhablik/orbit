@@ -250,20 +250,27 @@ export function planGoogleImport(input: {
           if (claim(key)) steps.push({ kind: "record", key });
           break;
         }
-        const timing = item.draft?.timing ?? timingAt(template.timing, item.originalStart);
+        // Moved between timed and all-day: an exception keeps its series' kind, so the original
+        // slot is cancelled and the moved copy becomes a one-off under a derived key.
+        const moved =
+          item.draft !== null && item.draft.timing.kind !== template.timing.kind
+            ? item.draft
+            : null;
+        const kept = moved ? null : item.draft;
+        const timing = kept?.timing ?? timingAt(template.timing, item.originalStart);
         if (!timing) {
           if (claim(key)) steps.push({ kind: "record", key });
           break;
         }
         claim(key);
-        const d = item.draft ?? template;
+        const d = kept ?? template;
         const step: ImportStep = {
           kind: "create",
           key,
           ...(batchSeries ? { seriesKey: item.seriesExternalId } : {}),
           event: fresh(d, {
             timing,
-            cancelled: item.draft === null,
+            cancelled: kept === null,
             originalStart: item.originalStart,
             recurringEventId: batchSeries ? null : series.eventId,
           }),
@@ -275,6 +282,9 @@ export function planGoogleImport(input: {
         }
         instanceTaken.add(ik);
         steps.push(step);
+        if (moved && claim(`${key}#moved`)) {
+          steps.push({ kind: "create", key: `${key}#moved`, event: fresh(moved) });
+        }
         break;
       }
       default:

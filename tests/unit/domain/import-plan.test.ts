@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isDuplicateClass,
+  mapGoogleItem,
   planCanvasImport,
   planGoogleImport,
   type ImportRecord,
@@ -293,6 +294,120 @@ describe("planGoogleImport", () => {
     expect(plan([{ kind: "cancelled", externalId: "gone" }])).toEqual([
       { kind: "record", key: "gone" },
     ]);
+  });
+
+  describe("a declined occurrence", () => {
+    // As Google sends it: the user's attendee entry says declined.
+    const declined = mapGoogleItem(
+      {
+        id: "s_20261103T140000Z",
+        recurringEventId: "s",
+        originalStartTime: { dateTime: "2026-11-03T14:00:00Z" },
+        updated: "2026-11-10T00:00:00Z",
+        summary: "Lecture",
+        start: { dateTime: "2026-11-03T14:00:00Z", timeZone: "America/New_York" },
+        end: { dateTime: "2026-11-03T15:00:00Z", timeZone: "America/New_York" },
+        attendees: [{ self: true, responseStatus: "declined" }],
+      },
+      NY,
+    );
+
+    it("of a series in the batch is a cancelled exception", () => {
+      const steps = plan([series("s", lecture, ["RRULE:FREQ=DAILY"]), declined]);
+      expect(creates(steps)[1]).toMatchObject({
+        key: "s_20261103T140000Z",
+        seriesKey: "s",
+        event: {
+          cancelled: true,
+          originalStart: "2026-11-03T14:00:00Z",
+          timing: timed("2026-11-03T14:00:00Z", "2026-11-03T15:00:00Z"),
+        },
+      });
+    });
+
+    it("declined after the series was imported is recorded, so the occurrence stays", () => {
+      const seriesImportedAt = new Map([
+        ["s", { eventId: eid(5), importedAt: instant("2026-11-09T00:00:00Z"), draft: lecture }],
+      ]);
+      expect(plan([declined], { seriesImportedAt })).toEqual([
+        { kind: "record", key: "s_20261103T140000Z" },
+      ]);
+    });
+  });
+
+  describe("an occurrence moved between timed and all-day", () => {
+    const rent = draft("Rent", {
+      kind: "all_day",
+      startDate: LocalDateSchema.parse("2026-11-01"),
+      endDate: LocalDateSchema.parse("2026-11-02"),
+    });
+
+    it("cancels its timed slot and imports the all-day copy as a one-off", () => {
+      const allDay = draft("Lecture (all day)", {
+        kind: "all_day",
+        startDate: LocalDateSchema.parse("2026-11-03"),
+        endDate: LocalDateSchema.parse("2026-11-04"),
+      });
+      const occ = occurrence("s_x", "s", "2026-11-03T14:00:00Z", allDay, "2026-11-10T00:00:00Z");
+      const steps = plan([series("s", lecture, ["RRULE:FREQ=DAILY"]), occ]);
+      expect(creates(steps).slice(1)).toEqual([
+        expect.objectContaining({
+          key: "s_x",
+          seriesKey: "s",
+          event: expect.objectContaining({
+            cancelled: true,
+            title: "Lecture",
+            originalStart: "2026-11-03T14:00:00Z",
+            timing: timed("2026-11-03T14:00:00Z", "2026-11-03T15:00:00Z"),
+          }),
+        }),
+        {
+          kind: "create",
+          key: "s_x#moved",
+          event: expect.objectContaining({
+            cancelled: false,
+            title: "Lecture (all day)",
+            originalStart: null,
+            recurringEventId: null,
+            timing: allDay.timing,
+          }),
+        },
+      ]);
+    });
+
+    it("cancels its all-day slot and imports the timed copy as a one-off, for a stored series", () => {
+      const at = timed("2026-11-03T15:00:00Z", "2026-11-03T16:00:00Z");
+      const occ = occurrence(
+        "r_x",
+        "r",
+        "2026-11-03",
+        draft("Rent call", at),
+        "2026-11-10T00:00:00Z",
+      );
+      const seriesImportedAt = new Map([
+        ["r", { eventId: eid(6), importedAt: instant("2026-11-20T00:00:00Z"), draft: rent }],
+      ]);
+      expect(plan([occ], { seriesImportedAt })).toEqual([
+        expect.objectContaining({
+          key: "r_x",
+          event: expect.objectContaining({
+            cancelled: true,
+            recurringEventId: eid(6),
+            originalStart: "2026-11-03",
+            timing: { kind: "all_day", startDate: "2026-11-03", endDate: "2026-11-04" },
+          }),
+        }),
+        {
+          kind: "create",
+          key: "r_x#moved",
+          event: expect.objectContaining({
+            originalStart: null,
+            recurringEventId: null,
+            timing: at,
+          }),
+        },
+      ]);
+    });
   });
 
   it("a declined invite gives no step (not recorded)", () => {

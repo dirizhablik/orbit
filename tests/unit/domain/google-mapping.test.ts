@@ -167,12 +167,29 @@ describe("mapGoogleItem series and occurrences", () => {
     });
   });
 
-  it("maps an occurrence the user declined to declined", () => {
+  it("maps an occurrence the user declined to a cancelled occurrence", () => {
     const declined = { ...change, attendees: [{ self: true, responseStatus: "declined" }] };
     expect(mapGoogleItem(declined, chicago)).toEqual({
-      kind: "declined",
+      kind: "occurrence",
       externalId: "m1_20261215T141500Z",
+      seriesExternalId: "m1",
+      originalStart: "2026-12-15T14:15:00Z",
+      updated: "2026-12-10T12:00:00.250Z",
+      draft: null,
     });
+  });
+
+  it("skips an event past year 9999 instead of failing the sync", () => {
+    const far = {
+      ...change,
+      start: { dateTime: "9999-12-31T23:30:00-05:00" },
+      end: { dateTime: "9999-12-31T23:45:00-05:00" },
+    };
+    const { recurringEventId: _r, originalStartTime: _o, ...oneOff } = far;
+    expect(mapGoogleItem(oneOff, chicago)).toEqual({ kind: "skip" });
+    expect(mapGoogleItem(far, chicago)).toEqual({ kind: "skip" });
+    const farOriginal = { ...change, originalStartTime: { dateTime: "9999-12-31T23:30:00-05:00" } };
+    expect(mapGoogleItem(farOriginal, chicago)).toEqual({ kind: "skip" });
   });
 
   it("maps a declined master to declined, not series", () => {
