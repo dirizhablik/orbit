@@ -42,6 +42,7 @@ export interface Draft {
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+const MIN_RANGE_MS = 15 * 60_000;
 const LAST_START = 23 * 60;
 // Times an all-day draft falls back to if "All day" is switched off.
 const ALL_DAY_START = 9 * 60;
@@ -108,20 +109,32 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
   return withStart(blank, date, Math.min(Math.floor(minute / 30) * 30, LAST_START), zone);
 }
 
-/** A new event from `startMinute` to `endMinute` of `date` (1440 is midnight after it). */
+/**
+ * A new event from `startMinute` to `endMinute` of `date` (1440 is midnight after it). A start in
+ * spring-forward's gap moves forward by the gap; the range never ends before 15 minutes after it.
+ */
 export function rangeDraft(
   date: LocalDate,
   startMinute: number,
   endMinute: number,
   zone: TimeZoneId,
 ): Draft {
-  const [endDate, end] = endMinute >= 1440 ? [addDays(date, 1), 0] : [date, endMinute];
+  const [endDate, endWall] = endMinute >= 1440 ? [addDays(date, 1), 0] : [date, endMinute];
+  const startMs = Date.parse(wallTimeToInstant(date, startMinute, zone));
+  const startAt = canonicalInstant(startMs);
+  const endMs = Math.max(
+    Date.parse(endInstant(endDate, endWall, zone, startAt)),
+    startMs + MIN_RANGE_MS,
+  );
+  const start = wallOf(startMs, zone);
+  const end = wallOf(endMs, zone);
   return {
     ...newDraft(date, startMinute, zone),
-    startMinute,
-    endDate,
-    endMinute: end,
-    startAt: null,
+    startDate: start.date,
+    startMinute: start.minute,
+    endDate: end.date,
+    endMinute: end.minute,
+    startAt,
   };
 }
 
