@@ -91,10 +91,8 @@ export class SupabaseImportRepository implements ImportRepository {
     ownerId: UserId,
     batch: { events: NewEvent[]; imports: ImportWrite[]; replace: EventId[] },
   ): Promise<number> {
-    // The function acts as the signed-in user (it forces owner_id to auth.uid()); `ownerId` is
-    // checked against that session by RLS, so a mismatch inserts nothing for another owner.
-    void ownerId;
     const { data, error } = await this.db.rpc("import_events", {
+      p_owner: ownerId,
       p_events: batch.events.map(newEventToJson),
       p_imports: batch.imports.map(importToJson),
       p_replace: batch.replace,

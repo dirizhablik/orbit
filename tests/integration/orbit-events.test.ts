@@ -75,11 +75,12 @@ async function insertImport(user: TestUser, extra: Record<string, unknown> = {})
 }
 
 function rpcArgs(
+  owner: string,
   events: Record<string, unknown>[],
   imports: Record<string, unknown>[],
   replace: string[] = [],
 ) {
-  return { p_events: events, p_imports: imports, p_replace: replace } as never;
+  return { p_owner: owner, p_events: events, p_imports: imports, p_replace: replace } as never;
 }
 
 describe("Orbit-owned events", () => {
@@ -249,7 +250,7 @@ describe("import_events", () => {
       eventRow(seriesId, { recurrence: "RRULE:FREQ=WEEKLY" }),
     ];
     const imports = [importRow(seriesId, "g-series"), importRow(excId, "g-exc")];
-    const first = await a.client.rpc("import_events", rpcArgs(events, imports));
+    const first = await a.client.rpc("import_events", rpcArgs(a.id, events, imports));
     expect(first.error).toBeNull();
     expect(first.data).toBe(2);
     expect((await a.client.from("imports").select("id")).data).toHaveLength(2);
@@ -257,7 +258,7 @@ describe("import_events", () => {
     // Same key under a new event id (a second sync): nothing is inserted.
     const second = await a.client.rpc(
       "import_events",
-      rpcArgs([eventRow(other)], [importRow(other, "g-series")]),
+      rpcArgs(a.id, [eventRow(other)], [importRow(other, "g-series")]),
     );
     expect(second.error).toBeNull();
     expect(second.data).toBe(0);
@@ -271,6 +272,7 @@ describe("import_events", () => {
     const res = await a.client.rpc(
       "import_events",
       rpcArgs(
+        a.id,
         [eventRow(good), eventRow(bad, { end_at: timed.start_at })],
         [importRow(good, "g1"), importRow(bad, "g2")],
       ),
@@ -285,7 +287,11 @@ describe("import_events", () => {
     const id = randomUUID();
     const res = await a.client.rpc(
       "import_events",
-      rpcArgs([{ ...eventRow(id), owner_id: b.id }], [{ ...importRow(id, "g1"), owner_id: b.id }]),
+      rpcArgs(
+        a.id,
+        [{ ...eventRow(id), owner_id: b.id }],
+        [{ ...importRow(id, "g1"), owner_id: b.id }],
+      ),
     );
     // The function forces owner_id to the caller.
     expect(res.error).toBeNull();
@@ -300,7 +306,7 @@ describe("import_events", () => {
     const fresh = randomUUID();
     const res = await a.client.rpc(
       "import_events",
-      rpcArgs([eventRow(fresh)], [importRow(fresh, "g1")], [old.id]),
+      rpcArgs(a.id, [eventRow(fresh)], [importRow(fresh, "g1")], [old.id]),
     );
     expect(res.error).toBeNull();
     expect(res.data).toBe(1);
@@ -320,15 +326,27 @@ describe("import_events", () => {
     const fresh = randomUUID();
     const res = await a.client.rpc(
       "import_events",
-      rpcArgs([eventRow(fresh)], [importRow(fresh, "g1")], [old.id]),
+      rpcArgs(a.id, [eventRow(fresh)], [importRow(fresh, "g1")], [old.id]),
     );
     expect(res.error).toBeNull();
     const ids = (await a.client.from("events").select("id")).data!.map((r) => r.id);
     expect(ids.sort()).toEqual([old.id, fresh].sort());
   });
 
+  it("rejects a signed-in caller naming another owner, and writes nothing", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const id = randomUUID();
+    const res = await b.client.rpc(
+      "import_events",
+      rpcArgs(a.id, [eventRow(id)], [importRow(id, "g1")]),
+    );
+    expect(res.error).not.toBeNull();
+    expect((await admin.from("events").select("id").eq("id", id)).data).toEqual([]);
+    expect((await admin.from("imports").select("id").eq("owner_id", a.id)).data).toEqual([]);
+  });
+
   it("is closed to anon", async () => {
-    const res = await anonClient().rpc("import_events", rpcArgs([], []));
+    const res = await anonClient().rpc("import_events", rpcArgs(randomUUID(), [], []));
     expect(res.error).not.toBeNull();
   });
 });
@@ -480,6 +498,50 @@ describe("event and import repositories", () => {
     await insertImport(a, { calendar_external_id: "cal-2", ical_uid: "u2" });
     const got = await imports.seenIcalUids(a.id as never, ["u1", "u2", "u3"], "cal-1");
     expect([...got]).toEqual(["u2"]);
+  });
+
+  it("commit through the admin client (the daily job) writes the named owner's rows", async () => {
+    const a = await newUser("a");
+    const { SupabaseImportRepository } = await import("@/infrastructure/db/import-repository");
+    const { SupabaseEventRepository } = await import("@/infrastructure/db/event-repository");
+    const id = new SupabaseEventRepository(admin).newId();
+    const n = await new SupabaseImportRepository(admin).commit(a.id as never, {
+      events: [
+        {
+          id,
+          timing: { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" } as never,
+          title: "Holiday",
+          notes: null,
+          location: null,
+          busy: false,
+          cancelled: false,
+          lifeAreaId: null,
+          areaSetByUser: false,
+          rule: null,
+          recurringEventId: null,
+          originalStart: null,
+        },
+      ],
+      imports: [
+        {
+          provider: "google",
+          calendarExternalId: "cal-1",
+          externalId: "e1",
+          icalUid: null,
+          calendarSourceId: null as never,
+          calendarName: "Main",
+          eventId: id,
+        },
+      ],
+      replace: [],
+    });
+    expect(n).toBe(1);
+    expect((await admin.from("events").select("owner_id").eq("id", id)).data).toEqual([
+      { owner_id: a.id },
+    ]);
+    expect((await admin.from("imports").select("owner_id").eq("event_id", id)).data).toEqual([
+      { owner_id: a.id },
+    ]);
   });
 
   it("owner B gets nothing from any of these for owner A", async () => {

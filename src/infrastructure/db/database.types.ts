@@ -196,7 +196,7 @@ isOneToOne: false
           }
           Functions: {
             "import_events":
-{ Args: { "p_events": Json,"p_imports": Json,"p_replace": (string)[] }; Returns: number
+{ Args: { "p_events": Json,"p_imports": Json,"p_owner": string,"p_replace": (string)[] }; Returns: number
                            }
           }
           Enums: {
