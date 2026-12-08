@@ -182,8 +182,10 @@ created_at`) can still be replaced by `import_events`. No provider columns. Inde
 - `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
   instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
   `completed_at`, `life_area_id`, and the same source consistency rule as `events`.
-- Disconnecting revokes Google access (best effort), then deletes the connection; its secret, sources and synced rows go with it
-  (cascade). Deleting the account cascades from `auth.users`.
+- Disconnecting revokes Google access (best effort), then deletes the connection; its secret, its
+  calendar sources and its Canvas due items (tasks) go with it. Imported events stay, and so do
+  their `imports` rows (`calendar_source_id` set to null), so reconnecting imports nothing twice.
+  Deleting the account cascades from `auth.users`.
 
 **Later stages** implement the remaining tables below. Rules for every user-owned table:
 

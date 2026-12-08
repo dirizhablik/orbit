@@ -125,4 +125,5 @@ test("a second sync with the Canvas fixture changed doesn't change the imported 
     timeline.getByRole("button", { name: new RegExp(`^${escape(EVENT_TODAY)}, 3pm to 4:15pm`) }),
   ).toHaveCount(1);
   await expect(timeline.getByText("Moved review session")).toHaveCount(0);
+  await expect(timeline.getByRole("button", { name: /5pm to/ })).toHaveCount(0);
 });
