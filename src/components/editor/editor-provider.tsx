@@ -3,6 +3,7 @@
 import {
   Suspense,
   createContext,
+  startTransition,
   useContext,
   useEffect,
   useEffectEvent,
@@ -21,7 +22,7 @@ import type {
   undoEventAction,
   updateEventAction,
 } from "@/app/(app)/event-action";
-import type { CalendarDay, CalendarItem, Undo } from "@/modules/events/domain";
+import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import {
@@ -33,7 +34,7 @@ import {
   withTitleArea,
   type Draft,
 } from "./draft";
-import { applyPending, withPatch, type Pending } from "./pending";
+import { applyPending, pendingOf, savesReducer, withPatch, type Save } from "./pending";
 import { Toast } from "./toast";
 
 export interface EditorActions {
@@ -72,67 +73,10 @@ const EditorContext = createContext<
   (Editor & { setView: Dispatch<SetStateAction<ViewContext>> }) | null
 >(null);
 
-type Op = keyof EditorActions;
-/** One save: in flight, or failed and waiting for Retry or Dismiss. `item` is its overlay. */
-interface Save {
-  id: number;
-  op: Op;
-  input: unknown;
-  item: CalendarItem | null;
-  failed: boolean;
-}
-interface Saves {
-  saves: Save[];
-  done: { id: number; text: string; undo: Undo } | null;
-}
-type SaveEvent =
-  | { type: "start"; save: Save }
-  | { type: "succeed"; id: number; done: Saves["done"] }
-  | { type: "fail"; id: number }
-  | { type: "dismiss" }
-  | { type: "hide" };
-
-function savesReducer(state: Saves, event: SaveEvent): Saves {
-  const { saves } = state;
-  switch (event.type) {
-    case "start": {
-      const save = { ...event.save, failed: false };
-      const retried = saves.some((s) => s.id === save.id);
-      return {
-        ...state,
-        saves: retried ? saves.map((s) => (s.id === save.id ? save : s)) : [...saves, save],
-      };
-    }
-    case "succeed": {
-      const rest = saves.filter((s) => s.id !== event.id);
-      // A success toast never replaces a failure toast.
-      const failing = rest.some((s) => s.failed);
-      return { saves: rest, done: failing ? state.done : (event.done ?? state.done) };
-    }
-    case "fail":
-      return {
-        saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),
-        done: null,
-      };
-    case "dismiss":
-      return { saves: saves.filter((s) => !s.failed), done: null };
-    case "hide":
-      return { ...state, done: null };
-  }
-}
+/** A save before it has an id (distributes over the union, unlike Omit). */
+type NewSave = { [Op in Save["op"]]: Omit<Extract<Save, { op: Op }>, "id" | "failed"> }[Save["op"]];
 
 const DONE_TEXT = { create: "Event added", update: "Event updated", delete: "Event deleted" };
-
-function pendingOf(saves: readonly Save[]): Pending {
-  const pending: Pending = { updated: new Map(), deleted: new Set(), created: [] };
-  for (const { op, item } of saves) {
-    if (!item) continue;
-    if (op === "update") pending.updated.set(item.key, item);
-    else if (op === "delete") pending.deleted.add(item.key);
-    else if (op === "create") pending.created.push(item);
-  }
-  return pending;
-}
 
 interface EditorState {
   open: Open | null;
@@ -170,18 +114,17 @@ export function EditorProvider({
 
   async function run(save: Save) {
     dispatch({ type: "start", save });
-    const result = await (actions[save.op] as (input: unknown) => ReturnType<EditorActions[Op]>)(
-      save.input,
-    ).catch(() => ({ ok: false as const }));
+    const send = actions[save.op] as (input: unknown) => ReturnType<EditorActions[Save["op"]]>;
+    const result = await send(save.input).catch(() => ({ ok: false as const }));
     if (!result.ok) return dispatch({ type: "fail", id: save.id });
     const done =
       save.op !== "undo" && "undo" in result
         ? { id: save.id, text: DONE_TEXT[save.op], undo: result.undo }
         : null;
-    dispatch({ type: "succeed", id: save.id, done });
+    // In a transition, so the overlay goes with the refreshed server payload, not a frame before.
+    startTransition(() => dispatch({ type: "succeed", id: save.id, done }));
   }
-  const start = (op: Op, input: unknown, item: CalendarItem | null) =>
-    void run({ id: ++ids.current, op, input, item, failed: false });
+  const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
 
   /** Takes the open editor (closing it) and saves its draft. */
   function closeAndSave() {
@@ -191,12 +134,12 @@ export function EditorProvider({
     if (!draft || !before) return; // a due item: read-only
     if (open.isNew) {
       const input = newEventOf(draft, zone);
-      if (input) start("create", input, withPatch(open.item, input));
+      if (input) start({ op: "create", input, item: withPatch(open.item, input) });
       return;
     }
     const patch = patchOf(before, draft, zone);
     if (patch && open.item.ref) {
-      start("update", { target: open.item.ref, patch }, withPatch(open.item, patch));
+      start({ op: "update", input: { target: open.item.ref, patch }, item: open.item });
     }
   }
 
@@ -216,8 +159,11 @@ export function EditorProvider({
   const editorValue: Editor = {
     open: editor.open,
     draft: editor.draft,
-    select: (item, from) =>
-      openEditor(item, false, item.kind === "due" ? null : draftFrom(item, zone), from),
+    select(item, from) {
+      // A new event isn't editable until the server has it: an edit would have no id to target.
+      if (state.saves.some((s) => s.op === "create" && s.item.key === item.key)) return;
+      openEditor(item, false, item.kind === "due" ? null : draftFrom(item, zone), from);
+    },
     createAt(date, minute, from) {
       const draft = newDraft(date, minute, zone);
       const item: CalendarItem = {
@@ -254,7 +200,9 @@ export function EditorProvider({
       if (!open) return;
       setEditor(CLOSED);
       opener.current?.focus();
-      if (!open.isNew && open.item.ref) start("delete", { target: open.item.ref }, open.item);
+      if (!open.isNew && open.item.ref) {
+        start({ op: "delete", input: { target: open.item.ref }, item: open.item });
+      }
     },
     withPending: (days) => applyPending(days, pending, zone),
     zone,
@@ -290,7 +238,7 @@ export function EditorProvider({
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
-          start("undo", done.undo, null);
+          start({ op: "undo", input: done.undo, item: null });
         }}
         onHide={() => dispatch({ type: "hide" })}
         onRetry={() => void retry()}

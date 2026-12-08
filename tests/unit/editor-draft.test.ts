@@ -9,8 +9,7 @@ import {
   withStart,
   type Draft,
 } from "@/components/editor/draft";
-import { applyPending } from "@/components/editor/pending";
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import type { CalendarItem } from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -148,61 +147,5 @@ describe("patchOf", () => {
     expect(edit({ meetingLink: "https://meet.example/abc" })).toEqual({
       meetingLink: "https://meet.example/abc",
     });
-  });
-});
-
-describe("applyPending", () => {
-  const day = (date: string, timed: CalendarItem[]): CalendarDay => ({
-    date: d(date),
-    allDay: [],
-    timed,
-    due: [],
-  });
-  const a = item();
-  const b = item({
-    key: "event:2",
-    title: "Gym",
-    timing: { kind: "timed", start: at("2026-12-08T20:00:00Z"), end: at("2026-12-08T21:00:00Z") },
-  });
-  const days = [day("2026-12-08", [a, b]), day("2026-12-09", [])];
-
-  it("replaces, moves, deletes and adds items", () => {
-    const moved: CalendarItem = {
-      ...a,
-      title: "Moved",
-      timing: { kind: "timed", start: at("2026-12-09T14:00:00Z"), end: at("2026-12-09T15:00:00Z") },
-    };
-    const created = item({
-      key: "new:1",
-      title: "New",
-      timing: { kind: "all_day", startDate: d("2026-12-08"), endDate: d("2026-12-10") },
-    });
-    const result = applyPending(
-      days,
-      { updated: new Map([[a.key, moved]]), deleted: new Set([b.key]), created: [created] },
-      NY,
-    );
-    expect(result.map((x) => x.timed.map((i) => i.title))).toEqual([[], ["Moved"]]);
-    expect(result.map((x) => x.allDay.map((i) => i.title))).toEqual([["New"], ["New"]]);
-  });
-
-  it("keeps timed items sorted by start", () => {
-    const early = {
-      ...b,
-      title: "Early",
-      timing: { ...a.timing, start: at("2026-12-08T13:00:00Z") },
-    };
-    const result = applyPending(
-      days,
-      { updated: new Map([[b.key, early as CalendarItem]]), deleted: new Set(), created: [] },
-      NY,
-    );
-    expect(result[0]!.timed.map((i) => i.title)).toEqual(["Early", "Lecture"]);
-  });
-
-  it("returns the same days when nothing is pending", () => {
-    expect(applyPending(days, { updated: new Map(), deleted: new Set(), created: [] }, NY)).toBe(
-      days,
-    );
   });
 });

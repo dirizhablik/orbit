@@ -59,7 +59,14 @@ function View() {
     <div>
       <ul aria-label="calendar">
         {days[0]!.timed.map((i) => (
-          <li key={i.key}>{i.title}</li>
+          <li key={i.key}>
+            <button
+              aria-label={`block ${i.title}`}
+              onClick={(e) => editor.select(i, e.currentTarget)}
+            >
+              {i.title}
+            </button>
+          </li>
         ))}
       </ul>
       <p data-testid="open">{editor.open ? `${editor.open.mode} ${editor.open.item.title}` : ""}</p>
@@ -71,6 +78,7 @@ function View() {
       </button>
       <button onClick={() => editor.change({ title: "Seminar" })}>rename</button>
       <button onClick={() => editor.change({ location: "Lab" })}>relocate</button>
+      <button onClick={() => editor.change({ title: "Talk" })}>retitle</button>
       <button onClick={() => editor.showDetails()}>details</button>
       <button onClick={() => editor.close()}>close</button>
       <button onClick={() => editor.remove()}>delete</button>
@@ -242,6 +250,43 @@ describe("EditorProvider", () => {
     await act(async () => {});
     expect(screen.getByText("Couldn't save")).toBeInTheDocument();
     expect(screen.queryByText("Event updated")).not.toBeInTheDocument();
+  });
+
+  it("a newer successful save isn't masked, or overwritten on Retry, by an older failed one", async () => {
+    const actions = fakeActions();
+    actions.update.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("open lecture");
+    click("rename"); // A: "Seminar", fails
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("block Seminar"); // the block shows the failed value; open it from there
+    click("retitle"); // B: "Talk", succeeds
+    click("close");
+    expect(await screen.findByText("Event updated")).toBeInTheDocument();
+    // A had only the title, which B now covers: A is gone, so nothing is left to Retry.
+    expect(screen.queryByText("Couldn't save")).not.toBeInTheDocument();
+    expect(titles()).not.toContain("Seminar");
+    expect(actions.update).toHaveBeenCalledTimes(2);
+    expect(actions.update).toHaveBeenLastCalledWith({
+      target: lecture.ref,
+      patch: { title: "Talk" },
+    });
+  });
+
+  it("a new event still being created (or failed) can't be opened, so no edit is dropped", async () => {
+    const actions = fakeActions();
+    actions.create.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("new");
+    click("rename");
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("block Seminar");
+    expect(screen.getByTestId("open")).toHaveTextContent("");
+    click("Retry");
+    expect(actions.create).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("Event added")).toBeInTheDocument();
   });
 
   it("a failed undo goes to the failure toast, and Retry resends it", async () => {
