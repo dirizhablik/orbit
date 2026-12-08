@@ -10,6 +10,7 @@ export interface FlipFrom {
 interface Box {
   x: number;
   y: number;
+  width: number;
   height: number;
 }
 
@@ -32,6 +33,7 @@ export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFro
     const relative = (r: DOMRect): Box => ({
       x: r.left - origin.left,
       y: r.top - origin.top,
+      width: r.width,
       height: r.height,
     });
     const els = [...root.querySelectorAll<HTMLElement>("[data-flip-key]")];
@@ -43,6 +45,7 @@ export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFro
     const same = (a: Box, b: Box) =>
       Math.abs(a.x - b.x) < MIN_MOVE &&
       Math.abs(a.y - b.y) < MIN_MOVE &&
+      Math.abs(a.width - b.width) < MIN_MOVE &&
       Math.abs(a.height - b.height) < MIN_MOVE;
 
     const next = new Map<string, Box>();
@@ -84,9 +87,10 @@ export function useFlip(container: RefObject<HTMLElement | null>, from?: FlipFro
         [
           {
             transform: `translate(${was.x - box.x}px, ${was.y - box.y}px)`,
+            width: `${was.width}px`,
             height: `${was.height}px`,
           },
-          { transform: "none", height: `${box.height}px` },
+          { transform: "none", width: `${box.width}px`, height: `${box.height}px` },
         ],
         { duration: 480, easing: "cubic-bezier(.16, 1, .3, 1)" },
       );

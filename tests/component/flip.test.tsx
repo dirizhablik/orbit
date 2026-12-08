@@ -3,7 +3,15 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFlip, type FlipFrom } from "@/components/calendar/use-flip";
 
-function Grid({ tops, from }: { tops: Record<string, number>; from?: FlipFrom | null }) {
+function Grid({
+  tops,
+  widths = {},
+  from,
+}: {
+  tops: Record<string, number>;
+  widths?: Record<string, number>;
+  from?: FlipFrom | null;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useFlip(ref, from);
   return (
@@ -13,14 +21,14 @@ function Grid({ tops, from }: { tops: Record<string, number>; from?: FlipFrom | 
           key={key}
           data-flip-key={key}
           data-testid={key}
-          style={{ top: `${top}px`, height: "60px" }}
+          style={{ top: `${top}px`, height: "60px", width: `${widths[key] ?? 300}px` }}
         />
       ))}
     </div>
   );
 }
 
-const rectOf = (top: number) => ({ left: 0, top, height: 60 }) as DOMRect;
+const rectOf = (top: number, width = 300) => ({ left: 0, top, height: 60, width }) as DOMRect;
 let animate: ReturnType<typeof vi.fn>;
 /** Tops to report while a block's (mock) animation runs, as the transform would show them. */
 let visual: Record<string, number> = {};
@@ -47,7 +55,7 @@ beforeEach(() => {
     const key = (this as HTMLElement).dataset.flipKey;
     const top =
       key && key in visual && !cancelled.has(this) ? visual[key]! : parseFloat(style.top || "0");
-    return rectOf(top);
+    return rectOf(top, parseFloat(style.width || "300"));
   });
   window.matchMedia = ((q: string) => ({ matches: reduced && q.includes("reduce") })) as never;
 });
@@ -65,6 +73,15 @@ describe("useFlip", () => {
     expect(frames[0].transform).toBe("translate(0px, -60px)");
     expect(frames[1].transform).toBe("none");
     expect(options).toEqual({ duration: 480, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  });
+
+  it("slides the width of a block that only narrows (a new neighbour beside it)", () => {
+    const { rerender } = render(<Grid tops={{ gym: 840 }} widths={{ gym: 600 }} />);
+    rerender(<Grid tops={{ gym: 840 }} widths={{ gym: 300 }} />);
+    expect(animate).toHaveBeenCalledTimes(1);
+    const [frames] = animate.mock.calls[0]!;
+    expect(frames[0].width).toBe("600px");
+    expect(frames[1].width).toBe("300px");
   });
 
   it("animates the dropped block from the given rect, once", () => {

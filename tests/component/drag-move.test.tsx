@@ -548,8 +548,8 @@ describe("FLIP after a drop", () => {
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate.mock.instances[0]).toBe(wrapper("Gym"));
     const [frames] = animate.mock.calls[0]!;
-    expect(frames[0]).toEqual({ transform: "translate(0px, 0px)", height: "60px" });
-    expect(frames[1]).toEqual({ transform: "none", height: "58px" });
+    expect(frames[0]).toEqual({ transform: "translate(0px, 0px)", width: "300px", height: "60px" });
+    expect(frames[1]).toEqual({ transform: "none", width: "300px", height: "58px" });
   });
 
   it("a same-time drop leaves no stale rect for a later move", () => {
