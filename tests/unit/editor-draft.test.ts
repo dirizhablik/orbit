@@ -7,6 +7,7 @@ import {
   newDraft,
   newEventOf,
   patchOf,
+  rangeDraft,
   timingOf,
   withStart,
   type Draft,
@@ -63,6 +64,29 @@ describe("draft", () => {
 
   it("a new event is capped at 23:00", () => {
     expect(newDraft(d("2026-12-08"), 1439, NY)).toMatchObject({ startMinute: 1380 });
+  });
+
+  it("a dragged range keeps its wall times; an end of 1440 is midnight after the day", () => {
+    const draft = rangeDraft(d("2026-12-08"), 840, 915, NY);
+    expect(draft).toMatchObject({
+      title: "",
+      startDate: "2026-12-08",
+      startMinute: 840,
+      endDate: "2026-12-08",
+      endMinute: 915,
+    });
+    expect(timingOf(draft, NY)).toEqual({
+      kind: "timed",
+      start: "2026-12-08T19:00:00Z",
+      end: "2026-12-08T20:15:00Z",
+    });
+    const late = rangeDraft(d("2026-12-08"), 1425, 1440, NY);
+    expect(late).toMatchObject({ endDate: "2026-12-09", endMinute: 0 });
+    expect(timingOf(late, NY)).toEqual({
+      kind: "timed",
+      start: "2026-12-09T04:45:00Z",
+      end: "2026-12-09T05:00:00Z",
+    });
   });
 
   it("reads a timed item as wall times in the zone", () => {

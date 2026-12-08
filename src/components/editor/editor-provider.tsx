@@ -28,6 +28,7 @@ import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import {
   draftFrom,
   newDraft,
+  rangeDraft,
   newEventOf,
   patchOf,
   timingOf,
@@ -56,7 +57,8 @@ export interface Editor {
   open: Open | null;
   draft: Draft | null;
   select(item: CalendarItem, from: HTMLElement): void;
-  createAt(date: LocalDate, minute: number, from: HTMLElement): void;
+  /** A 1-hour event at the half hour under `minute`, or, given `endMinute`, that exact range. */
+  createAt(date: LocalDate, minute: number, from: HTMLElement, endMinute?: number): void;
   change(next: Partial<Draft>): void;
   showDetails(): void;
   /** Saves and closes; given `which`, only if that is still the open one. */
@@ -178,8 +180,11 @@ export function EditorProvider({
       if (state.saves.some((s) => s.op === "create" && s.item.key === item.key)) return;
       openEditor(item, false, item.kind === "due" ? null : draftFrom(item, zone), from);
     },
-    createAt(date, minute, from) {
-      const draft = newDraft(date, minute, zone);
+    createAt(date, minute, from, endMinute) {
+      const draft =
+        endMinute === undefined
+          ? newDraft(date, minute, zone)
+          : rangeDraft(date, minute, endMinute, zone);
       const item: CalendarItem = {
         key: `new:${++ids.current}`,
         kind: "event",

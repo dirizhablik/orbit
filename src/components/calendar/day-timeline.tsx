@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
+import { createDragStore, DragGhost } from "./drag-ghost";
 import { DraftBlock, EventBlock } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
-import { useEmptyTimeClick } from "./slot";
+import { useEmptyTime } from "./slot";
+import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 1;
 const SCROLL_MARGIN = 60;
@@ -35,7 +37,10 @@ export function DayTimeline({
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
   const firstBlock = blocks[0]?.startMinute;
   const scroller = useRef<HTMLDivElement>(null);
-  const emptyTime = useEmptyTimeClick(start, PX_PER_MINUTE);
+  // One gesture per timeline, so only one drag runs at a time.
+  const gesture = useDragGesture(scroller);
+  const [dragStore] = useState(createDragStore);
+  const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
 
   // On open: now near the top today, else the first block. The clock is read once, not every minute.
   useEffect(() => {
@@ -63,7 +68,7 @@ export function DayTimeline({
         </p>
       )}
       <div
-        className="relative my-3.5 mr-3.5 ml-16"
+        className="relative my-3.5 mr-3.5 ml-16 select-none [-webkit-touch-callout:none]"
         style={{ height: `${(1440 - start) * PX_PER_MINUTE}px` }}
         {...emptyTime(day.date)}
       >
@@ -98,6 +103,12 @@ export function DayTimeline({
           start={start}
           pxPerMinute={PX_PER_MINUTE}
           areaColors={areaColors}
+        />
+        <DragGhost
+          store={dragStore}
+          date={day.date}
+          timelineStart={start}
+          pxPerMinute={PX_PER_MINUTE}
         />
         <NowLine
           start={start}

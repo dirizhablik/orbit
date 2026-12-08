@@ -108,6 +108,23 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
   return withStart(blank, date, Math.min(Math.floor(minute / 30) * 30, LAST_START), zone);
 }
 
+/** A new event from `startMinute` to `endMinute` of `date` (1440 is midnight after it). */
+export function rangeDraft(
+  date: LocalDate,
+  startMinute: number,
+  endMinute: number,
+  zone: TimeZoneId,
+): Draft {
+  const [endDate, end] = endMinute >= 1440 ? [addDays(date, 1), 0] : [date, endMinute];
+  return {
+    ...newDraft(date, startMinute, zone),
+    startMinute,
+    endDate,
+    endMinute: end,
+    startAt: null,
+  };
+}
+
 /** Moves the start and keeps the duration (absolute time; whole days when all day). */
 export function withStart(draft: Draft, date: LocalDate, minute: number, zone: TimeZoneId): Draft {
   if (draft.allDay) {

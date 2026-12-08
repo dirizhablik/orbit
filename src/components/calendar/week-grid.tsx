@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
+import { createDragStore, DragGhost } from "./drag-ghost";
 import { DraftBlock, EventBlock } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
-import { useEmptyTimeClick } from "./slot";
+import { useEmptyTime } from "./slot";
+import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 0.6;
 const SCROLL_MARGIN = 40;
@@ -33,7 +35,10 @@ export function WeekGrid({
   const height = (1440 - start) * PX_PER_MINUTE;
   const firstBlock = Math.min(...columns.flatMap(({ blocks }) => blocks.map((b) => b.startMinute)));
   const scroller = useRef<HTMLDivElement>(null);
-  const emptyTime = useEmptyTimeClick(start, PX_PER_MINUTE);
+  // One gesture per timeline, so only one drag runs at a time.
+  const gesture = useDragGesture(scroller);
+  const [dragStore] = useState(createDragStore);
+  const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const weekKey = days[0]?.date;
 
   // On open: now near the top in the current week, else the earliest block. Read the clock once.
@@ -75,7 +80,7 @@ export function WeekGrid({
             key={day.date}
             role="group"
             aria-label={formatDayTitle(day.date)}
-            className="relative border-l bg-[repeating-linear-gradient(to_bottom,var(--border)_0_1px,transparent_1px_36px)]"
+            className="relative border-l bg-[repeating-linear-gradient(to_bottom,var(--border)_0_1px,transparent_1px_36px)] select-none [-webkit-touch-callout:none]"
             style={{ height }}
             {...emptyTime(day.date)}
           >
@@ -105,6 +110,13 @@ export function WeekGrid({
                 compact
               />
             </div>
+            <DragGhost
+              store={dragStore}
+              date={day.date}
+              timelineStart={start}
+              pxPerMinute={PX_PER_MINUTE}
+              compact
+            />
             <NowLine
               start={start}
               pxPerMinute={PX_PER_MINUTE}
