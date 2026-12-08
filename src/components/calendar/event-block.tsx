@@ -100,11 +100,13 @@ export function EventBlock({
   // Stop the title before a block drawn over it (titleRoom < 1), so no text hides underneath.
   const room = block.titleRoom < 1 ? { maxWidth: `${block.titleRoom * 100}%` } : undefined;
 
+  // Only keyboard focus lifts a block over its neighbours: a press focuses it too, and a block
+  // just dragged keeps that focus, which must not cover a block drawn inside it.
   return (
     <div
       data-flip-key={item.key}
       style={style}
-      className="absolute z-[1] select-none [-webkit-touch-callout:none] focus-within:z-[2]"
+      className="absolute z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]"
     >
       <button
         type="button"

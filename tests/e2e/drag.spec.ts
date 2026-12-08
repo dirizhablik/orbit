@@ -37,15 +37,15 @@ async function signInInNewYork(page: Page): Promise<string> {
   return profile.data!.id;
 }
 
-/** Seeds a 1-hour event at 2pm New York (EST, so 19:00Z) on `date`, with the service role. */
-async function seed(owner: string, title: string, date: string) {
+/** Seeds an event on `date` with the service role; by default 2pm to 3pm New York (EST, so 19:00Z). */
+async function seed(owner: string, title: string, date: string, from = "19:00", to = "20:00") {
   const seeded = await adminClient()
     .from("events")
     .insert({
       owner_id: owner,
       title,
-      start_at: `${date}T19:00:00Z`,
-      end_at: `${date}T20:00:00Z`,
+      start_at: `${date}T${from}:00Z`,
+      end_at: `${date}T${to}:00Z`,
       time_zone: ZONE,
     });
   expect(seeded.error).toBeNull();
@@ -160,6 +160,41 @@ test.describe("mouse", () => {
     await page.reload();
     await expect(on(tuesday!).filter({ hasText: "Gym" })).toBeVisible();
     await expect(on(thursday!)).toHaveCount(0);
+  });
+
+  test("Today: after dragging a block, one drawn inside it stays on top", async ({ page }) => {
+    const owner = await signInInNewYork(page);
+    const date = tomorrow();
+    await seed(owner, "Databases", date, "19:00", "22:00"); // 2pm to 5pm
+    await seed(owner, "Gym", date, "20:00", "21:00"); // 3pm to 4pm: inside, drawn over it
+    await page.goto(`/?date=${date}`);
+    await calendarHydrated(page);
+    const databases = timeline(page).getByRole("button", { name: /^Databases, / });
+    const gym = timeline(page).getByRole("button", { name: /^Gym, / });
+    await yOnToday(page, 14 * 60); // centers the timeline
+    const box = (await databases.boundingBox())!;
+    const from = { x: box.x + 20, y: box.y + 20 };
+    await mouseDrag(page, from, { ...from, y: from.y + 30 });
+    await expect(toast(page, "Moved Databases to 2:30pm")).toBeVisible({ timeout: 15_000 });
+
+    // The dragged block keeps focus (a press focuses a button), which must not lift it over Gym.
+    const g = (await gym.boundingBox())!;
+    const onTop = () =>
+      page.evaluate(
+        ({ x, y }) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("[data-event-block]")
+            ?.getAttribute("aria-label"),
+        { x: g.x + g.width / 2, y: g.y + g.height / 2 },
+      );
+    expect(await onTop()).toMatch(/^Gym, /);
+
+    // Keyboard focus still lifts it, so its focus ring is never hidden under a neighbour.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(databases).toBeFocused();
+    expect(await onTop()).toMatch(/^Databases, /);
   });
 
   test("Today: drag the bottom edge 30 minutes down: the new end is kept", async ({ page }) => {
