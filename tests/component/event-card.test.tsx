@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -216,6 +216,47 @@ describe("EventCard", () => {
       target: lecture.ref,
       patch: { notes: "Bring laptop!" },
     });
+  });
+
+  it("imported notes and location over the limits are marked invalid and left out of the save", async () => {
+    const long = { ...lecture, notes: "n".repeat(10_002), location: "l".repeat(501) };
+    const { actions, user } = renderToday([long]);
+    await user.click(block("Lecture"));
+    expect(field("Notes")).toHaveAttribute("aria-invalid", "true");
+    expect(field("Notes")).toHaveAccessibleDescription("Notes can be up to 10,000 characters.");
+    expect(field("Location")).toHaveAttribute("aria-invalid", "true");
+    expect(field("Location")).toHaveAccessibleDescription("Location can be up to 500 characters.");
+    fireEvent.change(field("Notes"), { target: { value: "n".repeat(10_001) } }); // still over
+    await user.type(field("Title"), " 2");
+    await user.keyboard("{Escape}");
+    expect(actions.update).toHaveBeenCalledWith({
+      target: lecture.ref,
+      patch: { title: "Lecture 2" },
+    });
+  });
+
+  it('"New event" works from the keyboard: the card opens at the next half hour with the title focused', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-08T15:20:00Z")); // 10:20 in New York
+    try {
+      const { actions, user } = renderToday();
+      await act(() => vi.advanceTimersByTimeAsync(0)); // the clock moves from render time to now
+      screen.getByRole("button", { name: "New event" }).focus();
+      await user.keyboard("{Enter}");
+      expect(field("Title")).toHaveFocus();
+      expect(field("Starts")).toHaveValue(DATE);
+      expect(field("Start time")).toHaveValue("10:30");
+      expect(document.querySelector("[data-draft-block]")).not.toBeNull();
+      await user.keyboard("Office hours{Escape}");
+      expect(actions.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Office hours",
+          timing: timed("2026-12-08T15:30:00Z", "2026-12-08T16:30:00Z"),
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an end before the start marks "Ends" invalid and saves everything but the timing', async () => {

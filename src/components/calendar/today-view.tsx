@@ -17,6 +17,7 @@ import { DayNav } from "./day-nav";
 import { DayTimeline } from "./day-timeline";
 import { DueList } from "./due-list";
 import { formatDayTitle, formatDuration, type TimeFormat } from "./format";
+import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
 import { WindowNotes } from "./window-notes";
@@ -67,7 +68,12 @@ export function TodayView({
                 <span>{formatDuration(stats.freeMinutes)} free</span>
               </p>
             }
-            nav={<DayNav date={date} today={today} />}
+            nav={
+              <>
+                <NewEventButton date={date} today={today} zone={zone} />
+                <DayNav date={date} today={today} />
+              </>
+            }
           />
           <WindowNotes notes={windowNotes} currentYear={Number(today.slice(0, 4))} />
           {isToday && <NowStrip day={day} zone={zone} timeFormat={timeFormat} />}

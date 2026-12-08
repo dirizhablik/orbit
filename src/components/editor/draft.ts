@@ -1,6 +1,8 @@
 import { resolveAreaId } from "@/modules/integrations/domain/areas";
 import {
+  LOCATION_MAX,
   MeetingLinkSchema,
+  NOTES_MAX,
   addDays,
   minuteOfDay,
   wallTimeToInstant,
@@ -150,6 +152,9 @@ export function invalidFields(draft: Draft, zone: TimeZoneId) {
   return {
     end: t.kind === "timed" ? Date.parse(t.end) <= Date.parse(t.start) : t.endDate <= t.startDate,
     meetingLink: draft.meetingLink.trim() !== "" && !isMeetingLink(draft.meetingLink),
+    // Imported text can be longer than an edit may be.
+    location: draft.location.trim().length > LOCATION_MAX,
+    notes: draft.notes.trim().length > NOTES_MAX,
   };
 }
 
@@ -166,7 +171,7 @@ export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPat
   if (after.lifeAreaId !== before.lifeAreaId) patch.lifeAreaId = after.lifeAreaId;
   for (const key of ["location", "notes", "meetingLink"] as const) {
     if (text(after[key]) === text(before[key])) continue;
-    if (key === "meetingLink" && invalid.meetingLink) continue;
+    if (invalid[key]) continue;
     patch[key] = text(after[key]);
   }
   if (after.busy !== before.busy) patch.busy = after.busy;

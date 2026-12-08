@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -72,6 +72,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("WeekView", () => {
+  it('"New event" on this week starts today at the next half hour', () => {
+    renderWeek(TODAY);
+    fireEvent.click(screen.getByRole("button", { name: "New event" }));
+    const card = screen.getByRole("dialog");
+    expect(within(card).getByLabelText("Starts")).toHaveValue(TODAY);
+    expect(within(card).getByLabelText("Start time")).toHaveValue("10:30"); // now is 10:20
+  });
+
+  it('"New event" on a week without today starts at 9:00 on its first day', () => {
+    renderWeek("2026-12-14" as LocalDate);
+    fireEvent.click(screen.getByRole("button", { name: "New event" }));
+    const card = screen.getByRole("dialog");
+    expect(within(card).getByLabelText("Starts")).toHaveValue("2026-12-14");
+    expect(within(card).getByLabelText("Start time")).toHaveValue("09:00");
+  });
+
   it("a Wednesday ?start= shows the week from Monday", () => {
     renderWeek(parseWeekParam("2026-12-09", TODAY, "monday"));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Dec 7 – Dec 13");

@@ -17,6 +17,7 @@ import { CalendarHeader } from "./calendar-header";
 import { NowProvider } from "./use-now";
 import { EventSheet } from "./event-sheet";
 import { formatDuration, formatShortDate, type TimeFormat } from "./format";
+import { NewEventButton } from "./new-event-button";
 import { WeekGrid } from "./week-grid";
 import { ViewToggle, WeekNav } from "./week-nav";
 import { WeekTopRow } from "./week-top-row";
@@ -56,6 +57,7 @@ export function WeekView({
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const weekHref = (first: LocalDate) => `/week?start=${first}`;
+  const showingToday = days.some((d) => d.date === today);
 
   return (
     <NowProvider now={now}>
@@ -65,6 +67,7 @@ export function WeekView({
           meta={sentence ? <p className="text-sm text-muted-foreground">{sentence}</p> : null}
           nav={
             <>
+              <NewEventButton date={showingToday ? today : start} today={today} zone={zone} />
               <ViewToggle
                 view="week"
                 weekHref={weekHref(start)}
@@ -76,7 +79,7 @@ export function WeekView({
                 nextHref={weekHref(addDays(start, 7))}
                 currentHref="/week"
                 currentLabel="This week"
-                showingCurrent={days.some((d) => d.date === today)}
+                showingCurrent={showingToday}
               />
             </>
           }

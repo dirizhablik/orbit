@@ -48,9 +48,11 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
     hint: `${id}hint`,
     area: `${id}area`,
     location: `${id}location`,
+    locationError: `${id}location-error`,
     link: `${id}link`,
     linkError: `${id}link-error`,
     notes: `${id}notes`,
+    notesError: `${id}notes-error`,
   };
   const endProps = {
     "aria-invalid": invalid.end || undefined,
@@ -189,9 +191,16 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           id={ids.location}
           value={draft.location}
           maxLength={LOCATION_MAX}
+          aria-invalid={invalid.location || undefined}
+          aria-describedby={invalid.location ? ids.locationError : undefined}
           onChange={(e) => change({ location: e.target.value })}
           className={INPUT}
         />
+        {invalid.location && (
+          <FieldError id={ids.locationError}>
+            Location can be up to {LOCATION_MAX.toLocaleString("en-US")} characters.
+          </FieldError>
+        )}
 
         <label htmlFor={ids.link} className={LABEL}>
           Meeting link
@@ -233,9 +242,16 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           rows={variant === "card" ? 3 : 8}
           value={draft.notes}
           maxLength={NOTES_MAX}
+          aria-invalid={invalid.notes || undefined}
+          aria-describedby={invalid.notes ? ids.notesError : undefined}
           onChange={(e) => change({ notes: e.target.value })}
           className={cn(INPUT, "h-auto resize-y py-1.5")}
         />
+        {invalid.notes && (
+          <FieldError id={ids.notesError}>
+            Notes can be up to {NOTES_MAX.toLocaleString("en-US")} characters.
+          </FieldError>
+        )}
 
         {from && (
           <>

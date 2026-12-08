@@ -2,17 +2,14 @@ import type { MouseEvent } from "react";
 import { useEditor } from "@/components/editor/editor-provider";
 import type { LocalDate } from "@/modules/shared/domain";
 
-const LAST_START = 23 * 60;
-
-/** The minute of day under the pointer, floored to the half hour and capped at 23:00. */
+/** The minute of day under the pointer, never above the first line; `newDraft` rounds and caps it. */
 export function slotAt(offsetY: number, timelineStartMinute: number, pxPerMinute = 1): number {
-  const minute = timelineStartMinute + offsetY / pxPerMinute;
-  return Math.min(Math.floor(minute / 30) * 30, LAST_START);
+  return timelineStartMinute + Math.max(0, offsetY / pxPerMinute);
 }
 
 /**
  * Mouse handlers for a day's timeline background: a click on empty time opens a new event there,
- * or, when an editor is open, only closes it. Keyboard users create with the "Add" bar.
+ * or, when an editor is open, only closes it. Keyboard users create with the "New event" button.
  */
 export function useEmptyTimeClick(start: number, pxPerMinute: number) {
   const { open, createAt, close } = useEditor();

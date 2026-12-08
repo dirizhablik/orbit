@@ -153,7 +153,7 @@ describe("patchOf", () => {
 
   it("an end at or before the start is invalid: the timing isn't sent, the rest is", () => {
     const bad = { ...before, endMinute: 9 * 60, location: "Lab" }; // ends at its 9:00 start
-    expect(invalidFields(bad, NY)).toEqual({ end: true, meetingLink: false });
+    expect(invalidFields(bad, NY)).toMatchObject({ end: true, meetingLink: false });
     expect(patchOf(before, bad, NY)).toEqual({ location: "Lab" });
     const allDay = draftFrom(
       item({ timing: { kind: "all_day", startDate: d("2026-12-24"), endDate: d("2026-12-25") } }),
@@ -170,8 +170,18 @@ describe("patchOf", () => {
     expect(invalidFields({ ...before, meetingLink: " https://meet.example/a " }, NY)).toEqual({
       end: false,
       meetingLink: false,
+      location: false,
+      notes: false,
     });
     expect(invalidFields({ ...before, meetingLink: "" }, NY).meetingLink).toBe(false);
+  });
+  it("imported text over the limits is invalid and not sent, so the rest still saves", () => {
+    const long = { ...before, notes: "n".repeat(10_001), location: "l".repeat(501) };
+    expect(invalidFields(long, NY)).toMatchObject({ notes: true, location: true });
+    expect(patchOf(before, { ...long, title: "Seminar" }, NY)).toEqual({ title: "Seminar" });
+    // At the limit (after trimming) is fine.
+    const atLimit = { ...before, notes: ` ${"n".repeat(10_000)} `, location: "l".repeat(500) };
+    expect(invalidFields(atLimit, NY)).toMatchObject({ notes: false, location: false });
   });
 });
 
