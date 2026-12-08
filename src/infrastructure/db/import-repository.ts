@@ -3,6 +3,7 @@ import type {
   ImportKey,
   ImportRecord,
   ImportRepository,
+  ListedImport,
   ImportWrite,
 } from "@/modules/integrations/application/ports";
 import type { NewEvent } from "@/modules/events/domain/stored-event";
@@ -101,10 +102,10 @@ export class SupabaseImportRepository implements ImportRepository {
     return data;
   }
 
-  async listAll(ownerId: UserId): Promise<ImportRecord[]> {
+  async listAll(ownerId: UserId): Promise<ListedImport[]> {
     const rows = await readAll("imports read", (from, to) =>
       this.db.from("imports").select("*").eq("owner_id", ownerId).order("id").range(from, to),
     );
-    return rows.map(recordFromRow);
+    return rows.map((row) => ({ ...recordFromRow(row), calendarName: row.calendar_name }));
   }
 }

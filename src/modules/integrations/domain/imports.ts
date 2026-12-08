@@ -5,6 +5,8 @@ export interface ImportKey {
   calendarExternalId: string;
   externalId: string;
 }
+/** An import as listed for the export: ids and the calendar's name only. */
+export type ListedImport = ImportRecord & { calendarName: string };
 export interface ImportRecord extends ImportKey {
   eventId: EventId | null;
   importedAt: Instant;

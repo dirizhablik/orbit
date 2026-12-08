@@ -6,8 +6,10 @@ import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-rep
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
 import { SupabaseImportRepository } from "@/infrastructure/db/import-repository";
+import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
+import { exportAccountData } from "@/modules/profile/application/account-use-cases";
 import { importCanvas, importGoogle } from "@/modules/integrations/application/import";
 import type {
   CalendarSourceInput,
@@ -354,6 +356,76 @@ describe("integration repositories", () => {
     expect((await row()).data).toEqual(before);
     expect(await store.get(b.ownerId, b.connection.id)).toBe("b-secret");
     expect(await store.get(a.ownerId, b.connection.id)).toBeNull();
+  });
+
+  it("export includes imports with calendar names and Orbit events with their rule", async () => {
+    const ctx = await setup("google", ["cal-1"]);
+    const source = ctx.source("cal-1");
+    const events = new SupabaseEventRepository(ctx.user.client);
+    const imports = new SupabaseImportRepository(ctx.user.client);
+    const id = events.newId();
+    await imports.commit(ctx.ownerId, {
+      events: [
+        {
+          id,
+          timing: {
+            kind: "timed",
+            start: at("2026-12-07T15:00:00Z"),
+            end: at("2026-12-07T16:00:00Z"),
+            timeZone: NY,
+          },
+          title: "Lecture",
+          notes: null,
+          location: null,
+          busy: true,
+          cancelled: false,
+          lifeAreaId: null,
+          areaSetByUser: false,
+          rule: {
+            freq: "weekly",
+            interval: 1,
+            days: ["MO"],
+            weekStart: "MO",
+            end: { kind: "never" },
+          },
+          recurringEventId: null,
+          originalStart: null,
+        },
+      ],
+      imports: [
+        {
+          provider: "google",
+          calendarExternalId: "cal-1",
+          externalId: "ev-1",
+          icalUid: null,
+          calendarSourceId: source.id,
+          calendarName: "Personal",
+          eventId: id,
+        },
+      ],
+      replace: [],
+    });
+
+    const result = await exportAccountData(
+      { kind: "user", userId: ctx.ownerId },
+      {
+        profiles: new SupabaseProfileRepository(ctx.user.client),
+        areas: new SupabaseLifeAreaRepository(ctx.user.client),
+        connections: ctx.connections,
+        sources: ctx.sources,
+        items: ctx.items,
+        events,
+        imports,
+      },
+      NOW,
+    );
+
+    expect(result.imports).toMatchObject([
+      { provider: "google", externalId: "ev-1", calendarName: "Personal", eventId: id },
+    ]);
+    expect(result.events).toMatchObject([
+      { id, title: "Lecture", rule: { freq: "weekly", days: ["MO"] } },
+    ]);
   });
 
   it("listAll returns all the owner's synced tasks, whatever their dates, and no one else's", async () => {

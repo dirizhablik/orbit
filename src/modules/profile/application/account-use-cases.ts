@@ -6,7 +6,7 @@ import type { IntegrationDeps } from "@/modules/integrations/application/ports";
 import type {
   CalendarSource,
   Connection,
-  ImportRecord,
+  ListedImport,
   StoredTask,
 } from "@/modules/integrations/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
@@ -29,7 +29,7 @@ export interface AccountExport {
   /** Orbit's own events; a series' `rule` is the domain object, not the stored RRULE line. */
   events: StoredEvent[];
   /** Ids and calendar names only: where each event came from. */
-  imports: ImportRecord[];
+  imports: ListedImport[];
   tasks: StoredTask[];
 }
 

@@ -319,7 +319,9 @@ export class FakeImportRepository implements ImportRepository {
   }
 
   async listAll(ownerId: UserId) {
-    return this.rows.filter((r) => r.ownerId === ownerId);
+    return this.rows
+      .filter((r) => r.ownerId === ownerId)
+      .map(({ ownerId: _owner, calendarSourceId: _source, ...record }) => record);
   }
 }
 

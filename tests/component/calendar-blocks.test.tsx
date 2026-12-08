@@ -129,11 +129,10 @@ describe("EventBlock", () => {
 });
 
 describe("EventPanel", () => {
-  it('the panel for a Google event shows the lock line and "Google Calendar · Classes"', () => {
+  it('the panel for a Google event says "Google Calendar · Classes" and has no "Change it there"', () => {
     render(<EventPanel item={item()} areaName="School" timeFormat="12h" zone={ZONE} />);
     expect(screen.getByText("Google Calendar · Classes")).toBeInTheDocument();
     expect(screen.queryByText(/Change it there/)).not.toBeInTheDocument();
-    expect(screen.getByText("Google Calendar · Classes")).toBeInTheDocument();
     expect(screen.getByText("9am to 12:30pm")).toBeInTheDocument();
     expect(screen.getByText("Monday, Dec 7")).toBeInTheDocument();
   });
@@ -170,7 +169,13 @@ describe("EventPanel", () => {
     render(<EventPanel item={due} areaName={null} timeFormat="24h" zone={ZONE} />);
     expect(screen.getByText("Canvas")).toBeInTheDocument();
     expect(screen.queryByText(/Change it there/)).not.toBeInTheDocument();
-    expect(screen.getByText("Canvas")).toBeInTheDocument();
     expect(screen.getByText("Due 23:59")).toBeInTheDocument();
+  });
+
+  it("an Orbit-made event has no From line", () => {
+    render(
+      <EventPanel item={item({ origin: null })} areaName={null} timeFormat="12h" zone={ZONE} />,
+    );
+    expect(screen.queryByText("From")).not.toBeInTheDocument();
   });
 });

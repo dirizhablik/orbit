@@ -252,6 +252,32 @@ describe("buildCalendar: zones and DST", () => {
 });
 
 describe("buildCalendar", () => {
+  it("hides due items from calendars that are not included", () => {
+    const due = { kind: "date", date: date("2026-11-04"), timeZone: chicago } as const;
+    const days = calendar({
+      tasks: [task("Shown", due), task("Hidden", due, { calendarSourceId: shared.id })],
+      sources: [personal, { ...shared, included: false }],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+    expect(titlesByDay(days)).toEqual({ "2026-11-04": ["Shown"] });
+  });
+
+  it("an event carries its stored life area", () => {
+    const gym = makeArea({ id: LifeAreaIdSchema.parse(uuid(301)), kind: "fitness" });
+    const [day] = calendar({
+      events: [
+        timed("Gym", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", { lifeAreaId: gym.id }),
+      ],
+      areas: [gym],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+    expect(day?.timed[0]?.lifeAreaId).toBe(gym.id);
+  });
+
   it("cancelled and done items are hidden", () => {
     const due = { kind: "date", date: date("2026-11-04"), timeZone: chicago } as const;
     const days = calendar({
@@ -552,6 +578,19 @@ describe("buildCalendar: series", () => {
       zone: chicago,
     });
     expect(titlesByDay(days)).toEqual({ "2026-11-02": [], "2026-11-03": [] });
+  });
+
+  it("a multi-day all-day occurrence starting before the range shows on the in-range days only", () => {
+    // Fridays, 3 days long (Fri to Mon exclusive): the Nov 6 one is still on Nov 8 and 9.
+    const series = allDay("Retreat", "2026-11-06", "2026-11-09", { rule: rule({ days: ["FR"] }) });
+    const days = calendar({
+      series: [series],
+      from: "2026-11-08",
+      to: "2026-11-10",
+      zone: newYork,
+    });
+    expect(titlesByDay(days)).toEqual({ "2026-11-08": ["Retreat"], "2026-11-09": [] });
+    expect(days[0]?.allDay[0]?.key).toBe(`event:${series.id}:2026-11-06`);
   });
 
   it("an occurrence takes the series' origin and calendar color", () => {

@@ -21,9 +21,9 @@ import type {
   StoredTask,
   SyncedTaskDraft,
 } from "../domain";
-import type { ImportKey, ImportRecord } from "../domain/imports";
+import type { ImportKey, ImportRecord, ListedImport } from "../domain/imports";
 
-export type { ImportKey, ImportRecord };
+export type { ImportKey, ImportRecord, ListedImport };
 
 /** A provider failure, carried as a code only: never titles, URLs or tokens. */
 export class IntegrationError extends Error {
@@ -175,7 +175,7 @@ export interface ImportRepository {
     ownerId: UserId,
     batch: { events: NewEvent[]; imports: ImportWrite[]; replace: EventId[] },
   ): Promise<number>;
-  listAll(ownerId: UserId): Promise<ImportRecord[]>;
+  listAll(ownerId: UserId): Promise<ListedImport[]>;
 }
 
 export interface GoogleCalendar {

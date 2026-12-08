@@ -77,7 +77,7 @@ export function buildCalendar(input: {
   const included = new Map(
     input.sources
       .filter((source) => source.included)
-      .map((source, order) => [source.id as string, { source, order }]),
+      .map((source) => [source.id as string, { source }]),
   );
 
   const days = localDates(input.from, input.to).map((date) => ({
