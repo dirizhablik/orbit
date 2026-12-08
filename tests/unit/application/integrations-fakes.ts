@@ -288,7 +288,10 @@ export class FakeImportRepository implements ImportRepository {
     this.commits.push(batch);
     for (const id of batch.replace) {
       const event = this.events.rows.find((e) => e.ownerId === ownerId && e.id === id);
-      if (event && event.updatedAt === event.createdAt) this.events.delete(ownerId, id);
+      const canvas = this.rows.some(
+        (r) => r.ownerId === ownerId && r.eventId === id && r.provider === "canvas",
+      );
+      if (event && canvas && event.updatedAt === event.createdAt) this.events.delete(ownerId, id);
     }
     const isSeen = (w: ImportWrite) =>
       this.rows.some(
@@ -299,6 +302,17 @@ export class FakeImportRepository implements ImportRepository {
           r.externalId === w.externalId,
       );
     const dropped = new Set(batch.imports.filter(isSeen).flatMap((w) => w.eventId ?? []));
+    // An exception for an original start its stored series already has.
+    for (const e of batch.events) {
+      const taken = this.events.rows.some(
+        (x) =>
+          x.ownerId === ownerId &&
+          e.recurringEventId !== null &&
+          x.recurringEventId === e.recurringEventId &&
+          x.originalStart === e.originalStart,
+      );
+      if (taken) dropped.add(e.id);
+    }
     const inserted = batch.events.filter(
       (e) =>
         !dropped.has(e.id) && !(e.recurringEventId !== null && dropped.has(e.recurringEventId)),

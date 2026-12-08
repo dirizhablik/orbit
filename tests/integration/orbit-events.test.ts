@@ -317,6 +317,90 @@ describe("import_events", () => {
     expect(row.data).toEqual({ event_id: null });
   });
 
+  it("won't replace an unedited Orbit-made event", async () => {
+    const a = await newUser("a");
+    const mine = await insertSeries(a, { recurrence: null });
+    const fresh = randomUUID();
+    const res = await a.client.rpc(
+      "import_events",
+      rpcArgs(a.id, [eventRow(fresh)], [importRow(fresh, "g1")], [mine.id]),
+    );
+    expect(res.error).toBeNull();
+    const ids = (await a.client.from("events").select("id")).data!.map((r) => r.id);
+    expect(ids.sort()).toEqual([mine.id, fresh].sort());
+  });
+
+  it("won't replace an unedited Google import", async () => {
+    const a = await newUser("a");
+    const old = await insertSeries(a, { recurrence: null });
+    await insertImport(a, { event_id: old.id, provider: "google" });
+    const fresh = randomUUID();
+    const res = await a.client.rpc(
+      "import_events",
+      rpcArgs(a.id, [eventRow(fresh)], [importRow(fresh, "g1")], [old.id]),
+    );
+    expect(res.error).toBeNull();
+    const ids = (await a.client.from("events").select("id")).data!.map((r) => r.id);
+    expect(ids.sort()).toEqual([old.id, fresh].sort());
+  });
+
+  it.each([
+    [
+      "timed",
+      { ...timed, recurrence: "RRULE:FREQ=WEEKLY" },
+      { ...timed, original_start_at: "2026-12-14T15:00:00Z" },
+    ],
+    [
+      "all-day",
+      { start_date: "2026-12-07", end_date: "2026-12-08", recurrence: "RRULE:FREQ=WEEKLY" },
+      { start_date: "2026-12-14", end_date: "2026-12-15", original_start_date: "2026-12-14" },
+    ],
+  ])(
+    "an exception under a new key for an original start already taken is recorded, not inserted (%s)",
+    async (_label, seriesShape, exceptionShape) => {
+      const a = await newUser("a");
+      const [seriesId, excId, again] = [randomUUID(), randomUUID(), randomUUID()];
+      const row = (id: string, shape: Record<string, unknown>, extra = {}) => ({
+        id,
+        title: "Lecture",
+        ...shape,
+        ...extra,
+      });
+      const first = await a.client.rpc(
+        "import_events",
+        rpcArgs(
+          a.id,
+          [
+            row(seriesId, seriesShape),
+            row(excId, exceptionShape, { recurring_event_id: seriesId, cancelled: true }),
+          ],
+          [importRow(seriesId, "g-series"), importRow(excId, "g-series_1")],
+        ),
+      );
+      expect(first.error).toBeNull();
+      expect(first.data).toBe(2);
+
+      // Google sends the same occurrence under another id.
+      const second = await a.client.rpc(
+        "import_events",
+        rpcArgs(
+          a.id,
+          [row(again, exceptionShape, { recurring_event_id: seriesId, title: "Moved" })],
+          [importRow(again, "g-series_2")],
+        ),
+      );
+      expect(second.error).toBeNull();
+      expect(second.data).toBe(0);
+      const rec = await a.client
+        .from("imports")
+        .select("event_id")
+        .eq("external_id", "g-series_2")
+        .single();
+      expect(rec.data).toEqual({ event_id: null });
+      expect((await a.client.from("events").select("id")).data).toHaveLength(2);
+    },
+  );
+
   it("won't replace an edited event", async () => {
     const a = await newUser("a");
     const old = await insertSeries(a, { recurrence: null });
@@ -570,7 +654,8 @@ describe("event and import repositories", () => {
         .select()
         .single();
       expect(row.error).toBeNull();
-      await insertImport(user, { event_id: row.data!.id });
+      // Canvas: the only provider whose events a replace may delete.
+      await insertImport(user, { event_id: row.data!.id, provider: "canvas" });
       return row.data!;
     }
     const stamps = async (user: TestUser, id: string) =>
