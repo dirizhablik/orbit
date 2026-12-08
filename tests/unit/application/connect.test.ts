@@ -87,6 +87,17 @@ describe("completeGoogleConnect", () => {
     });
   });
 
+  it("reconnecting after a disconnect re-links the calendar's old imports", async () => {
+    const first = await completeGoogleConnect(actor, INPUT, deps, NOW);
+    await seedImported(deps, source("sam@example.com"), "e1");
+    await deps.connections.delete(USER_ID, first.id);
+    expect(deps.imports.rows[0]?.calendarSourceId).toBeNull();
+
+    await completeGoogleConnect(actor, INPUT, deps, NOW);
+
+    expect(deps.imports.rows[0]?.calendarSourceId).toBe(source("sam@example.com").id);
+  });
+
   it("requires an actor", async () => {
     await expect(completeGoogleConnect(null, INPUT, deps, NOW)).rejects.toMatchObject({
       code: "unauthenticated",
@@ -146,6 +157,21 @@ describe("connectCanvas", () => {
       }),
     ]);
     expect(deps.items.tasks).toHaveLength(1);
+  });
+});
+
+describe("connectCanvas reconnect", () => {
+  it("reconnecting after a disconnect re-links the feed's old imports", async () => {
+    // Each connect test-fetches the feed, then syncs it.
+    deps.canvas.results = Array.from({ length: 4 }, () => ({ status: "not_modified" as const }));
+    const first = await connectCanvas(actor, FEED, deps, NOW);
+    await seedImported(deps, source("feed"), "event-calendar-event-1");
+    await deps.connections.delete(USER_ID, first.id);
+    expect(deps.imports.rows[0]?.calendarSourceId).toBeNull();
+
+    await connectCanvas(actor, FEED, deps, NOW);
+
+    expect(deps.imports.rows[0]?.calendarSourceId).toBe(source("feed").id);
   });
 });
 

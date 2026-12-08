@@ -337,6 +337,23 @@ export class FakeImportRepository implements ImportRepository {
       .filter((r) => r.ownerId === ownerId)
       .map(({ ownerId: _owner, calendarSourceId: _source, ...record }) => record);
   }
+
+  async relinkSource(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    calendarSourceId: CalendarSourceId,
+  ) {
+    for (const row of this.rows) {
+      if (
+        row.ownerId === ownerId &&
+        row.provider === calendar.provider &&
+        row.calendarExternalId === calendar.calendarExternalId &&
+        row.calendarSourceId === null
+      ) {
+        row.calendarSourceId = calendarSourceId;
+      }
+    }
+  }
 }
 
 export class FakeEventRepository implements EventRepository {

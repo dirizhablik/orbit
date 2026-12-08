@@ -176,6 +176,12 @@ export interface ImportRepository {
     batch: { events: NewEvent[]; imports: ImportWrite[]; replace: EventId[] },
   ): Promise<number>;
   listAll(ownerId: UserId): Promise<ListedImport[]>;
+  /** Points one calendar's unlinked imports (left by a disconnect) at its new source. */
+  relinkSource(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    calendarSourceId: CalendarSourceId,
+  ): Promise<void>;
 }
 
 export interface GoogleCalendar {

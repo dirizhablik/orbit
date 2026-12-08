@@ -19,7 +19,10 @@ import { mergeGoogleCalendars, syncConnection, type SyncDeps } from "./sync";
 export async function completeGoogleConnect(
   actor: Actor | null,
   input: { code: string; verifier: string; redirectUri: string },
-  deps: Pick<IntegrationDeps, "google" | "connections" | "secrets" | "sources" | "areas">,
+  deps: Pick<
+    IntegrationDeps,
+    "google" | "connections" | "secrets" | "sources" | "areas" | "imports"
+  >,
   now: Instant,
 ): Promise<Connection> {
   const { userId } = requireActor(actor);
@@ -70,6 +73,17 @@ export async function connectCanvas(
         : suggestDefaultAreaId("Canvas", "canvas", areas),
     },
   ]);
+  if (!kept) {
+    // A feed disconnected before: its imports point at the new source again.
+    const [source] = await deps.sources.list(userId, connection.id);
+    if (source) {
+      await deps.imports.relinkSource(
+        userId,
+        { provider: "canvas", calendarExternalId: source.externalId },
+        source.id,
+      );
+    }
+  }
   await syncConnection(userId, connection.id, deps, now);
   return (await deps.connections.get(userId, "canvas")) ?? connection;
 }

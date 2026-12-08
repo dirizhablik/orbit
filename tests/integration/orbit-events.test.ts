@@ -576,6 +576,47 @@ describe("event and import repositories", () => {
     expect(await imports.listAll(a.id as never)).toHaveLength(1);
   });
 
+  it("relinkSource links only the owner's unlinked rows of that provider and calendar", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const conn = await admin
+      .from("connections")
+      .insert({ owner_id: a.id, provider: "google" })
+      .select()
+      .single();
+    expect(conn.error).toBeNull();
+    const sourceOf = async (external_id: string) => {
+      const src = await admin
+        .from("calendar_sources")
+        .insert({ owner_id: a.id, connection_id: conn.data!.id, external_id, name: external_id })
+        .select()
+        .single();
+      expect(src.error).toBeNull();
+      return src.data!.id;
+    };
+    const [fresh, other] = [await sourceOf("cal-1"), await sourceOf("cal-2")];
+    const match = await insertImport(a);
+    const linked = await insertImport(a, { calendar_source_id: other });
+    const otherCal = await insertImport(a, { calendar_external_id: "cal-2" });
+    const canvas = await insertImport(a, { provider: "canvas" });
+    const theirs = await insertImport(b);
+    const { imports } = await repos(a);
+
+    await imports.relinkSource(
+      a.id as never,
+      { provider: "google", calendarExternalId: "cal-1" },
+      fresh as never,
+    );
+
+    const source = async (id: string) =>
+      (await admin.from("imports").select("calendar_source_id").eq("id", id).single()).data!
+        .calendar_source_id;
+    expect(await source(match.id)).toBe(fresh);
+    expect(await source(linked.id)).toBe(other);
+    expect(await source(otherCal.id)).toBeNull();
+    expect(await source(canvas.id)).toBeNull();
+    expect(await source(theirs.id)).toBeNull();
+  });
+
   it("seenIcalUids ignores the calendar being imported", async () => {
     const a = await newUser("a");
     const { imports } = await repos(a);

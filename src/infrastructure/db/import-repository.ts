@@ -12,6 +12,7 @@ import {
   DomainError,
   EventIdSchema,
   InstantSchema,
+  type CalendarSourceId,
   type EventId,
   type UserId,
 } from "@/modules/shared/domain";
@@ -107,5 +108,20 @@ export class SupabaseImportRepository implements ImportRepository {
       this.db.from("imports").select("*").eq("owner_id", ownerId).order("id").range(from, to),
     );
     return rows.map((row) => ({ ...recordFromRow(row), calendarName: row.calendar_name }));
+  }
+
+  async relinkSource(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    calendarSourceId: CalendarSourceId,
+  ): Promise<void> {
+    const { error } = await this.db
+      .from("imports")
+      .update({ calendar_source_id: calendarSourceId })
+      .eq("owner_id", ownerId)
+      .eq("provider", calendar.provider)
+      .eq("calendar_external_id", calendar.calendarExternalId)
+      .is("calendar_source_id", null);
+    if (error) throw new DomainError("storage_failed", `imports relink failed: ${error.code}`);
   }
 }

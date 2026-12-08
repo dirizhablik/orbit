@@ -143,7 +143,7 @@ export async function mergeGoogleCalendars(
   ownerId: UserId,
   connectionId: CalendarConnectionId,
   calendars: GoogleCalendar[],
-  deps: Pick<IntegrationDeps, "sources" | "areas">,
+  deps: Pick<IntegrationDeps, "sources" | "areas" | "imports">,
 ): Promise<CalendarSource[]> {
   const [existing, areas] = await Promise.all([
     deps.sources.list(ownerId, connectionId),
@@ -178,6 +178,20 @@ export async function mergeGoogleCalendars(
       };
     }),
   );
+  // A calendar new to this connection may be one disconnected before: its imports point at it again.
+  const added = changed.filter((calendar) => !previous.has(calendar.externalId));
+  if (added.length > 0) {
+    const stored = await deps.sources.list(ownerId, connectionId);
+    for (const calendar of added) {
+      const source = stored.find((s) => s.externalId === calendar.externalId);
+      if (!source) continue;
+      await deps.imports.relinkSource(
+        ownerId,
+        { provider: "google", calendarExternalId: calendar.externalId },
+        source.id,
+      );
+    }
+  }
   // Google always lists the primary calendar, so an empty list is a glitch, not all gone.
   if (calendars.length === 0) return [];
   const listed = new Set(calendars.map((c) => c.externalId));
