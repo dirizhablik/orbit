@@ -9,7 +9,7 @@ import {
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { EventCard } from "@/components/editor/event-card";
-import { useEditor, useEditorContext } from "@/components/editor/editor-provider";
+import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { AllDayRow } from "./all-day-row";
 import { CalendarHeader } from "./calendar-header";
 import { NowProvider } from "./use-now";
@@ -49,7 +49,7 @@ export function TodayView({
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
-  const [day = serverDay] = useEditor().withPending([serverDay]);
+  const [day = serverDay] = usePendingDays([serverDay]);
   const start = timelineStart([day], zone);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));

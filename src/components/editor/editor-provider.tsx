@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -67,6 +68,8 @@ export interface Editor {
   /** Saves any open editor, then saves `timing` for `item`; `text` is the success toast. */
   reschedule(item: CalendarItem, timing: TimingInput, text: string): void;
   withPending(days: readonly CalendarDay[]): CalendarDay[];
+  /** A view got new days from the server; `usePendingDays` calls it. */
+  refreshed(): void;
   zone: TimeZoneId;
   areas: readonly LifeArea[];
 }
@@ -229,6 +232,7 @@ export function EditorProvider({
       start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
     },
     withPending: (days) => applyPending(days, pending, zone),
+    refreshed: () => dispatch({ type: "refreshed" }),
     zone,
     areas,
   };
@@ -289,6 +293,24 @@ export function useEditor(): Editor {
   const editor = useContext(EditorContext);
   if (!editor) throw new Error("useEditor needs an EditorProvider above it");
   return editor;
+}
+
+/**
+ * The server's `days` with unsaved and just-saved changes shown over them. A save leaves the
+ * overlay only once new days from the server reach the view, before paint, so the old layout
+ * never shows in between.
+ */
+export function usePendingDays(days: readonly CalendarDay[]): CalendarDay[] {
+  const { withPending, refreshed } = useEditor();
+  const shown = useRef<readonly CalendarDay[] | null>(null);
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = days;
+    // Server days keep their identity until the server sends new ones.
+    if (before?.length === days.length && before.every((day, i) => day === days[i])) return;
+    refreshed();
+  });
+  return withPending(days);
 }
 
 /** Views call this so the layout-level provider knows the profile zone and areas. */

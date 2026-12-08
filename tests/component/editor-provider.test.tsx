@@ -11,7 +11,12 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
 }));
 
-import { EditorProvider, useEditor, useEditorContext } from "@/components/editor/editor-provider";
+import {
+  EditorProvider,
+  useEditor,
+  useEditorContext,
+  usePendingDays,
+} from "@/components/editor/editor-provider";
 
 const NY = "America/New_York" as TimeZoneId;
 const AREAS: readonly LifeArea[] = [];
@@ -122,6 +127,27 @@ function View() {
   );
 }
 
+/** A view that gets its days from the server (a prop), as Today, Week and Month do. */
+function ServerView({ days }: { days: CalendarDay[] }) {
+  useEditorContext(NY, AREAS);
+  const editor = useEditor();
+  const shown = usePendingDays(days);
+  return (
+    <div>
+      <p data-testid="starts">
+        {shown.flatMap((d) => d.timed.map((i) => (i.timing as { start: string }).start)).join("|")}
+      </p>
+      <button
+        onClick={() =>
+          editor.reschedule(lecture, { kind: "timed", start: T1.start, end: T1.end }, "Moved A")
+        }
+      >
+        reschedule 1
+      </button>
+    </div>
+  );
+}
+
 function fakeActions() {
   return {
     create: vi.fn(async () => ({
@@ -187,6 +213,33 @@ describe("EditorProvider", () => {
     click("Undo");
     expect(actions.undo).toHaveBeenCalledWith(UNDO);
     await waitFor(() => expect(screen.queryByText("Event updated")).not.toBeInTheDocument());
+  });
+
+  it("a saved move stays shown until the server's new days arrive, then they take over", async () => {
+    const actions = fakeActions();
+    const ui = (days: CalendarDay[]) => (
+      <EditorProvider actions={actions}>
+        <ServerView days={days} />
+      </EditorProvider>
+    );
+    const { rerender } = render(ui(DAYS));
+    const at = (timing: typeof T1): CalendarDay[] =>
+      DAYS.map((d, i) =>
+        i === 0 ? { ...d, timed: [{ ...lecture, timing: { kind: "timed", ...timing } }] } : d,
+      );
+    const starts = () => screen.getByTestId("starts");
+
+    click("reschedule 1");
+    expect(await screen.findByText("Moved A")).toBeInTheDocument();
+    // Saved, but the server's days still have the old time: the move stays shown, not a flicker back.
+    expect(starts()).toHaveTextContent(T1.start);
+    rerender(ui(DAYS)); // a render with the same server days isn't a refresh
+    expect(starts()).toHaveTextContent(T1.start);
+
+    rerender(ui(at(T1))); // the server's refreshed days, with the move
+    expect(starts()).toHaveTextContent(T1.start);
+    rerender(ui(at(T2))); // a later server change shows: the overlay is gone
+    expect(starts()).toHaveTextContent(T2.start);
   });
 
   it("returns focus to the opener on close", () => {

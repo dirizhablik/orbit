@@ -8,8 +8,11 @@ import {
 } from "@/modules/events/domain";
 import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
 
-/** One save: in flight, or failed and waiting for Retry or Dismiss. */
-export type Save = { id: number; failed: boolean } & (
+/**
+ * One save: in flight, failed and waiting for Retry or Dismiss, or saved and still shown until the
+ * server's refreshed days reach the view (so the old layout never shows in between).
+ */
+export type Save = { id: number; failed: boolean; saved?: true } & (
   | {
       op: "update";
       input: { target: EventRef; patch: EventPatch };
@@ -31,6 +34,8 @@ export interface Saves {
 export type SaveEvent =
   | { type: "start"; save: Save }
   | { type: "succeed"; id: number; done: Saves["done"] }
+  /** A view got new days from the server: saved saves are in them now. */
+  | { type: "refreshed" }
   | { type: "fail"; id: number }
   | { type: "dismiss" }
   | { type: "hide" };
@@ -46,11 +51,17 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       return { ...state, saves: [...withoutCovered(saves, save), save] };
     }
     case "succeed": {
-      const rest = saves.filter((s) => s.id !== event.id);
       // A success toast never replaces a failure toast.
-      const failing = rest.some((s) => s.failed);
-      return { saves: rest, done: failing ? state.done : (event.done ?? state.done) };
+      const failing = saves.some((s) => s.failed);
+      return {
+        saves: saves.map((s) => (s.id === event.id ? { ...s, saved: true as const } : s)),
+        done: failing ? state.done : (event.done ?? state.done),
+      };
     }
+    case "refreshed":
+      return saves.some((s) => s.saved)
+        ? { ...state, saves: saves.filter((s) => !s.saved) }
+        : state;
     case "fail":
       return {
         saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),

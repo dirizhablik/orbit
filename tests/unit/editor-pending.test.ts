@@ -99,9 +99,36 @@ describe("saves", () => {
       { type: "fail", id: 1 },
       { type: "start", save: update(2, { title: "Y" }) },
       { type: "succeed", id: 2, done: null },
+      { type: "refreshed" },
     );
     expect(state.saves).toEqual([{ ...update(1, { location: "Lab" }), failed: true }]);
     expect(pendingOf(state.saves).updated.get(a.key)).toEqual({ location: "Lab" });
+  });
+
+  it("a saved save stays shown until the server's days are refreshed, so nothing flickers back", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const saved = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "succeed", id: 1, done },
+    );
+    expect(pendingOf(saved.saves).updated.get(a.key)).toEqual({ title: "X" });
+    expect(saved.done).toEqual(done);
+    const refreshed = savesReducer(saved, { type: "refreshed" });
+    expect(refreshed.saves).toEqual([]);
+    expect(refreshed.done).toEqual(done);
+  });
+
+  it("a refresh keeps saves still in flight or failed, and changes nothing when none is saved", () => {
+    const state = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "start", save: update(2, { title: "Y" }, b) },
+      { type: "fail", id: 2 },
+    );
+    expect(savesReducer(state, { type: "refreshed" })).toBe(state);
   });
 
   it("an older save left with no fields is dropped", () => {
