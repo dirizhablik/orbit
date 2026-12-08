@@ -145,7 +145,13 @@ The subset is what Google's Custom dialog produces:
   (`2TU`, `-1FR`).
 - `YEARLY`: on the start's month and day.
 - End: none, `UNTIL` (timed series: a UTC instant; all-day: a date; inclusive), or `COUNT`.
-- `WKST` is accepted and ignored. Anything else (`BYSETPOS`, `BYMONTHDAY` lists, several
+- `WKST` sets the first day of the week for weekly rules (default Monday); Google writes
+  `WKST=SU` for Sunday-first weeks, and with `INTERVAL` ≥ 2 it decides which weeks are "on".
+  *(Amended during the build, RFC 5545.)*
+- The series' own start is always its first occurrence and counts toward `COUNT`, even when it
+  isn't one of the rule's days; it keeps its exact stored start. *(Amended during the build,
+  RFC 5545.)*
+- Anything else (`BYSETPOS`, `BYMONTHDAY` lists, several
   ordinals, `HOURLY`…) is "unsupported".
 
 `expand(series, from, to, exceptions)` returns the occurrences overlapping `[from, to)`:
