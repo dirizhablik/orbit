@@ -154,6 +154,20 @@ describe("connections and synced items", () => {
     expect(res.error?.code).toBe("23503");
   });
 
+  it("an imports row pointing at another user's calendar source is rejected", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const { calendar_source_id } = await seed(b.id);
+    const res = await a.client.from("imports").insert({
+      owner_id: a.id,
+      provider: "google",
+      calendar_external_id: "cal-1",
+      calendar_name: "Main",
+      external_id: "e1",
+      calendar_source_id,
+    });
+    expect(res.error?.code).toBe("23503");
+  });
+
   it("deleting a life area nulls the event's area but keeps the row and owner", async () => {
     const a = await newUser("a");
     const area = await a.client

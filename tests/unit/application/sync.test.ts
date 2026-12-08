@@ -536,6 +536,29 @@ describe("syncConnection: Google", () => {
     });
   });
 
+  it("a failed import commit leaves the sync token unchanged, so the page is pulled again", async () => {
+    const connection = await seedGoogle([{ externalId: "primary", included: true }]);
+    await deps.sources.update(USER_ID, source("primary").id, {
+      syncToken: "t0",
+      windowPulledAt: NOW,
+    });
+    deps.google.pages.set("primary", [
+      {
+        items: [gEvent("e1", "2026-12-05T15:00:00Z", "2026-12-05T16:00:00Z")],
+        nextSyncToken: "t1",
+      },
+    ]);
+    vi.spyOn(deps.imports, "commit").mockRejectedValue(
+      new DomainError("storage_failed", "import_events failed: 08006"),
+    );
+
+    const result = await syncConnection(USER_ID, connection.id, deps, NOW);
+
+    expect(result).toEqual({ changed: false, failure: "sync_failed" });
+    expect(source("primary").syncToken).toBe("t0");
+    expect(deps.events.rows).toEqual([]);
+  });
+
   it("an unexpected error is recorded as sync_failed without its message", async () => {
     const connection = await seedGoogle([
       { externalId: "a", included: true },
