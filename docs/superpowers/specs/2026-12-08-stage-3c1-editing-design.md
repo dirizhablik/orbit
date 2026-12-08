@@ -111,6 +111,17 @@ All of this happens in Orbit, and nothing is written to Google or Canvas.
   - Components call server actions only.
   - The domain stays pure: ids and the clock are passed in.
 
+### Settled after the builder check (designer's calls)
+
+- **All-day on one date of a series:** "All day" can't be switched on a single occurrence. The database requires an exception to keep its series' kind (timed or all-day). The control is disabled on occurrences, with the hint "Change all events in 3d". It stays editable on one-offs.
+- **Time zone:** the card shows and edits times in the profile zone, which is what the calendar shows. An edited event keeps its own `time_zone`, because series expand in it. New events get the profile zone. "Viewer zone" means the profile zone everywhere.
+- **Deleting an exception:** this sets `cancelled = true` on it. Exceptions are never hard-deleted, because that would bring the original occurrence back. Undo sets `cancelled` back to false.
+- **Meeting link on import:** Google's `hangoutLink`, or else the first `conferenceData.entryPoints` entry of type `video`. `import_events` is recreated in a new migration so the column is copied. An exception made from an occurrence copies every field of its series, the link included, then applies the edit.
+- **Undo of a delete:** a restore that leaves the event counted as edited (`updated_at > created_at`), so a restored Canvas copy is never replaced by its Google twin. One `restore_event` RPC, or insert-then-touch; the builder chooses. Undo of an edit also leaves the event edited. That is accepted: the user touched it.
+- **What a save sends:** only the changed fields, as a patch. Undo writes those same fields back to their values from when the card opened, and leaves other fields alone. The last write wins: with one user, two tabs editing the same event at once isn't worth a conflict state.
+- **Where the editor lives:** the editor state and any save that is still pending live in a provider in the app layout, above the routes. A save started by a navigation or by opening another event therefore finishes, and its toast still shows.
+- **Toasts:** one at a time; the newest replaces the old, and with it the old Undo. Undo covers the last operation only. A "Couldn't save · Retry" toast stays until it is retried or dismissed, and isn't replaced by a newer success toast.
+
 ## 6. Left to the builder
 
 - The card's exact layout. It follows `docs/design/prototype.html` and the 3a/3b look; §3's field list is complete.
