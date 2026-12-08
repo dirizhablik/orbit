@@ -2,7 +2,7 @@ import { endInstant } from "@/components/editor/draft";
 import { addDays, wallTimeToInstant, type TimingInput } from "@/modules/events/domain";
 import { canonicalInstant, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
 
-type Timed = Extract<TimingInput, { kind: "timed" }>;
+export type Timed = Extract<TimingInput, { kind: "timed" }>;
 
 export const SNAP_MINUTES = 15;
 export const LAST_MOVE_START = 1440 - SNAP_MINUTES;

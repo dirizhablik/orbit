@@ -10,7 +10,13 @@ import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/
 
 /** One save: in flight, or failed and waiting for Retry or Dismiss. */
 export type Save = { id: number; failed: boolean } & (
-  | { op: "update"; input: { target: EventRef; patch: EventPatch }; item: CalendarItem }
+  | {
+      op: "update";
+      input: { target: EventRef; patch: EventPatch };
+      item: CalendarItem;
+      /** Toast text; the default is "Event updated". */
+      text?: string;
+    }
   | { op: "delete"; input: { target: EventRef }; item: CalendarItem }
   /** `item` is the new event, shown until the server has it. */
   | { op: "create"; input: EventPatch; item: CalendarItem }

@@ -48,7 +48,11 @@ const due: CalendarItem = {
 };
 const DAYS: CalendarDay[] = [
   { date: "2026-12-08" as LocalDate, allDay: [], timed: [lecture], due: [due] },
+  { date: "2026-12-09" as LocalDate, allDay: [], timed: [], due: [] },
 ];
+
+const T1 = { start: "2026-12-08T20:00:00Z" as Instant, end: "2026-12-08T21:00:00Z" as Instant };
+const T2 = { start: "2026-12-09T20:00:00Z" as Instant, end: "2026-12-09T21:00:00Z" as Instant };
 
 /** A stand-in view: the calendar's titles through withPending, and buttons for the editor. */
 function View() {
@@ -58,16 +62,18 @@ function View() {
   return (
     <div>
       <ul aria-label="calendar">
-        {days[0]!.timed.map((i) => (
-          <li key={i.key}>
-            <button
-              aria-label={`block ${i.title}`}
-              onClick={(e) => editor.select(i, e.currentTarget)}
-            >
-              {i.title}
-            </button>
-          </li>
-        ))}
+        {days
+          .flatMap((d) => d.timed)
+          .map((i) => (
+            <li key={i.key}>
+              <button
+                aria-label={`block ${i.title}`}
+                onClick={(e) => editor.select(i, e.currentTarget)}
+              >
+                {i.title}
+              </button>
+            </li>
+          ))}
       </ul>
       <p data-testid="open">{editor.open ? `${editor.open.mode} ${editor.open.item.title}` : ""}</p>
       <p data-testid="draft">{editor.draft === null ? "no draft" : editor.draft.title}</p>
@@ -82,6 +88,20 @@ function View() {
       <button onClick={() => editor.showDetails()}>details</button>
       <button onClick={() => editor.close()}>close</button>
       <button onClick={() => editor.remove()}>delete</button>
+      <button
+        onClick={() =>
+          editor.reschedule(lecture, { kind: "timed", start: T1.start, end: T1.end }, "Moved A")
+        }
+      >
+        reschedule 1
+      </button>
+      <button
+        onClick={() =>
+          editor.reschedule(lecture, { kind: "timed", start: T2.start, end: T2.end }, "Moved B")
+        }
+      >
+        reschedule 2
+      </button>
     </div>
   );
 }
@@ -129,6 +149,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+const calls = (a: ReturnType<typeof fakeActions>) => a.update.mock.calls as unknown as [unknown][];
 
 describe("EditorProvider", () => {
   it("saves only the changed title once on close, then shows Event updated with Undo", async () => {
@@ -397,5 +419,73 @@ describe("EditorProvider", () => {
     expect(titles()).toEqual([]);
     await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
     expect(screen.getByText("Event deleted")).toBeInTheDocument();
+  });
+
+  describe("reschedule", () => {
+    it("saves the new timing, shows it meanwhile (on the new day), then the given text and Undo", async () => {
+      const actions = fakeActions();
+      const pending = deferred<{ ok: true; undo: never }>();
+      actions.update.mockReturnValueOnce(pending.promise);
+      setup(actions);
+      click("reschedule 2");
+      expect(actions.update).toHaveBeenCalledTimes(1);
+      expect(actions.update).toHaveBeenCalledWith({
+        target: lecture.ref,
+        patch: { timing: { kind: "timed", start: T2.start, end: T2.end } },
+      });
+      expect(titles()).toEqual(["Lecture"]); // still one block: moved, not duplicated
+      await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
+      expect(screen.getByText("Moved B")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(actions.undo).toHaveBeenCalledWith(UNDO));
+    });
+
+    it("a failure says Couldn't save; Retry resends and keeps the text", async () => {
+      const actions = fakeActions();
+      actions.update.mockResolvedValueOnce({ ok: false } as never);
+      setup(actions);
+      click("reschedule 1");
+      expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Moved A")).toBeInTheDocument();
+      expect(actions.update).toHaveBeenCalledTimes(2);
+    });
+
+    it("saves an open card's change first", () => {
+      const { actions } = setup();
+      click("open lecture");
+      click("rename");
+      click("reschedule 1");
+      expect(actions.update).toHaveBeenCalledTimes(2);
+      expect(calls(actions)[0]![0]).toEqual({
+        target: lecture.ref,
+        patch: { title: "Seminar" },
+      });
+      expect(calls(actions)[1]![0]).toMatchObject({
+        patch: { timing: expect.anything() },
+      });
+    });
+
+    it("Review Focus 4: two reschedules in flight send two updates in order; Undo undoes the second", async () => {
+      const actions = fakeActions();
+      const first = deferred<{ ok: true; undo: never }>();
+      const second = deferred<{ ok: true; undo: never }>();
+      const UNDO2 = { kind: "patch", eventId: EVENT_ID, fields: { title: "second" } } as const;
+      actions.update.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      setup(actions);
+      click("reschedule 1");
+      click("reschedule 2");
+      expect(
+        calls(actions).map(
+          (c) => (c[0] as never as { patch: { timing: { start: string } } }).patch.timing.start,
+        ),
+      ).toEqual([T1.start, T2.start]);
+      expect(titles()).toEqual(["Lecture"]);
+      await act(async () => first.resolve({ ok: true, undo: UNDO as never }));
+      expect(titles()).toEqual(["Lecture"]);
+      await act(async () => second.resolve({ ok: true, undo: UNDO2 as never }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(actions.undo).toHaveBeenCalledWith(UNDO2));
+    });
   });
 });

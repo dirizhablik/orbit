@@ -22,7 +22,7 @@ import type {
   undoEventAction,
   updateEventAction,
 } from "@/app/(app)/event-action";
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import type { CalendarDay, CalendarItem, TimingInput } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import {
@@ -62,6 +62,8 @@ export interface Editor {
   /** Saves and closes; given `which`, only if that is still the open one. */
   close(which?: Open): void;
   remove(): void;
+  /** Saves any open editor, then saves `timing` for `item`; `text` is the success toast. */
+  reschedule(item: CalendarItem, timing: TimingInput, text: string): void;
   withPending(days: readonly CalendarDay[]): CalendarDay[];
   zone: TimeZoneId;
   areas: readonly LifeArea[];
@@ -124,7 +126,11 @@ export function EditorProvider({
     if (!result.ok) return dispatch({ type: "fail", id: save.id });
     const done =
       save.op !== "undo" && "undo" in result
-        ? { id: save.id, text: DONE_TEXT[save.op], undo: result.undo }
+        ? {
+            id: save.id,
+            text: (save.op === "update" && save.text) || DONE_TEXT[save.op],
+            undo: result.undo,
+          }
         : null;
     // In a transition, so the overlay goes with the refreshed server payload, not a frame before.
     startTransition(() => dispatch({ type: "succeed", id: save.id, done }));
@@ -211,6 +217,11 @@ export function EditorProvider({
       if (!open.isNew && open.item.ref) {
         start({ op: "delete", input: { target: open.item.ref }, item: open.item });
       }
+    },
+    reschedule(item, timing, text) {
+      closeAndSave();
+      if (!item.ref) return;
+      start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
     },
     withPending: (days) => applyPending(days, pending, zone),
     zone,
