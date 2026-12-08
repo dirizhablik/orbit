@@ -3,5 +3,7 @@ export * from "./calendar-connection";
 export * from "./canvas-mapping";
 export * from "./canvas-url";
 export * from "./google-mapping";
+export * from "./import-plan";
+export * from "./imports";
 export * from "./synced-items";
 export * from "./sync-window";

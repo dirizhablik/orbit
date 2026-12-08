@@ -21,6 +21,9 @@ import type {
   StoredTask,
   SyncedTaskDraft,
 } from "../domain";
+import type { ImportKey, ImportRecord } from "../domain/imports";
+
+export type { ImportKey, ImportRecord };
 
 /** A provider failure, carried as a code only: never titles, URLs or tokens. */
 export class IntegrationError extends Error {
@@ -147,16 +150,6 @@ export interface EventRepository {
   newId(): EventId;
 }
 
-export interface ImportKey {
-  provider: "google" | "canvas";
-  calendarExternalId: string;
-  externalId: string;
-}
-export interface ImportRecord extends ImportKey {
-  eventId: EventId | null;
-  importedAt: Instant;
-  icalUid: string | null;
-}
 export interface ImportWrite extends ImportKey {
   icalUid: string | null;
   calendarSourceId: CalendarSourceId;

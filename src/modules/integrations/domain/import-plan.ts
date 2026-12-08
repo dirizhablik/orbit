@@ -1,0 +1,370 @@
+import type { EventTiming } from "@/modules/events/domain/event";
+import {
+  occurrences,
+  parseDateList,
+  parseRule,
+  type RepeatRule,
+} from "@/modules/events/domain/recurrence";
+import type { NewEvent } from "@/modules/events/domain/stored-event";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import {
+  canonicalInstant,
+  localMidnightInstant,
+  LocalDateSchema,
+  type EventId,
+  type Instant,
+  type InstantRange,
+  type LifeAreaId,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import { resolveAreaId } from "./areas";
+import type { GoogleItem } from "./google-mapping";
+import type { ImportRecord } from "./imports";
+import type { ImportedEventDraft } from "./synced-items";
+
+export type ImportStep =
+  | { kind: "create"; key: string; event: Omit<NewEvent, "id">; seriesKey?: string } // exception → its series' key
+  | { kind: "record"; key: string } // seen, no event
+  | { kind: "instances"; seriesExternalId: string } // unsupported rule: fetch and import as one-offs
+  | { kind: "replace"; eventId: EventId } // unedited Canvas duplicate
+  | { kind: "wait"; key: string }; // occurrence whose series isn't imported yet: not recorded
+
+interface CalendarInfo {
+  name: string;
+  defaultLifeAreaId: LifeAreaId | null;
+  zone: TimeZoneId;
+}
+
+const DAY_MS = 86_400_000;
+const ms = Date.parse;
+
+/** A shared word of 4+ letters, case-insensitive, outside `[brackets]`, at exactly the same range. */
+export function isDuplicateClass(
+  a: { title: string; range: InstantRange },
+  b: { title: string; range: InstantRange },
+): boolean {
+  if (ms(a.range.start) !== ms(b.range.start) || ms(a.range.end) !== ms(b.range.end)) return false;
+  const words = (title: string) =>
+    new Set(
+      title
+        .replace(/\[[^\]]*\]/g, " ")
+        .toLowerCase()
+        .match(/\p{L}{4,}/gu) ?? [],
+    );
+  const theirs = words(b.title);
+  return [...words(a.title)].some((word) => theirs.has(word));
+}
+
+type SeriesTemplate = {
+  eventId: EventId | null;
+  importedAt: Instant;
+  draft: ImportedEventDraft | null;
+};
+
+export function planGoogleImport(input: {
+  items: GoogleItem[];
+  seen: Map<string, ImportRecord>;
+  seenIcalUids: Set<string>;
+  /** By series external id. `draft` is the series as imported (null when its event is gone). */
+  seriesImportedAt: Map<string, SeriesTemplate>;
+  canvasCandidates: { id: EventId; title: string; range: InstantRange; edited: boolean }[];
+  calendar: CalendarInfo;
+  areas: LifeArea[];
+  viewerZone: TimeZoneId;
+  now: Instant;
+}): ImportStep[] {
+  const { calendar, areas } = input;
+  const steps: ImportStep[] = [];
+  const taken = new Set<string>(); // keys with a step
+  const instanceTaken = new Set<string>(); // series|originalStart with an exception
+  const replaced = new Set<EventId>();
+  // Series created in this batch, as `seriesImportedAt` entries keyed by external id.
+  const inBatch = new Map<string, SeriesTemplate>();
+  const unsupported = new Set<string>(); // series asking for instances
+  const synthesized: { master: string; steps: ImportStep[] }[] = [];
+
+  const area = (title: string) => resolveAreaId(title, calendar, areas);
+  const fresh = (d: ImportedEventDraft, over: Partial<Omit<NewEvent, "id">> = {}) => ({
+    timing: d.timing,
+    title: d.title,
+    notes: d.notes,
+    location: d.location,
+    busy: d.busy,
+    cancelled: false,
+    lifeAreaId: area(d.title),
+    areaSetByUser: false,
+    rule: null,
+    recurringEventId: null,
+    originalStart: null,
+    ...over,
+  });
+  const claim = (key: string) => (taken.has(key) ? false : (taken.add(key), true));
+
+  const replacements = (d: ImportedEventDraft, ranges: InstantRange[]): ImportStep[] => {
+    const out: ImportStep[] = [];
+    for (const candidate of input.canvasCandidates) {
+      if (candidate.edited || replaced.has(candidate.id)) continue;
+      const hit = ranges.some((range) =>
+        isDuplicateClass(
+          { title: d.title, range },
+          { title: candidate.title, range: candidate.range },
+        ),
+      );
+      if (!hit) continue;
+      replaced.add(candidate.id);
+      out.push({ kind: "replace", eventId: candidate.id });
+    }
+    return out;
+  };
+
+  const explicitIds = new Set<string>();
+  const explicitInstances = new Set<string>();
+  for (const item of input.items) {
+    if (item.kind !== "occurrence") continue;
+    explicitIds.add(item.externalId);
+    explicitInstances.add(instanceKey(item.seriesExternalId, item.originalStart));
+  }
+
+  // Masters first, so occurrences of a series created in this batch can point at it.
+  for (const item of input.items) {
+    if (item.kind !== "one_off" && item.kind !== "series") continue;
+    const key = item.externalId;
+    if (taken.has(key) || input.seen.has(key)) continue;
+    if (item.icalUid !== null && input.seenIcalUids.has(item.icalUid)) {
+      taken.add(key);
+      if (item.kind === "series")
+        inBatch.set(key, { eventId: null, importedAt: input.now, draft: null });
+      steps.push({ kind: "record", key });
+      continue;
+    }
+    if (item.kind === "one_off") {
+      taken.add(key);
+      steps.push(
+        { kind: "create", key, event: fresh(item.draft) },
+        ...replacements(item.draft, [timingRange(item.draft.timing, input.viewerZone)]),
+      );
+      continue;
+    }
+
+    const rule = onlyRule(item.recurrence, item.draft.timing);
+    if (rule === "unsupported") {
+      steps.push({ kind: "instances", seriesExternalId: key });
+      unsupported.add(key);
+      continue;
+    }
+    taken.add(key);
+    inBatch.set(key, { eventId: null, importedAt: input.now, draft: item.draft });
+    steps.push({ kind: "create", key, event: fresh(item.draft, { rule }) });
+    steps.push(...seriesReplacements(item, rule));
+    synthesized.push({ master: key, steps: dateListSteps(item) });
+  }
+
+  function seriesReplacements(item: Extract<GoogleItem, { kind: "series" }>, rule: RepeatRule) {
+    const open = input.canvasCandidates.filter((c) => !c.edited && !replaced.has(c.id));
+    if (open.length === 0) return [];
+    const window = {
+      start: canonicalInstant(Math.min(...open.map((c) => ms(c.range.start)))),
+      end: canonicalInstant(Math.max(...open.map((c) => ms(c.range.end)))),
+    };
+    const t = item.draft.timing;
+    const zone = t.kind === "timed" ? t.timeZone : calendar.zone;
+    const excluded = new Set<string>(
+      item.recurrence
+        .filter((line) => line.startsWith("EXDATE"))
+        .flatMap((line) => parseDateList(line, zone) ?? [])
+        .map((value) => instanceKey("", value)),
+    );
+    const ranges = occurrences({ timing: t, rule }, window, input.viewerZone)
+      .filter((o) => !excluded.has(instanceKey("", o.originalStart)))
+      .map((o) => timingRange(o.timing, input.viewerZone));
+    return replacements(item.draft, ranges);
+  }
+
+  function dateListSteps(item: Extract<GoogleItem, { kind: "series" }>): ImportStep[] {
+    const t = item.draft.timing;
+    const zone = t.kind === "timed" ? t.timeZone : calendar.zone;
+    const out: ImportStep[] = [];
+    for (const line of item.recurrence) {
+      const cancelled = line.startsWith("EXDATE");
+      if (!cancelled && !line.startsWith("RDATE")) continue;
+      for (const raw of parseDateList(line, zone) ?? []) {
+        const value = LocalDateSchema.safeParse(raw).success ? raw : canonicalInstant(raw);
+        const timing = timingAt(t, value);
+        if (!timing) continue;
+        const key = `${item.externalId}_${compactForm(value)}`;
+        out.push(
+          cancelled
+            ? {
+                kind: "create",
+                key,
+                seriesKey: item.externalId,
+                event: fresh(item.draft, { timing, cancelled: true, originalStart: value }),
+              }
+            : { kind: "create", key, event: fresh(item.draft, { timing }) },
+        );
+      }
+    }
+    return out;
+  }
+
+  for (const item of input.items) {
+    switch (item.kind) {
+      case "cancelled":
+        if (!input.seen.has(item.externalId) && claim(item.externalId)) {
+          steps.push({ kind: "record", key: item.externalId });
+        }
+        break;
+      case "occurrence": {
+        const key = item.externalId;
+        if (input.seen.has(key) || taken.has(key)) break;
+        const series =
+          inBatch.get(item.seriesExternalId) ?? input.seriesImportedAt.get(item.seriesExternalId);
+        if (!series) {
+          if (!unsupported.has(item.seriesExternalId)) steps.push({ kind: "wait", key });
+          break;
+        }
+        const ik = instanceKey(item.seriesExternalId, item.originalStart);
+        if (instanceTaken.has(ik)) break;
+        const template = series.draft;
+        const changedAfterImport =
+          item.updated === null || ms(item.updated) > ms(series.importedAt);
+        if (series.eventId === null && template === null) {
+          if (claim(key)) steps.push({ kind: "record", key });
+          break;
+        }
+        if (changedAfterImport || template === null) {
+          if (claim(key)) steps.push({ kind: "record", key });
+          break;
+        }
+        const batchSeries = inBatch.has(item.seriesExternalId);
+        const timing = item.draft?.timing ?? timingAt(template.timing, item.originalStart);
+        if (!timing) {
+          if (claim(key)) steps.push({ kind: "record", key });
+          break;
+        }
+        claim(key);
+        instanceTaken.add(ik);
+        const d = item.draft ?? template;
+        steps.push({
+          kind: "create",
+          key,
+          ...(batchSeries ? { seriesKey: item.seriesExternalId } : {}),
+          event: fresh(d, {
+            timing,
+            cancelled: item.draft === null,
+            originalStart: item.originalStart,
+            recurringEventId: batchSeries ? null : series.eventId,
+          }),
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  for (const { master, steps: extra } of synthesized) {
+    for (const step of extra) {
+      if (step.kind !== "create") continue;
+      const exdate = step.seriesKey !== undefined;
+      const ik = instanceKey(
+        master,
+        step.event.originalStart ??
+          (step.event.timing.kind === "timed"
+            ? step.event.timing.start
+            : step.event.timing.startDate),
+      );
+      if (input.seen.has(step.key) || explicitIds.has(step.key) || taken.has(step.key)) continue;
+      if (exdate && (explicitInstances.has(ik) || instanceTaken.has(ik))) continue;
+      taken.add(step.key);
+      if (exdate) instanceTaken.add(ik);
+      steps.push(step);
+    }
+  }
+  return steps;
+}
+
+export function planCanvasImport(input: {
+  items: { externalId: string; draft: ImportedEventDraft }[];
+  seen: Map<string, ImportRecord>;
+  existing: { title: string; range: InstantRange }[];
+  calendar: CalendarInfo;
+  areas: LifeArea[];
+  viewerZone: TimeZoneId;
+}): ImportStep[] {
+  const done = new Set<string>();
+  const steps: ImportStep[] = [];
+  for (const { externalId: key, draft: d } of input.items) {
+    if (input.seen.has(key) || done.has(key)) continue;
+    done.add(key);
+    const mine = { title: d.title, range: timingRange(d.timing, input.viewerZone) };
+    if (input.existing.some((other) => isDuplicateClass(mine, other))) {
+      steps.push({ kind: "record", key });
+      continue;
+    }
+    steps.push({
+      kind: "create",
+      key,
+      event: {
+        timing: d.timing,
+        title: d.title,
+        notes: d.notes,
+        location: d.location,
+        busy: d.busy,
+        cancelled: false,
+        lifeAreaId: resolveAreaId(d.title, input.calendar, input.areas),
+        areaSetByUser: false,
+        rule: null,
+        recurringEventId: null,
+        originalStart: null,
+      },
+    });
+  }
+  return steps;
+}
+
+const instanceKey = (seriesId: string, originalStart: Instant | LocalDate) =>
+  `${seriesId}|${LocalDateSchema.safeParse(originalStart).success ? originalStart : canonicalInstant(originalStart)}`;
+
+/** The one RRULE line, parsed; no RRULE or several is unsupported. */
+function onlyRule(lines: string[], timing: EventTiming) {
+  const rules = lines.filter((line) => line.startsWith("RRULE"));
+  return rules.length === 1 ? parseRule(rules[0]!, timing) : "unsupported";
+}
+
+/** Google's instance-id suffix: `YYYYMMDDTHHMMSSZ` for an instant, `YYYYMMDD` for a date. */
+const compactForm = (value: Instant | LocalDate) => value.replace(/[-:]/g, "");
+
+/** The series' timing for the occurrence starting at `start` (same length); null if the kind differs. */
+function timingAt(series: EventTiming, start: Instant | LocalDate): EventTiming | null {
+  const isDate = LocalDateSchema.safeParse(start).success;
+  if (series.kind === "timed" && !isDate) {
+    return {
+      kind: "timed",
+      start: canonicalInstant(start),
+      end: canonicalInstant(ms(start) + ms(series.end) - ms(series.start)),
+      timeZone: series.timeZone,
+    };
+  }
+  if (series.kind === "all_day" && isDate) {
+    const days = (ms(series.endDate) - ms(series.startDate)) / DAY_MS;
+    return {
+      kind: "all_day",
+      startDate: LocalDateSchema.parse(start),
+      endDate: LocalDateSchema.parse(
+        new Date(ms(start) + days * DAY_MS).toISOString().slice(0, 10),
+      ),
+    };
+  }
+  return null;
+}
+
+function timingRange(timing: EventTiming, viewerZone: TimeZoneId): InstantRange {
+  return timing.kind === "timed"
+    ? { start: timing.start, end: timing.end }
+    : {
+        start: localMidnightInstant(timing.startDate, viewerZone),
+        end: localMidnightInstant(timing.endDate, viewerZone),
+      };
+}
