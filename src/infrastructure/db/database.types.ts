@@ -85,14 +85,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                    "area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"time_zone": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -197,6 +197,9 @@ isOneToOne: false
           Functions: {
             "import_events":
 { Args: { "p_events": Json,"p_imports": Json,"p_owner": string,"p_replace": (string)[] }; Returns: number
+                           },
+"restore_event":
+{ Args: { "p_event": Json,"p_import_id": string }; Returns: undefined
                            }
           }
           Enums: {

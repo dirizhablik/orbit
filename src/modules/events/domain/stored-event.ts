@@ -15,6 +15,7 @@ export interface StoredEvent {
   title: string;
   notes: string | null;
   location: string | null;
+  meetingLink: string | null;
   busy: boolean;
   cancelled: boolean;
   lifeAreaId: LifeAreaId | null;

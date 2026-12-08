@@ -46,6 +46,7 @@ export function canvasItemToDraft(
       title,
       notes: item.description,
       location: null,
+      meetingLink: null,
       busy: true,
     },
   };

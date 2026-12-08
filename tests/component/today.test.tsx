@@ -1,14 +1,22 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 import { TodayView } from "@/components/calendar/today-view";
+import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import { makeArea } from "../unit/fixtures";
 
 const NY = "America/New_York" as TimeZoneId;
 const DATE = "2026-12-07" as LocalDate;
 const SCHOOL = "00000000-0000-4000-8000-000000000001" as LifeAreaId;
-const AREAS = [{ id: SCHOOL, name: "School", color: "#3563d9" }];
+const AREAS = [makeArea({ id: SCHOOL, name: "School", color: "#3563d9" })];
 
 const base = (over: Partial<CalendarItem>): CalendarItem => ({
   key: over.title ?? "x",
@@ -22,24 +30,29 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  ref: null,
+  repeat: null,
+  meetingLink: null,
   ...over,
 });
 const empty = (date: LocalDate = DATE): CalendarDay => ({ date, allDay: [], timed: [], due: [] });
 
 function renderToday(day: CalendarDay, dueItems: CalendarItem[] = []) {
   return render(
-    <TodayView
-      date={DATE}
-      today={DATE}
-      now={Date.now()}
-      day={day}
-      dueItems={dueItems}
-      showDue={dueItems.length > 0}
-      areas={AREAS}
-      zone={NY}
-      timeFormat="12h"
-      windowNotes={{ before: null, after: null }}
-    />,
+    <EditorProvider actions={{} as EditorActions}>
+      <TodayView
+        date={DATE}
+        today={DATE}
+        now={Date.now()}
+        day={day}
+        dueItems={dueItems}
+        showDue={dueItems.length > 0}
+        areas={AREAS}
+        zone={NY}
+        timeFormat="12h"
+        windowNotes={{ before: null, after: null }}
+      />
+    </EditorProvider>,
   );
 }
 
@@ -93,7 +106,7 @@ describe("TodayView", () => {
     );
   });
 
-  it("clicking a block opens its read-only panel; Escape closes it", async () => {
+  it("clicking a block opens its card; Escape closes it and focus is back on the block", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderToday({
       ...empty(),
@@ -110,15 +123,14 @@ describe("TodayView", () => {
       ],
     });
     expect(screen.getByText("2h planned")).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Linear Algebra final, 2pm to 4pm, School" }),
-    );
-    const panel = screen.getByRole("region", { name: "Event details" });
-    expect(panel).toContainElement(document.activeElement as HTMLElement); // focus moves into it
-    expect(within(panel).getByText("Google Calendar · Personal")).toBeInTheDocument();
-    expect(within(panel).queryByText(/Change it there/)).not.toBeInTheDocument();
+    const block = screen.getByRole("button", { name: "Linear Algebra final, 2pm to 4pm, School" });
+    await user.click(block);
+    const card = screen.getByRole("dialog", { name: "Edit event" });
+    expect(card).toContainElement(document.activeElement as HTMLElement); // focus moves into it
+    expect(within(card).getByLabelText("Title")).toHaveValue("Linear Algebra final");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("region", { name: "Event details" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(block).toHaveFocus();
   });
 
   it("shows the Now strip on today only", () => {

@@ -1,10 +1,14 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import { CalendarSelection } from "@/components/calendar/calendar-selection";
+import { cleanup, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 import { EventBlock } from "@/components/calendar/event-block";
 import { EventPanel } from "@/components/calendar/event-panel";
-import { SelectedEventPanel } from "@/components/calendar/selected-event-panel";
+import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
 import type { CalendarItem, PlacedBlock } from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
@@ -26,6 +30,9 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  ref: null,
+  repeat: null,
+  meetingLink: null,
   ...over,
 });
 const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
@@ -40,7 +47,7 @@ const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
 
 function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
   return render(
-    <CalendarSelection>
+    <EditorProvider actions={{} as EditorActions}>
       <div>
         <EventBlock
           block={b}
@@ -53,16 +60,16 @@ function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
           zone={ZONE}
         />
       </div>
-      <SelectedEventPanel areaNames={new Map()} timeFormat="12h" zone={ZONE} />
-    </CalendarSelection>,
+    </EditorProvider>,
   );
 }
+/** The positioned wrapper around a block's button. */
+const placed = (name: RegExp) => screen.getByRole("button", { name }).parentElement;
 
 describe("EventBlock", () => {
   it("a block at 9:00–12:30 with start 480 sits at top 60 and height 208 (1px/min)", () => {
     renderBlock();
-    const button = screen.getByRole("button", { name: /Study: Linear Algebra/ });
-    expect(button).toHaveStyle({ top: "60px", height: "208px" });
+    expect(placed(/Study: Linear Algebra/)).toHaveStyle({ top: "60px", height: "208px" });
   });
 
   it("the block's accessible name has title, times and area", () => {
@@ -74,7 +81,7 @@ describe("EventBlock", () => {
 
   it("a block placed at left 0.5, width 0.5 sits in the right half", () => {
     renderBlock(block({ left: 0.5, width: 0.5 }));
-    expect(screen.getByRole("button", { name: /Study/ })).toHaveStyle({
+    expect(placed(/Study/)).toHaveStyle({
       left: "50%",
       width: "calc(50% - 2px)", // a 2px gap so side-by-side blocks don't touch
     });
@@ -82,7 +89,7 @@ describe("EventBlock", () => {
 
   it("a block alone in its column takes the full width", () => {
     renderBlock();
-    expect(screen.getByRole("button", { name: /Study/ })).toHaveStyle({
+    expect(placed(/Study/)).toHaveStyle({
       left: "0%",
       width: "100%",
     });
@@ -116,15 +123,26 @@ describe("EventBlock", () => {
     expect(button).toHaveTextContent(/^9amStudy: Linear Algebra$/);
   });
 
-  it("clicking a block opens its read-only panel; Escape closes it", async () => {
-    const user = userEvent.setup();
-    renderBlock();
-    const button = screen.getByRole("button", { name: /Study/ });
-    await user.click(button);
-    expect(screen.getByRole("heading", { name: "Study: Linear Algebra" })).toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("heading", { name: "Study: Linear Algebra" })).toBeNull();
-    expect(button).toHaveFocus();
+  it("a block with a meeting link and room for it shows Join beside the button", () => {
+    renderBlock(block({ item: item({ meetingLink: "https://meet.example/abc" }) }));
+    const join = screen.getByRole("link", { name: "Join Study: Linear Algebra" });
+    expect(join).toHaveTextContent("Join");
+    expect(join).toHaveAttribute("href", "https://meet.example/abc");
+    expect(join).toHaveAttribute("target", "_blank");
+    expect(join).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByRole("button", { name: /Study/ })).not.toContainElement(join);
+  });
+
+  it("no Join on a block under 30px tall, or for a link that isn't http(s)", () => {
+    // 45 minutes at 0.6px/min is 25px.
+    renderBlock(
+      block({ item: item({ meetingLink: "https://meet.example/abc" }), endMinute: 585 }),
+      { compact: true, pxPerMinute: 0.6 },
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    cleanup();
+    renderBlock(block({ item: item({ meetingLink: "javascript:alert(1)" }) }));
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 

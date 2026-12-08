@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Sealed } from "@/infrastructure/crypto/secret-box";
-import { EventTimingSchema } from "@/modules/events/domain/event";
+import type { StoredFields } from "@/modules/events/application/ports";
+import type { RestorableEvent } from "@/modules/events/domain/edit";
+import { EventTimingSchema, type EventTiming } from "@/modules/events/domain/event";
 import { formatRule, parseRule, RepeatRuleSchema } from "@/modules/events/domain/recurrence";
 import type { NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import {
@@ -151,6 +153,7 @@ export function eventFromRow(row: EventRow): StoredEvent {
       title: row.title,
       notes: row.notes,
       location: row.location,
+      meetingLink: row.meeting_link,
       busy: row.busy,
       cancelled: row.cancelled,
       lifeAreaId: row.life_area_id,
@@ -170,14 +173,11 @@ export function newEventToJson(event: NewEvent) {
   const timed = timing.kind === "timed";
   return {
     id: event.id,
-    start_at: timed ? timing.start : null,
-    end_at: timed ? timing.end : null,
-    time_zone: timed ? timing.timeZone : null,
-    start_date: timed ? null : timing.startDate,
-    end_date: timed ? null : timing.endDate,
+    ...timingToRow(timing),
     title: event.title,
     notes: event.notes,
     location: event.location,
+    meeting_link: event.meetingLink,
     busy: event.busy,
     cancelled: event.cancelled,
     life_area_id: event.lifeAreaId,
@@ -190,12 +190,49 @@ export function newEventToJson(event: NewEvent) {
   };
 }
 
+/** All five timing columns: the other kind's are null. */
+function timingToRow(timing: EventTiming) {
+  const timed = timing.kind === "timed";
+  return {
+    start_at: timed ? timing.start : null,
+    end_at: timed ? timing.end : null,
+    time_zone: timed ? timing.timeZone : null,
+    start_date: timed ? null : timing.startDate,
+    end_date: timed ? null : timing.endDate,
+  };
+}
+
+/** Only the fields given; undefined keys are dropped when the update is sent as JSON. */
+export function storedFieldsToRow(fields: StoredFields) {
+  return {
+    ...(fields.timing && timingToRow(fields.timing)),
+    title: fields.title,
+    life_area_id: fields.lifeAreaId,
+    area_set_by_user: fields.areaSetByUser,
+    location: fields.location,
+    meeting_link: fields.meetingLink,
+    notes: fields.notes,
+    busy: fields.busy,
+    cancelled: fields.cancelled,
+  };
+}
+
+/** What restore_event reads: a one-off's columns plus created_at (the server sets the owner). */
+export function restorableToJson(event: RestorableEvent) {
+  const { createdAt, ...rest } = event;
+  return {
+    ...newEventToJson({ ...rest, rule: null, recurringEventId: null, originalStart: null }),
+    created_at: createdAt,
+  };
+}
+
 const StoredEventSchema = z.object({
   id: EventIdSchema,
   timing: EventTimingSchema,
   title: z.string(),
   notes: z.string().nullable(),
   location: z.string().nullable(),
+  meetingLink: z.string().nullable(),
   busy: z.boolean(),
   cancelled: z.boolean(),
   lifeAreaId: LifeAreaIdSchema.nullable(),

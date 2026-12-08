@@ -1,0 +1,401 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+
+let search = "";
+let path = "/";
+vi.mock("next/navigation", () => ({
+  usePathname: () => path,
+  useSearchParams: () => new URLSearchParams(search),
+}));
+
+import { EditorProvider, useEditor, useEditorContext } from "@/components/editor/editor-provider";
+
+const NY = "America/New_York" as TimeZoneId;
+const AREAS: readonly LifeArea[] = [];
+const EVENT_ID = "11111111-1111-4111-8111-111111111111";
+const UNDO = { kind: "patch", eventId: EVENT_ID, fields: { title: "Lecture" } } as const;
+
+const lecture: CalendarItem = {
+  key: "event:1",
+  kind: "event",
+  title: "Lecture",
+  timing: {
+    kind: "timed",
+    start: "2026-12-08T14:00:00Z" as Instant,
+    end: "2026-12-08T15:00:00Z" as Instant,
+  },
+  lifeAreaId: null,
+  origin: null,
+  sourceColor: null,
+  location: null,
+  notes: null,
+  meetingLink: null,
+  busy: true,
+  ref: { kind: "event", id: EVENT_ID as never },
+  repeat: null,
+  overdue: false,
+};
+const due: CalendarItem = {
+  ...lecture,
+  key: "task:1",
+  kind: "due",
+  title: "Essay",
+  timing: { kind: "due", at: null, date: "2026-12-08" as LocalDate },
+  ref: null,
+};
+const DAYS: CalendarDay[] = [
+  { date: "2026-12-08" as LocalDate, allDay: [], timed: [lecture], due: [due] },
+];
+
+/** A stand-in view: the calendar's titles through withPending, and buttons for the editor. */
+function View() {
+  useEditorContext(NY, AREAS);
+  const editor = useEditor();
+  const days = editor.withPending(DAYS);
+  return (
+    <div>
+      <ul aria-label="calendar">
+        {days[0]!.timed.map((i) => (
+          <li key={i.key}>
+            <button
+              aria-label={`block ${i.title}`}
+              onClick={(e) => editor.select(i, e.currentTarget)}
+            >
+              {i.title}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p data-testid="open">{editor.open ? `${editor.open.mode} ${editor.open.item.title}` : ""}</p>
+      <p data-testid="draft">{editor.draft === null ? "no draft" : editor.draft.title}</p>
+      <button onClick={(e) => editor.select(lecture, e.currentTarget)}>open lecture</button>
+      <button onClick={(e) => editor.select(due, e.currentTarget)}>open due</button>
+      <button onClick={(e) => editor.createAt("2026-12-08" as LocalDate, 600, e.currentTarget)}>
+        new
+      </button>
+      <button onClick={() => editor.change({ title: "Seminar" })}>rename</button>
+      <button onClick={() => editor.change({ location: "Lab" })}>relocate</button>
+      <button onClick={() => editor.change({ title: "Talk" })}>retitle</button>
+      <button onClick={() => editor.showDetails()}>details</button>
+      <button onClick={() => editor.close()}>close</button>
+      <button onClick={() => editor.remove()}>delete</button>
+    </div>
+  );
+}
+
+function fakeActions() {
+  return {
+    create: vi.fn(async () => ({
+      ok: true as const,
+      id: EVENT_ID as never,
+      undo: { kind: "delete" as const, eventId: EVENT_ID as never },
+    })),
+    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const })),
+  };
+}
+
+function setup(actions = fakeActions(), showView = true) {
+  const ui = (view: boolean) => (
+    <EditorProvider actions={actions}>{view ? <View /> : <p>another page</p>}</EditorProvider>
+  );
+  const result = render(ui(showView));
+  return { actions, ...result, rerenderView: (view: boolean) => result.rerender(ui(view)) };
+}
+
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const titles = () =>
+  Array.from(screen.getByRole("list", { name: "calendar" }).children).map((li) => li.textContent);
+
+/** A promise the test settles by hand. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+beforeEach(() => {
+  search = "";
+  path = "/";
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("EditorProvider", () => {
+  it("saves only the changed title once on close, then shows Event updated with Undo", async () => {
+    const { actions } = setup();
+    click("open lecture");
+    expect(screen.getByTestId("open")).toHaveTextContent("card Lecture");
+    click("rename");
+    click("close");
+    expect(screen.getByTestId("open")).toHaveTextContent("");
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: { kind: "event", id: EVENT_ID },
+      patch: { title: "Seminar" },
+    });
+    expect(await screen.findByText("Event updated")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+
+    click("Undo");
+    expect(actions.undo).toHaveBeenCalledWith(UNDO);
+    await waitFor(() => expect(screen.queryByText("Event updated")).not.toBeInTheDocument());
+  });
+
+  it("returns focus to the opener on close", () => {
+    setup();
+    click("open lecture");
+    screen.getByRole("button", { name: "rename" }).focus();
+    click("close");
+    expect(screen.getByRole("button", { name: "open lecture" })).toHaveFocus();
+  });
+
+  it("closing with no change saves nothing and shows no toast", async () => {
+    const { actions } = setup();
+    click("open lecture");
+    click("close");
+    await act(async () => {});
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("Escape closes and saves", () => {
+    const { actions } = setup();
+    click("open lecture");
+    click("relocate");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(actions.update).toHaveBeenCalledWith({
+      target: lecture.ref,
+      patch: { location: "Lab" },
+    });
+  });
+
+  it("opening another event saves the first", () => {
+    const { actions } = setup();
+    click("open lecture");
+    click("rename");
+    click("open due");
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("open")).toHaveTextContent("panel Essay");
+  });
+
+  it("a due item opens read-only in the panel", () => {
+    setup();
+    click("open due");
+    expect(screen.getByTestId("open")).toHaveTextContent("panel Essay");
+    expect(screen.getByTestId("draft")).toHaveTextContent("no draft");
+  });
+
+  it("Open details moves the same draft to the panel without saving", () => {
+    const { actions } = setup();
+    click("open lecture");
+    click("rename");
+    click("details");
+    expect(screen.getByTestId("open")).toHaveTextContent("panel Lecture");
+    expect(screen.getByTestId("draft")).toHaveTextContent("Seminar");
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it("a failed save says Couldn't save; Retry resends the same input", async () => {
+    const actions = fakeActions();
+    actions.update.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("open lecture");
+    click("rename");
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    expect(titles()).toEqual(["Seminar"]); // the user's value is kept
+
+    click("Retry");
+    expect(actions.update).toHaveBeenCalledTimes(2);
+    expect(actions.update.mock.calls[1]).toEqual(actions.update.mock.calls[0]);
+    expect(await screen.findByText("Event updated")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't save")).not.toBeInTheDocument();
+  });
+
+  it("a thrown save fails the same way; Dismiss drops it and its overlay", async () => {
+    const actions = fakeActions();
+    actions.update.mockRejectedValueOnce(new Error("network"));
+    setup(actions);
+    click("open lecture");
+    click("rename");
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("Dismiss");
+    expect(screen.queryByText("Couldn't save")).not.toBeInTheDocument();
+    expect(titles()).toEqual(["Lecture"]);
+  });
+
+  it("a success after a failure doesn't replace the failure toast", async () => {
+    const actions = fakeActions();
+    actions.update.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("open lecture");
+    click("rename");
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("open lecture");
+    click("relocate");
+    click("close");
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByText("Couldn't save")).toBeInTheDocument();
+    expect(screen.queryByText("Event updated")).not.toBeInTheDocument();
+  });
+
+  it("a newer successful save isn't masked, or overwritten on Retry, by an older failed one", async () => {
+    const actions = fakeActions();
+    actions.update.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("open lecture");
+    click("rename"); // A: "Seminar", fails
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("block Seminar"); // the block shows the failed value; open it from there
+    click("retitle"); // B: "Talk", succeeds
+    click("close");
+    expect(await screen.findByText("Event updated")).toBeInTheDocument();
+    // A had only the title, which B now covers: A is gone, so nothing is left to Retry.
+    expect(screen.queryByText("Couldn't save")).not.toBeInTheDocument();
+    expect(titles()).not.toContain("Seminar");
+    expect(actions.update).toHaveBeenCalledTimes(2);
+    expect(actions.update).toHaveBeenLastCalledWith({
+      target: lecture.ref,
+      patch: { title: "Talk" },
+    });
+  });
+
+  it("a new event still being created (or failed) can't be opened, so no edit is dropped", async () => {
+    const actions = fakeActions();
+    actions.create.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("new");
+    click("rename");
+    click("close");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("block Seminar");
+    expect(screen.getByTestId("open")).toHaveTextContent("");
+    click("Retry");
+    expect(actions.create).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("Event added")).toBeInTheDocument();
+  });
+
+  it("a failed undo goes to the failure toast, and Retry resends it", async () => {
+    const actions = fakeActions();
+    actions.undo.mockResolvedValueOnce({ ok: false } as never);
+    setup(actions);
+    click("open lecture");
+    click("rename");
+    click("close");
+    await screen.findByText("Event updated");
+    click("Undo");
+    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+    click("Retry");
+    expect(actions.undo).toHaveBeenCalledTimes(2);
+    expect(actions.undo).toHaveBeenLastCalledWith(UNDO);
+  });
+
+  it("the success toast hides after about 6 seconds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    setup();
+    click("open lecture");
+    click("rename");
+    click("close");
+    // A real macrotask inside act: the save settles and the toast's effect runs.
+    await act(() => new Promise((resolve) => setImmediate(resolve)));
+    await act(async () => vi.advanceTimersByTime(5999));
+    expect(screen.getByText("Event updated")).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(screen.queryByText("Event updated")).not.toBeInTheDocument();
+  });
+
+  it("Review Focus 4: a save in flight shows the new title and survives navigation", async () => {
+    const actions = fakeActions();
+    const pending = deferred<{ ok: true; undo: never }>();
+    actions.update.mockReturnValueOnce(pending.promise);
+    const { rerenderView } = setup(actions);
+    click("open lecture");
+    click("rename");
+
+    search = "date=2026-12-09"; // "next day" while the card is open
+    rerenderView(true);
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("open")).toHaveTextContent("");
+    expect(titles()).toEqual(["Seminar"]); // never the old title in between
+
+    rerenderView(false); // the view unmounts
+    await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
+    expect(screen.getByText("Event updated")).toBeInTheDocument();
+  });
+
+  it("a route change closes and saves too", () => {
+    const { actions, rerenderView } = setup();
+    click("open lecture");
+    click("rename");
+    path = "/week";
+    rerenderView(true);
+    expect(actions.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new event closed with an empty title is discarded", async () => {
+    const { actions } = setup();
+    click("new");
+    expect(screen.getByTestId("open")).toHaveTextContent("card");
+    click("close");
+    await act(async () => {});
+    expect(actions.create).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("a new event with a title is created at the half hour, shown while pending", async () => {
+    const actions = fakeActions();
+    const pending = deferred<Awaited<ReturnType<typeof actions.create>>>();
+    actions.create.mockReturnValueOnce(pending.promise);
+    setup(actions);
+    click("new");
+    click("rename");
+    click("close");
+    expect(actions.create).toHaveBeenCalledWith({
+      title: "Seminar",
+      timing: {
+        kind: "timed",
+        start: "2026-12-08T15:00:00Z",
+        end: "2026-12-08T16:00:00Z",
+      },
+      lifeAreaId: null,
+      location: null,
+      meetingLink: null,
+      notes: null,
+      busy: true,
+    });
+    expect(titles()).toEqual(["Lecture", "Seminar"]);
+    await act(async () =>
+      pending.resolve({ ok: true, id: EVENT_ID as never, undo: UNDO as never }),
+    );
+    expect(screen.getByText("Event added")).toBeInTheDocument();
+  });
+
+  it("Delete deletes without saving the draft, hides the block, then Event deleted", async () => {
+    const actions = fakeActions();
+    const pending = deferred<{ ok: true; undo: never }>();
+    actions.delete.mockReturnValueOnce(pending.promise);
+    setup(actions);
+    click("open lecture");
+    click("rename");
+    click("delete");
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(actions.delete).toHaveBeenCalledWith({ target: lecture.ref });
+    expect(titles()).toEqual([]);
+    await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
+    expect(screen.getByText("Event deleted")).toBeInTheDocument();
+  });
+});

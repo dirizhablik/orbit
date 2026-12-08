@@ -51,6 +51,7 @@ function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>)
     title,
     notes: null,
     location: null,
+    meetingLink: null,
     busy: true,
     cancelled: false,
     lifeAreaId: null,
@@ -607,5 +608,69 @@ describe("buildCalendar: series", () => {
       origin: { provider: "google", calendarName: tinted.name },
       sourceColor: "#9fe1e7",
     });
+  });
+});
+
+describe("buildCalendar: edit targets", () => {
+  const weekly = (extra: Partial<Ev> = {}) =>
+    timed("Lecture", "2026-11-02T15:00:00Z", "2026-11-02T16:00:00Z", {
+      rule: {
+        freq: "weekly",
+        interval: 1,
+        days: ["MO"],
+        weekStart: "MO",
+        end: { kind: "never" },
+      } as NonNullable<StoredEvent["rule"]>,
+      ...extra,
+    });
+  const range = { from: "2026-11-02", to: "2026-11-03", zone: chicago };
+
+  it("a one-off targets itself and copies its meeting link", () => {
+    const one = timed("Coffee", "2026-11-02T15:00:00Z", "2026-11-02T16:00:00Z", {
+      meetingLink: "https://meet.example/abc",
+    });
+    const [item] = calendar({ events: [one], ...range })[0]?.timed ?? [];
+    expect(item).toMatchObject({
+      ref: { kind: "event", id: one.id },
+      repeat: null,
+      meetingLink: "https://meet.example/abc",
+    });
+  });
+
+  it("an occurrence targets its series and original start, with the rule text", () => {
+    const series = weekly();
+    const [item] = calendar({ series: [series], ...range })[0]?.timed ?? [];
+    expect(item).toMatchObject({
+      ref: { kind: "occurrence", seriesId: series.id, originalStart: "2026-11-02T15:00:00Z" },
+      repeat: "Weekly on Monday",
+    });
+  });
+
+  it("an exception targets itself; repeat comes from its series, or a fallback", () => {
+    const series = weekly();
+    const original = instant("2026-11-02T15:00:00Z");
+    const exception = timed("Moved", "2026-11-02T18:00:00Z", "2026-11-02T19:00:00Z", {
+      recurringEventId: series.id,
+      originalStart: original,
+    });
+    const keys = [{ recurringEventId: series.id, originalStart: original }];
+    const withSeries = calendar({
+      events: [exception],
+      series: [series],
+      exceptionKeys: keys,
+      ...range,
+    });
+    expect(withSeries[0]?.timed[0]).toMatchObject({
+      ref: { kind: "event", id: exception.id },
+      repeat: "Weekly on Monday",
+    });
+    const orphan = calendar({ events: [exception], exceptionKeys: keys, ...range });
+    expect(orphan[0]?.timed[0]?.repeat).toBe("Repeating event");
+  });
+
+  it("a due item has no ref, repeat or link", () => {
+    const due = task("Essay", { kind: "instant", at: instant("2026-11-02T15:00:00Z") });
+    const [item] = calendar({ tasks: [due], ...range })[0]?.due ?? [];
+    expect(item).toMatchObject({ ref: null, repeat: null, meetingLink: null });
   });
 });

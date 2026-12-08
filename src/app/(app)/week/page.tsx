@@ -36,6 +36,8 @@ export default async function WeekPage({
         today={today}
         days={view.days}
         areas={view.areas}
+        zone={zone}
+        timeFormat={timeFormat}
         windowNotes={view.windowNotes}
       />
     );

@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
@@ -7,12 +9,15 @@ import {
   weekSentence,
   type CalendarDay,
 } from "@/modules/events/domain";
+import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import { EventCard } from "@/components/editor/event-card";
+import { useEditor, useEditorContext } from "@/components/editor/editor-provider";
 import { CalendarHeader } from "./calendar-header";
-import { CalendarSelection } from "./calendar-selection";
 import { NowProvider } from "./use-now";
 import { EventSheet } from "./event-sheet";
 import { formatDuration, formatShortDate, type TimeFormat } from "./format";
+import { NewEventButton } from "./new-event-button";
 import { WeekGrid } from "./week-grid";
 import { ViewToggle, WeekNav } from "./week-nav";
 import { WeekTopRow } from "./week-top-row";
@@ -21,12 +26,12 @@ import { WindowNotes } from "./window-notes";
 const weekdayOf = (date: LocalDate) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(Date.parse(date));
 
-/** Week: seven days as a grid with an all-day and Due row; blocks open a side sheet. */
+/** Week: seven days as a grid with an all-day and Due row; blocks open the card. */
 export function WeekView({
   start,
   today,
   now,
-  days,
+  days: serverDays,
   areas,
   zone,
   timeFormat,
@@ -37,11 +42,13 @@ export function WeekView({
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
   days: readonly CalendarDay[];
-  areas: readonly { id: string; name: string; color: string }[];
+  areas: readonly LifeArea[];
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
+  useEditorContext(zone, areas);
+  const days = useEditor().withPending(serverDays);
   const year = Number(today.slice(0, 4));
   const startMinute = timelineStart(days, zone);
   const stats = days.map((day) => ({ date: day.date, stats: dayStats(day, zone, startMinute) }));
@@ -50,87 +57,88 @@ export function WeekView({
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const weekHref = (first: LocalDate) => `/week?start=${first}`;
+  const showingToday = days.some((d) => d.date === today);
 
   return (
     <NowProvider now={now}>
-      <CalendarSelection>
-        <div className="flex flex-col gap-3">
-          <CalendarHeader
-            title={`${formatShortDate(start, year)} – ${formatShortDate(addDays(start, 6), year)}`}
-            meta={sentence ? <p className="text-sm text-muted-foreground">{sentence}</p> : null}
-            nav={
-              <>
-                <ViewToggle
-                  view="week"
-                  weekHref={weekHref(start)}
-                  monthHref={`/week?view=month&month=${start.slice(0, 7)}`}
-                />
-                <WeekNav
-                  unit="week"
-                  prevHref={weekHref(addDays(start, -7))}
-                  nextHref={weekHref(addDays(start, 7))}
-                  currentHref="/week"
-                  currentLabel="This week"
-                  showingCurrent={days.some((d) => d.date === today)}
-                />
-              </>
-            }
-          />
-          <WindowNotes notes={windowNotes} currentYear={year} />
-          <div className="overflow-hidden rounded-[10px] border bg-card">
-            <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]">
-              <span />
-              {stats.map(({ date, stats: s }) => {
-                const day = Number(date.slice(8));
-                return (
-                  <div
-                    key={date}
-                    className={cn(
-                      "border-l px-2 pt-2.5 pb-2",
-                      date < today && "text-muted-foreground",
-                    )}
+      <div className="flex flex-col gap-3">
+        <CalendarHeader
+          title={`${formatShortDate(start, year)} – ${formatShortDate(addDays(start, 6), year)}`}
+          meta={sentence ? <p className="text-sm text-muted-foreground">{sentence}</p> : null}
+          nav={
+            <>
+              <NewEventButton date={showingToday ? today : start} today={today} zone={zone} />
+              <ViewToggle
+                view="week"
+                weekHref={weekHref(start)}
+                monthHref={`/week?view=month&month=${start.slice(0, 7)}`}
+              />
+              <WeekNav
+                unit="week"
+                prevHref={weekHref(addDays(start, -7))}
+                nextHref={weekHref(addDays(start, 7))}
+                currentHref="/week"
+                currentLabel="This week"
+                showingCurrent={showingToday}
+              />
+            </>
+          }
+        />
+        <WindowNotes notes={windowNotes} currentYear={year} />
+        <div className="overflow-hidden rounded-[10px] border bg-card">
+          <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]">
+            <span />
+            {stats.map(({ date, stats: s }) => {
+              const day = Number(date.slice(8));
+              return (
+                <div
+                  key={date}
+                  className={cn(
+                    "border-l px-2 pt-2.5 pb-2",
+                    date < today && "text-muted-foreground",
+                  )}
+                >
+                  <Link
+                    href={`/?date=${date}`}
+                    aria-label={`${weekdayOf(date)} ${day}`}
+                    className="flex items-baseline gap-1.5 font-semibold hover:underline"
                   >
-                    <Link
-                      href={`/?date=${date}`}
-                      aria-label={`${weekdayOf(date)} ${day}`}
-                      className="flex items-baseline gap-1.5 font-semibold hover:underline"
-                    >
-                      <span className="text-[13px] font-medium text-muted-foreground">
-                        {weekdayOf(date)}
-                      </span>
-                      <span
-                        className={cn(
-                          date === today && "rounded-full bg-foreground px-[7px] text-background",
-                        )}
-                      >
-                        {day}
-                      </span>
-                    </Link>
-                    <p
+                    <span className="text-[13px] font-medium text-muted-foreground">
+                      {weekdayOf(date)}
+                    </span>
+                    <span
                       className={cn(
-                        "mt-0.5 text-xs text-muted-foreground",
-                        s.heavy && "font-semibold text-destructive",
+                        date === today && "rounded-full bg-foreground px-[7px] text-background",
                       )}
                     >
-                      {formatDuration(s.plannedMinutes)} planned
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-            <WeekTopRow days={days} areaColors={areaColors} />
-            <WeekGrid
-              days={days}
-              start={startMinute}
-              zone={zone}
-              timeFormat={timeFormat}
-              areaColors={areaColors}
-              areaNames={areaNames}
-            />
+                      {day}
+                    </span>
+                  </Link>
+                  <p
+                    className={cn(
+                      "mt-0.5 text-xs text-muted-foreground",
+                      s.heavy && "font-semibold text-destructive",
+                    )}
+                  >
+                    {formatDuration(s.plannedMinutes)} planned
+                  </p>
+                </div>
+              );
+            })}
           </div>
+          <WeekTopRow days={days} areaColors={areaColors} />
+          <WeekGrid
+            days={days}
+            start={startMinute}
+            zone={zone}
+            timeFormat={timeFormat}
+            areaColors={areaColors}
+            areaNames={areaNames}
+          />
         </div>
-        <EventSheet areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
-      </CalendarSelection>
+      </div>
+      <EventSheet areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
+      <EventCard />
     </NowProvider>
   );
 }

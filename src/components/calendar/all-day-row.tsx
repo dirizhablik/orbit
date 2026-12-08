@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import type { CalendarItem } from "@/modules/events/domain";
-import { useSelection } from "./calendar-selection";
+import { useEditor } from "@/components/editor/editor-provider";
 import { itemColor } from "./color";
 
 /** All-day events as tinted chips above the timeline; nothing when the day has none. */
@@ -15,7 +15,7 @@ export function AllDayRow({
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
 }) {
-  const { select } = useSelection();
+  const { select } = useEditor();
   if (items.length === 0) return null;
   return (
     <section aria-label="All day" className="flex flex-wrap items-center gap-1.5">

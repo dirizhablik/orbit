@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import type { CalendarDay } from "@/modules/events/domain";
-import { useSelection } from "./calendar-selection";
+import { useEditor } from "@/components/editor/editor-provider";
 import { itemColor } from "./color";
 
 /** Per day: all-day events as tinted chips, then "Due: …" or "Missed: …" (red). */
@@ -14,7 +14,7 @@ export function WeekTopRow({
   days: readonly CalendarDay[];
   areaColors: ReadonlyMap<string, string>;
 }) {
-  const { select } = useSelection();
+  const { select } = useEditor();
   const chip = "truncate rounded px-1.5 py-0.5 text-left text-xs";
   return (
     <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-y">

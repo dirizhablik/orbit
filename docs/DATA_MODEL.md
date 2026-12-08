@@ -70,6 +70,7 @@ Every event is Orbit's own, whatever imported it (`stored-event.ts`).
 | Field                          | Notes                                                                                                                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `title`, `notes?`, `location?` |                                                                                                                                      |
+| `meetingLink?`                 | An `http://` or `https://` join link, ≤ 2,048 characters (`MeetingLinkSchema`); anything else, such as `javascript:`, is refused     |
 | `timing`                       | `timed {start, end, timeZone}` with `start < end`, or `all_day {startDate, endDate}` with an exclusive end and `startDate < endDate` |
 | `busy`, `cancelled`            | A cancelled row is an exception that removes one occurrence of its series                                                            |
 | `rule?`                        | Series only: the repeat rule (`recurrence.ts`)                                                                                       |
@@ -165,10 +166,13 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   exception to a series has `recurring_event_id` (composite FK `(owner_id, recurring_event_id)`,
   cascade) and its original start (`original_start_at` or `original_start_date`, matching its own
   timing); a row is a series or an exception, never both; one exception per original start.
-  `area_set_by_user` marks a user-chosen area. A trigger (`events_set_updated_at`) keeps an
-  automatic `life_area_id` write from bumping `updated_at`, so an unedited event (`updated_at =
-created_at`) can still be replaced by `import_events`. No provider columns. Indexes
-  `(owner_id, start_at)` and `(owner_id, start_date)` serve the agenda.
+  `area_set_by_user` marks a user-chosen area. `meeting_link` (Google's `hangoutLink` on import, or
+  set in the card) has the check `events_meeting_link_shape`: `^https?://\S+$`, case-insensitive,
+  ≤ 2,048 characters. A trigger (`events_set_updated_at`) keeps an automatic `life_area_id` write
+  from bumping `updated_at`. **Edited** means `updated_at > created_at`: any user edit, and every
+  event brought back by Undo (`restore_event`). Only an unedited event (`updated_at = created_at`)
+  can be replaced by `import_events`. No provider columns. Indexes `(owner_id, start_at)` and
+  `(owner_id, start_date)` serve the agenda.
 - `imports`: the "seen" table. One row per Google or Canvas id ever imported or skipped:
   `provider`, `calendar_external_id`, `external_id` (unique per owner), `ical_uid` (cross-calendar
   duplicates), `calendar_name`, `calendar_source_id` and `event_id` (both set null when the source
@@ -179,6 +183,12 @@ created_at`) can still be replaced by `import_events`. No provider columns. Inde
   exceptions, deletes only unedited events listed in `p_replace`, and returns the count. Security
   invoker: a signed-in caller acts only for themselves; with no session only the service role
   (daily job) may call it.
+- `restore_event(p_event, p_import_id)`: Undo of a deleted one-off. Re-inserts the row with its id
+  for the signed-in caller (the JSON's `owner_id` is ignored; no rule or series columns), with
+  `updated_at = now()` and `created_at` before it, so it counts as edited and a later import never
+  replaces it. Re-links its `imports` row when that row's `event_id` is still null. Security
+  invoker, `authenticated` only. Deleting a series date never deletes a row: its exception gets
+  `cancelled = true`.
 - `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
   instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
   `completed_at`, `life_area_id`, and the same source consistency rule as `events`.

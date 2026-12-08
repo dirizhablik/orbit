@@ -65,6 +65,7 @@ describe("canvasItemToDraft", () => {
         title: "Midterm review session [CHEM-110-01]",
         notes: "Bring questions",
         location: null,
+        meetingLink: null,
         busy: true,
       },
     });

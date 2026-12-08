@@ -1,0 +1,184 @@
+import { z } from "zod";
+import {
+  END_AFTER_START,
+  endsAfterStart,
+  EventIdSchema,
+  InstantSchema,
+  LifeAreaIdSchema,
+  LocalDateSchema,
+  type EventId,
+  type Instant,
+  type LifeAreaId,
+  type LocalDate,
+} from "@/modules/shared/domain";
+import { EventTimingSchema, type EventTiming } from "./event";
+import type { NewEvent } from "./stored-event";
+
+export const TITLE_MAX = 500;
+export const LOCATION_MAX = 500;
+export const NOTES_MAX = 10_000;
+export const LINK_MAX = 2048;
+
+/** http(s) only: a link is rendered as an href, so a script scheme must never get in. */
+export const MeetingLinkSchema = z
+  .string()
+  .trim()
+  .max(LINK_MAX)
+  .regex(/^https?:\/\/\S+$/i);
+
+/** What an edit targets: a stored row (one-off or exception), or one date of a series. */
+export type EventRef =
+  | { kind: "event"; id: EventId }
+  | { kind: "occurrence"; seriesId: EventId; originalStart: Instant | LocalDate };
+
+export const EventRefSchema: z.ZodType<EventRef> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("event"), id: EventIdSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("occurrence"),
+      seriesId: EventIdSchema,
+      originalStart: z.union([InstantSchema, LocalDateSchema]),
+    })
+    .strict(),
+]);
+
+/** The card's timing: no zone (the server attaches it). */
+export type TimingInput =
+  | { kind: "timed"; start: Instant; end: Instant }
+  | { kind: "all_day"; startDate: LocalDate; endDate: LocalDate }; // end exclusive
+
+const TimingInputSchema: z.ZodType<TimingInput> = z.discriminatedUnion("kind", [
+  z
+    .object({ kind: z.literal("timed"), start: InstantSchema, end: InstantSchema })
+    .strict()
+    .refine(endsAfterStart, END_AFTER_START),
+  z
+    .object({ kind: z.literal("all_day"), startDate: LocalDateSchema, endDate: LocalDateSchema })
+    .strict()
+    .refine((t) => t.startDate < t.endDate, {
+      message: "All-day end date is exclusive and must be after the start date",
+      path: ["endDate"],
+    }),
+]);
+
+/** Trimmed text; empty or null (the card sends a cleared field as null) becomes null. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((v) => v || null);
+const LinkField = z
+  .string()
+  .trim()
+  .nullable()
+  .transform((v) => v || null)
+  .pipe(MeetingLinkSchema.nullable());
+const Title = z.string().trim().min(1).max(TITLE_MAX);
+
+export interface EventPatch {
+  title?: string;
+  timing?: TimingInput;
+  lifeAreaId?: LifeAreaId | null;
+  location?: string | null;
+  meetingLink?: string | null;
+  notes?: string | null;
+  busy?: boolean;
+}
+
+const atLeastOne = (o: object) => Object.values(o).some((v) => v !== undefined);
+
+export const EventPatchSchema = z
+  .object({
+    title: Title,
+    timing: TimingInputSchema,
+    lifeAreaId: LifeAreaIdSchema.nullable(),
+    location: optionalText(LOCATION_MAX),
+    meetingLink: LinkField,
+    notes: optionalText(NOTES_MAX),
+    busy: z.boolean(),
+  })
+  .partial()
+  .strict()
+  .refine(atLeastOne, "Nothing to change") as unknown as z.ZodType<EventPatch>;
+
+export const NewEventInputSchema = z
+  .object({
+    title: Title,
+    timing: TimingInputSchema,
+    lifeAreaId: LifeAreaIdSchema.nullable(),
+    location: optionalText(LOCATION_MAX),
+    meetingLink: LinkField,
+    notes: optionalText(NOTES_MAX),
+    busy: z.boolean(),
+  })
+  .strict();
+
+export const UpdateInputSchema = z
+  .object({ target: EventRefSchema, patch: EventPatchSchema })
+  .strict();
+export const DeleteInputSchema = z.object({ target: EventRefSchema }).strict();
+
+export type UndoFields = Omit<EventPatch, "timing"> & {
+  timing?: EventTiming;
+  areaSetByUser?: boolean;
+  cancelled?: boolean;
+};
+
+/** A deleted one-off, as restore_event takes it: no owner (the server sets it), no rule. */
+export type RestorableEvent = Omit<NewEvent, "rule" | "recurringEventId" | "originalStart"> & {
+  createdAt: Instant;
+};
+
+/** What undoes an operation; made by the server, sent back as is. */
+export type Undo =
+  | { kind: "delete"; eventId: EventId }
+  | { kind: "patch"; eventId: EventId; fields: UndoFields }
+  | { kind: "restore"; event: RestorableEvent; importId: string | null };
+
+// Stored values are replayed as they were: the stored shape only, no edit limits.
+// Imported notes can exceed NOTES_MAX, and an imported location can be "".
+const UndoFieldsSchema = z
+  .object({
+    title: z.string().min(1).max(TITLE_MAX),
+    timing: EventTimingSchema,
+    lifeAreaId: LifeAreaIdSchema.nullable(),
+    location: z.string().nullable(),
+    meetingLink: MeetingLinkSchema.nullable(),
+    notes: z.string().nullable(),
+    busy: z.boolean(),
+    areaSetByUser: z.boolean(),
+    cancelled: z.boolean(),
+  })
+  .partial()
+  .strict()
+  .refine(atLeastOne, "Nothing to undo");
+
+const RestorableEventSchema = z
+  .object({
+    id: EventIdSchema,
+    timing: EventTimingSchema,
+    title: z.string().min(1).max(TITLE_MAX),
+    notes: z.string().nullable(),
+    location: z.string().nullable(),
+    meetingLink: MeetingLinkSchema.nullable(),
+    busy: z.boolean(),
+    cancelled: z.boolean(),
+    lifeAreaId: LifeAreaIdSchema.nullable(),
+    areaSetByUser: z.boolean(),
+    createdAt: InstantSchema,
+  })
+  .strict();
+
+export const UndoSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("delete"), eventId: EventIdSchema }).strict(),
+  z.object({ kind: z.literal("patch"), eventId: EventIdSchema, fields: UndoFieldsSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("restore"),
+      event: RestorableEventSchema,
+      importId: z.string().nullable(),
+    })
+    .strict(),
+]) as unknown as z.ZodType<Undo>;

@@ -33,6 +33,9 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     notes: null,
     busy: true,
     overdue: false,
+    ref: null,
+    repeat: null,
+    meetingLink: null,
     ...extra,
   } satisfies CalendarItem as CalendarItem;
 }

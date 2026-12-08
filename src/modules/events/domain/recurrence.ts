@@ -423,3 +423,72 @@ function nthWeekday(
   last.setUTCFullYear(y, m, 0);
   return calendarDay(y, m, last.getUTCDate() - ((last.getUTCDay() - target + 7) % 7));
 }
+
+const DAY_NAMES: Record<Weekday, string> = {
+  MO: "Monday",
+  TU: "Tuesday",
+  WE: "Wednesday",
+  TH: "Thursday",
+  FR: "Friday",
+  SA: "Saturday",
+  SU: "Sunday",
+};
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const ORDINALS = { 1: "first", 2: "second", 3: "third", 4: "fourth", [-1]: "last" } as const;
+
+/** The rule as a sentence ("Weekly on Monday and Wednesday, 10 times"). Built by hand: no machine-zone Intl. */
+export function describeRule(rule: RepeatRule, start: EventTiming, zone: TimeZoneId): string {
+  const date =
+    start.kind === "timed" ? localDateAt(Date.parse(start.start), zone) : start.startDate;
+  const [, month = 1, day = 1] = date.split("-").map(Number);
+  const every = (unit: string, singular: string) =>
+    rule.interval > 1 ? `Every ${rule.interval} ${unit}` : singular;
+  const names = rule.freq === "weekly" ? rule.days.map((d) => DAY_NAMES[d]) : [];
+  const list =
+    names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join("");
+
+  let text: string;
+  switch (rule.freq) {
+    case "daily":
+      text = every("days", "Daily");
+      break;
+    case "weekly":
+      text = `${every("weeks", "Weekly")} on ${list}`;
+      break;
+    case "monthly": {
+      const on =
+        rule.on.kind === "day"
+          ? `day ${day}`
+          : `the ${ORDINALS[rule.on.nth]} ${DAY_NAMES[rule.on.day]}`;
+      text = `${every("months", "Monthly")} on ${on}`;
+      break;
+    }
+    case "yearly":
+      text = `${every("years", "Yearly")} on ${MONTH_NAMES[month - 1]} ${day}`;
+      break;
+  }
+
+  if (rule.end.kind === "count")
+    return `${text}, ${rule.end.count === 1 ? "once" : `${rule.end.count} times`}`;
+  if (rule.end.kind === "until") {
+    const u = LocalDateSchema.safeParse(rule.end.until).success
+      ? rule.end.until
+      : localDateAt(Date.parse(rule.end.until), zone);
+    const [y, m = 1, d = 1] = u.split("-").map(Number);
+    return `${text}, until ${MONTH_NAMES[m - 1]!.slice(0, 3)} ${d}, ${y}`;
+  }
+  return text;
+}

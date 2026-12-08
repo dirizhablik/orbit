@@ -1,0 +1,209 @@
+process.env.TZ = "Asia/Tokyo"; // nothing here may depend on the machine's zone
+
+import { describe, expect, it } from "vitest";
+import {
+  draftFrom,
+  invalidFields,
+  newDraft,
+  newEventOf,
+  patchOf,
+  timingOf,
+  withStart,
+  type Draft,
+} from "@/components/editor/draft";
+import { EventPatchSchema, NewEventInputSchema, type CalendarItem } from "@/modules/events/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+
+const NY = "America/New_York" as TimeZoneId;
+const d = (s: string) => s as LocalDate;
+const at = (s: string) => s as Instant;
+
+const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
+  key: "event:1",
+  kind: "event",
+  title: "Lecture",
+  timing: { kind: "timed", start: at("2026-12-08T14:00:00Z"), end: at("2026-12-08T15:15:00Z") },
+  lifeAreaId: null,
+  origin: null,
+  sourceColor: null,
+  location: "Room 1",
+  notes: null,
+  meetingLink: null,
+  busy: true,
+  ref: { kind: "event", id: "11111111-1111-4111-8111-111111111111" as never },
+  repeat: null,
+  overdue: false,
+  ...over,
+});
+
+describe("draft", () => {
+  it("a new event starts at the half hour, ends 60 minutes later in absolute time (DST fall-back)", () => {
+    const draft = newDraft(d("2026-11-01"), 95, NY);
+    expect(draft).toMatchObject({
+      title: "",
+      allDay: false,
+      startDate: "2026-11-01",
+      startMinute: 90,
+    });
+    expect(timingOf(draft, NY)).toEqual({
+      kind: "timed",
+      start: "2026-11-01T05:30:00Z", // the first 1:30 (EDT)
+      end: "2026-11-01T06:30:00Z", // the second 1:30 (EST)
+    });
+  });
+
+  it("a new event in the spring-forward gap moves forward by the gap", () => {
+    const draft = newDraft(d("2026-03-08"), 150, NY); // 2:30 doesn't exist
+    expect(timingOf(draft, NY)).toEqual({
+      kind: "timed",
+      start: "2026-03-08T07:30:00Z", // 3:30 EDT
+      end: "2026-03-08T08:30:00Z",
+    });
+  });
+
+  it("a new event is capped at 23:00", () => {
+    expect(newDraft(d("2026-12-08"), 1439, NY)).toMatchObject({ startMinute: 1380 });
+  });
+
+  it("reads a timed item as wall times in the zone", () => {
+    expect(draftFrom(item(), NY)).toMatchObject({
+      startDate: "2026-12-08",
+      startMinute: 9 * 60,
+      endDate: "2026-12-08",
+      endMinute: 10 * 60 + 15,
+      location: "Room 1",
+      notes: "",
+      meetingLink: "",
+      areaPicked: false,
+    });
+  });
+
+  it("withStart keeps the duration", () => {
+    const moved = withStart(draftFrom(item(), NY), d("2026-12-09"), 23 * 60, NY);
+    expect(timingOf(moved, NY)).toEqual({
+      kind: "timed",
+      start: "2026-12-10T04:00:00Z",
+      end: "2026-12-10T05:15:00Z",
+    });
+    expect(moved).toMatchObject({ endDate: "2026-12-10", endMinute: 15 });
+  });
+
+  it("shows an all-day end inclusive and stores it exclusive", () => {
+    const allDay = item({
+      timing: { kind: "all_day", startDate: d("2026-12-24"), endDate: d("2026-12-26") },
+    });
+    const draft = draftFrom(allDay, NY);
+    expect(draft).toMatchObject({ allDay: true, startDate: "2026-12-24", endDate: "2026-12-25" });
+    expect(timingOf(draft, NY)).toEqual({
+      kind: "all_day",
+      startDate: "2026-12-24",
+      endDate: "2026-12-26",
+    });
+  });
+
+  it("withStart on an all-day draft keeps the number of days", () => {
+    const draft = draftFrom(
+      item({ timing: { kind: "all_day", startDate: d("2026-12-24"), endDate: d("2026-12-26") } }),
+      NY,
+    );
+    expect(withStart(draft, d("2026-12-31"), 0, NY)).toMatchObject({
+      startDate: "2026-12-31",
+      endDate: "2027-01-01",
+    });
+  });
+});
+
+describe("patchOf", () => {
+  const before = draftFrom(item(), NY);
+  const edit = (next: Partial<Draft>) => patchOf(before, { ...before, ...next }, NY);
+
+  it("nothing changed → null", () => {
+    expect(patchOf(before, { ...before }, NY)).toBeNull();
+    expect(edit({ title: " Lecture " })).toBeNull();
+  });
+
+  it("only the changed fields", () => {
+    expect(edit({ location: "Room 2" })).toEqual({ location: "Room 2" });
+    expect(edit({ location: "  " })).toEqual({ location: null });
+    expect(edit({ busy: false, notes: "bring laptop" })).toEqual({
+      busy: false,
+      notes: "bring laptop",
+    });
+    expect(edit({ endMinute: 11 * 60 })).toEqual({
+      timing: {
+        kind: "timed",
+        start: "2026-12-08T14:00:00Z",
+        end: "2026-12-08T16:00:00Z",
+      },
+    });
+  });
+
+  it("an empty title keeps the old one", () => {
+    expect(edit({ title: "  " })).toBeNull();
+    expect(edit({ title: "  ", location: "Lab" })).toEqual({ location: "Lab" });
+    expect(edit({ title: " Seminar " })).toEqual({ title: "Seminar" });
+  });
+
+  it("a meeting link that isn't http(s) is not sent", () => {
+    expect(edit({ meetingLink: "javascript:alert(1)" })).toBeNull();
+    expect(edit({ meetingLink: "https://meet.example/abc" })).toEqual({
+      meetingLink: "https://meet.example/abc",
+    });
+  });
+
+  it("an end at or before the start is invalid: the timing isn't sent, the rest is", () => {
+    const bad = { ...before, endMinute: 9 * 60, location: "Lab" }; // ends at its 9:00 start
+    expect(invalidFields(bad, NY)).toMatchObject({ end: true, meetingLink: false });
+    expect(patchOf(before, bad, NY)).toEqual({ location: "Lab" });
+    const allDay = draftFrom(
+      item({ timing: { kind: "all_day", startDate: d("2026-12-24"), endDate: d("2026-12-25") } }),
+      NY,
+    );
+    expect(invalidFields(allDay, NY).end).toBe(false); // a one-day event ends the day it starts
+    expect(invalidFields({ ...allDay, endDate: d("2026-12-23") }, NY).end).toBe(true);
+  });
+
+  it("a script link is invalid and never sent; a padded https link is fine", () => {
+    expect(invalidFields({ ...before, meetingLink: " JavaScript:alert(1)" }, NY).meetingLink).toBe(
+      true,
+    );
+    expect(invalidFields({ ...before, meetingLink: " https://meet.example/a " }, NY)).toEqual({
+      end: false,
+      meetingLink: false,
+      location: false,
+      notes: false,
+    });
+    expect(invalidFields({ ...before, meetingLink: "" }, NY).meetingLink).toBe(false);
+  });
+  it("imported text over the limits is invalid and not sent, so the rest still saves", () => {
+    const long = { ...before, notes: "n".repeat(10_001), location: "l".repeat(501) };
+    expect(invalidFields(long, NY)).toMatchObject({ notes: true, location: true });
+    expect(patchOf(before, { ...long, title: "Seminar" }, NY)).toEqual({ title: "Seminar" });
+    // At the limit (after trimming) is fine.
+    const atLimit = { ...before, notes: ` ${"n".repeat(10_000)} `, location: "l".repeat(500) };
+    expect(invalidFields(atLimit, NY)).toMatchObject({ notes: false, location: false });
+  });
+});
+
+describe("newEventOf", () => {
+  it("what the card sends, the server's schemas accept (empty fields go as null)", () => {
+    const created = newEventOf({ ...newDraft(d("2026-12-08"), 840, NY), title: "Study block" }, NY);
+    expect(NewEventInputSchema.safeParse(created).success).toBe(true);
+    const before = draftFrom(item(), NY);
+    const cleared = patchOf(before, { ...before, location: "" }, NY);
+    expect(EventPatchSchema.safeParse(cleared).success).toBe(true);
+  });
+
+  it("a new event with an end before its start keeps its one-hour length; a bad link is null", () => {
+    const draft = {
+      ...newDraft(d("2026-12-08"), 600, NY),
+      title: "Gym",
+      endMinute: 9 * 60,
+      meetingLink: "data:text/html,x",
+    };
+    expect(newEventOf(draft, NY)).toMatchObject({
+      timing: { kind: "timed", start: "2026-12-08T15:00:00Z", end: "2026-12-08T16:00:00Z" },
+      meetingLink: null,
+    });
+  });
+});

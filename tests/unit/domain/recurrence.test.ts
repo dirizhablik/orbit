@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeRule,
   formatRule,
   occurrences,
   parseDateList,
@@ -495,5 +496,71 @@ describe("occurrences", () => {
       "2026-12-09T14:00:00Z",
     ]);
     expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe("describeRule", () => {
+  // timedStart is Tuesday 2026-12-08 09:00 in New York.
+  const d = (rule: RepeatRule, start: EventTiming = timedStart) => describeRule(rule, start, ny);
+  const weekly = (
+    days: ("MO" | "TU" | "WE" | "FR")[],
+    interval = 1,
+    end: RepeatRule["end"] = never,
+  ): RepeatRule => ({
+    freq: "weekly",
+    interval,
+    days,
+    weekStart: "MO",
+    end,
+  });
+  it.each([
+    [{ freq: "daily", interval: 1, end: never }, "Daily"],
+    [{ freq: "daily", interval: 2, end: never }, "Every 2 days"],
+    [weekly(["MO"]), "Weekly on Monday"],
+    [weekly(["MO", "WE"]), "Weekly on Monday and Wednesday"],
+    [weekly(["MO", "WE", "FR"]), "Weekly on Monday, Wednesday and Friday"],
+    [weekly(["TU"], 2), "Every 2 weeks on Tuesday"],
+    [{ freq: "monthly", interval: 1, on: { kind: "day" }, end: never }, "Monthly on day 8"],
+    [
+      { freq: "monthly", interval: 1, on: { kind: "weekday", nth: 2, day: "TU" }, end: never },
+      "Monthly on the second Tuesday",
+    ],
+    [
+      { freq: "monthly", interval: 1, on: { kind: "weekday", nth: -1, day: "FR" }, end: never },
+      "Monthly on the last Friday",
+    ],
+    [{ freq: "monthly", interval: 3, on: { kind: "day" }, end: never }, "Every 3 months on day 8"],
+    [{ freq: "yearly", interval: 1, end: never }, "Yearly on December 8"],
+    [weekly(["MO"], 1, { kind: "count", count: 10 }), "Weekly on Monday, 10 times"],
+    [weekly(["MO"], 1, { kind: "count", count: 1 }), "Weekly on Monday, once"],
+    [
+      {
+        freq: "daily",
+        interval: 1,
+        end: { kind: "until", until: instant("2027-01-01T04:00:00Z") },
+      },
+      "Daily, until Dec 31, 2026",
+    ],
+  ] as [RepeatRule, string][])("%j", (rule, text) => {
+    expect(d(rule)).toBe(text);
+  });
+  it("uses the start's date in the zone, and for all-day the start date", () => {
+    // 2026-03-04T03:00Z is still Mar 3 in New York.
+    const late: EventTiming = {
+      ...timedStart,
+      start: instant("2026-03-04T03:00:00Z"),
+      end: instant("2026-03-04T04:00:00Z"),
+    } as EventTiming;
+    expect(d({ freq: "yearly", interval: 1, end: never }, late)).toBe("Yearly on March 3");
+    expect(
+      d(
+        {
+          freq: "yearly",
+          interval: 2,
+          end: { kind: "until", until: LocalDateSchema.parse("2030-01-05") },
+        },
+        allDayStart,
+      ),
+    ).toBe("Every 2 years on December 8, until Jan 5, 2030");
   });
 });

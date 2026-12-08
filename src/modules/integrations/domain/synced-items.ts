@@ -8,6 +8,7 @@ export interface ImportedEventDraft {
   title: string;
   notes: string | null;
   location: string | null;
+  meetingLink: string | null;
   busy: boolean;
 }
 

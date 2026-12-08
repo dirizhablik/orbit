@@ -28,6 +28,7 @@ describe("mapGoogleItem", () => {
       title: "Chem lab",
       notes: "Bring goggles",
       location: "Science Hall 120",
+      meetingLink: null,
       busy: true,
     });
   });
@@ -195,5 +196,50 @@ describe("mapGoogleItem series and occurrences", () => {
   it("maps a declined master to declined, not series", () => {
     const declined = { ...master, attendees: [{ self: true, responseStatus: "declined" }] };
     expect(mapGoogleItem(declined, chicago)).toEqual({ kind: "declined", externalId: "m1" });
+  });
+});
+
+describe("meeting link", () => {
+  const base = {
+    id: "ml1",
+    summary: "Call",
+    start: { dateTime: "2026-11-02T15:00:00-06:00" },
+    end: { dateTime: "2026-11-02T16:00:00-06:00" },
+  };
+  const link = (extra: Record<string, unknown>) => upsert({ ...base, ...extra }).meetingLink;
+
+  it("takes hangoutLink", () => {
+    expect(link({ hangoutLink: "https://meet.google.com/abc" })).toBe(
+      "https://meet.google.com/abc",
+    );
+  });
+  it("falls back to the first video entry point", () => {
+    expect(
+      link({
+        conferenceData: {
+          entryPoints: [
+            { entryPointType: "phone", uri: "tel:+1" },
+            { entryPointType: "video", uri: "https://zoom.us/j/1" },
+          ],
+        },
+      }),
+    ).toBe("https://zoom.us/j/1");
+  });
+  it("refuses a script link", () => {
+    expect(link({ hangoutLink: "javascript:alert(1)" })).toBeNull();
+  });
+  it("skips an invalid hangoutLink for a valid video entry point", () => {
+    expect(
+      link({
+        hangoutLink: "javascript:alert(1)",
+        conferenceData: { entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/1" }] },
+      }),
+    ).toBe("https://zoom.us/j/1");
+  });
+  it("is null for a link over 2,048 characters", () => {
+    expect(link({ hangoutLink: `https://${"a".repeat(2049 - 8)}` })).toBeNull();
+  });
+  it("is null without either field", () => {
+    expect(link({})).toBeNull();
   });
 });

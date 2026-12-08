@@ -15,7 +15,8 @@ import {
 import { isOpenTask } from "@/modules/tasks/domain";
 import { eventInstantRange, type EventTiming } from "./event";
 import { addDays } from "./navigation";
-import { occurrences } from "./recurrence";
+import type { EventRef } from "./edit";
+import { describeRule, occurrences } from "./recurrence";
 import type { EventOrigin, StoredEvent } from "./stored-event";
 
 type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };
@@ -39,7 +40,12 @@ export interface CalendarItem {
   sourceColor: string | null;
   location: string | null;
   notes: string | null;
+  meetingLink: string | null;
   busy: boolean;
+  /** Events only (null for due items): what an edit targets. */
+  ref: EventRef | null;
+  /** Occurrences and exceptions: the series' rule text (describeRule); "Repeating event" when the series isn't loaded. */
+  repeat: string | null;
   /** Due items only: due before `now`. */
   overdue: boolean;
 }
@@ -96,6 +102,8 @@ export function buildCalendar(input: {
     event: EventWithOrigin,
     t: EventTiming,
     origin: EventOrigin | null,
+    ref: EventRef,
+    rule: EventWithOrigin | null | undefined,
   ) => {
     const item: CalendarItem = {
       key,
@@ -110,7 +118,14 @@ export function buildCalendar(input: {
       sourceColor: colorOf(origin),
       location: event.location,
       notes: event.notes,
+      meetingLink: event.meetingLink,
       busy: event.busy,
+      ref,
+      repeat: rule?.rule
+        ? describeRule(rule.rule, rule.timing, zone)
+        : rule === null
+          ? null
+          : "Repeating event",
       overdue: false,
     };
     const range = eventInstantRange(t, zone);
@@ -131,17 +146,37 @@ export function buildCalendar(input: {
     if (event.cancelled) continue;
     const seriesId = event.recurringEventId;
     if (seriesId === null || event.originalStart === null) {
-      place(`event:${event.id}`, event, event.timing, event.origin);
+      place(
+        `event:${event.id}`,
+        event,
+        event.timing,
+        event.origin,
+        { kind: "event", id: event.id },
+        null,
+      );
     } else {
-      const origin = event.origin ?? seriesById.get(seriesId)?.origin ?? null;
-      place(`event:${seriesId}:${event.originalStart}`, event, event.timing, origin);
+      const series = seriesById.get(seriesId);
+      const origin = event.origin ?? series?.origin ?? null;
+      place(
+        `event:${seriesId}:${event.originalStart}`,
+        event,
+        event.timing,
+        origin,
+        { kind: "event", id: event.id },
+        series,
+      );
     }
   }
   for (const series of input.series) {
     if (series.rule === null) continue;
     for (const o of occurrences({ timing: series.timing, rule: series.rule }, fullRange, zone)) {
       if (replaced.has(`${series.id} ${o.originalStart}`)) continue;
-      place(`event:${series.id}:${o.originalStart}`, series, o.timing, series.origin);
+      const ref: EventRef = {
+        kind: "occurrence",
+        seriesId: series.id,
+        originalStart: o.originalStart,
+      };
+      place(`event:${series.id}:${o.originalStart}`, series, o.timing, series.origin, ref, series);
     }
   }
 
@@ -163,7 +198,10 @@ export function buildCalendar(input: {
       sourceColor: found.source.color,
       location: null,
       notes: null,
+      meetingLink: null,
       busy: false,
+      ref: null,
+      repeat: null,
       overdue: at !== null ? Date.parse(at) < nowMs : date < today,
     });
   }

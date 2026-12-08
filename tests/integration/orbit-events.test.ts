@@ -544,6 +544,7 @@ describe("event and import repositories", () => {
           title: "Holiday",
           notes: null,
           location: null,
+          meetingLink: null,
           busy: false,
           cancelled: false,
           lifeAreaId: null,
@@ -639,6 +640,7 @@ describe("event and import repositories", () => {
           title: "Holiday",
           notes: null,
           location: null,
+          meetingLink: null,
           busy: false,
           cancelled: false,
           lifeAreaId: null,
@@ -816,5 +818,38 @@ describe("event and import repositories", () => {
       expect(keys).toHaveLength(2);
       for (const key of keys) expect(starts.has(key.originalStart)).toBe(true);
     }
+  });
+});
+
+describe("meeting_link", () => {
+  const ok = "https://meet.google.com/abc-defg-hij";
+
+  it("accepts http(s) links and refuses scripts, other schemes and over-long values", async () => {
+    const a = await newUser("a");
+    const insert = (meeting_link: string) =>
+      a.client.from("events").insert({ owner_id: a.id, title: "Call", ...timed, meeting_link });
+    expect((await insert(ok)).error).toBeNull();
+    const bad = [
+      "javascript:alert(1)",
+      " JavaScript:alert(1)",
+      "data:text/html,x",
+      "ftp://x",
+      `https://${"a".repeat(2049 - 8)}`,
+    ];
+    for (const value of bad) {
+      expect((await insert(value)).error?.code).toBe("23514");
+    }
+  });
+
+  it("import_events stores it", async () => {
+    const a = await newUser("a");
+    const id = randomUUID();
+    const res = await a.client.rpc(
+      "import_events",
+      rpcArgs(a.id, [{ id, title: "Call", ...timed, meeting_link: ok }], []),
+    );
+    expect(res.error).toBeNull();
+    const row = await a.client.from("events").select("meeting_link").eq("id", id).single();
+    expect(row.data?.meeting_link).toBe(ok);
   });
 });

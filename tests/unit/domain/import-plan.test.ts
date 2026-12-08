@@ -42,6 +42,7 @@ const draft = (title: string, timing: ImportedEventDraft["timing"]): ImportedEve
   title,
   notes: null,
   location: null,
+  meetingLink: null,
   busy: true,
 });
 const oneOff = (id: string, d: ImportedEventDraft, icalUid: string | null = null): GoogleItem => ({

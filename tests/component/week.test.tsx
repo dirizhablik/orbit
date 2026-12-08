@@ -1,7 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/week",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 import { MonthView } from "@/components/calendar/month-grid";
 import { WeekView } from "@/components/calendar/week-view";
+import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
 import {
   addDays,
   monthGridRange,
@@ -26,6 +33,9 @@ const item = (over: Partial<CalendarItem>): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  ref: null,
+  repeat: null,
+  meetingLink: null,
   ...over,
 });
 const emptyDays = (from: LocalDate, count: number): CalendarDay[] =>
@@ -40,16 +50,18 @@ function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () =
   const days = emptyDays(start, 7);
   edit(days);
   return render(
-    <WeekView
-      start={start}
-      today={TODAY}
-      now={Date.now()}
-      days={days}
-      areas={[]}
-      zone={NY}
-      timeFormat="12h"
-      windowNotes={{ before: null, after: null }}
-    />,
+    <EditorProvider actions={{} as EditorActions}>
+      <WeekView
+        start={start}
+        today={TODAY}
+        now={Date.now()}
+        days={days}
+        areas={[]}
+        zone={NY}
+        timeFormat="12h"
+        windowNotes={{ before: null, after: null }}
+      />
+    </EditorProvider>,
   );
 }
 
@@ -60,6 +72,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("WeekView", () => {
+  it('"New event" on this week starts today at the next half hour', () => {
+    renderWeek(TODAY);
+    fireEvent.click(screen.getByRole("button", { name: "New event" }));
+    const card = screen.getByRole("dialog");
+    expect(within(card).getByLabelText("Starts")).toHaveValue(TODAY);
+    expect(within(card).getByLabelText("Start time")).toHaveValue("10:30"); // now is 10:20
+  });
+
+  it('"New event" on a week without today starts at 9:00 on its first day', () => {
+    renderWeek("2026-12-14" as LocalDate);
+    fireEvent.click(screen.getByRole("button", { name: "New event" }));
+    const card = screen.getByRole("dialog");
+    expect(within(card).getByLabelText("Starts")).toHaveValue("2026-12-14");
+    expect(within(card).getByLabelText("Start time")).toHaveValue("09:00");
+  });
+
   it("a Wednesday ?start= shows the week from Monday", () => {
     renderWeek(parseWeekParam("2026-12-09", TODAY, "monday"));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Dec 7 – Dec 13");
@@ -149,19 +177,24 @@ describe("MonthView", () => {
     for (const title of ["Exam 1", "Exam 2", "Exam 3", "Exam 4", "Exam 5"])
       tenth.allDay.push(item({ title }));
     render(
-      <MonthView
-        month={month}
-        today={TODAY}
-        days={days}
-        areas={[]}
-        windowNotes={{ before: null, after: null }}
-      />,
+      <EditorProvider actions={{} as EditorActions}>
+        <MonthView
+          month={month}
+          today={TODAY}
+          days={days}
+          areas={[]}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("December 2026");
-    const cell = screen.getByRole("link", { name: /^Thursday, Dec 10/ });
-    expect(within(cell).getByText("Exam 3")).toBeInTheDocument();
+    const dayLink = screen.getByRole("link", { name: "Thursday, Dec 10" });
+    expect(dayLink).toHaveAttribute("href", "/?date=2026-12-10");
+    const cell = dayLink.parentElement!;
+    expect(within(cell).getByRole("button", { name: "Exam 3" })).toBeInTheDocument();
     expect(within(cell).queryByText("Exam 4")).toBeNull();
     expect(within(cell).getByText("2 more")).toBeInTheDocument();
-    expect(cell).toHaveAttribute("href", "/?date=2026-12-10");
   });
 });
