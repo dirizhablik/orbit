@@ -18,6 +18,7 @@ const SCROLL_MARGIN = 60;
 /** One day's hours from `start` to midnight, with its timed blocks and the now line. */
 export function DayTimeline({
   day,
+  nextDay,
   start,
   isToday,
   zone,
@@ -26,6 +27,8 @@ export function DayTimeline({
   areaNames,
 }: {
   day: CalendarDay;
+  /** Searched for overlaps too, not shown. */
+  nextDay?: CalendarDay;
   start: number;
   isToday: boolean;
   zone: TimeZoneId;
@@ -56,7 +59,15 @@ export function DayTimeline({
     dragStore.clearDrop();
   });
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
-  const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, [day], zone, timeFormat);
+  const drag = useBlockDrag(
+    start,
+    PX_PER_MINUTE,
+    gesture,
+    dragStore,
+    nextDay ? [day, nextDay] : [day],
+    zone,
+    timeFormat,
+  );
 
   // On open: now near the top today, else the first block. The clock is read once, not every minute.
   // Once per date and zone: a block moved by a drop must not scroll the view away.

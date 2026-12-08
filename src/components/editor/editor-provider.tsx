@@ -35,7 +35,7 @@ import {
   withTitleArea,
   type Draft,
 } from "./draft";
-import { applyPending, pendingOf, savesReducer, withPatch, type Save } from "./pending";
+import { applyPending, keyOf, pendingOf, savesReducer, withPatch, type Save } from "./pending";
 import { Toast } from "./toast";
 
 export interface EditorActions {
@@ -63,10 +63,13 @@ export interface Editor {
   showDetails(): void;
   /** Saves and closes; given `which`, only if that is still the open one. */
   close(which?: Open): void;
+  /** Saves and closes without returning focus: focusing the opener could scroll under a drag. */
+  closeForDrag(): void;
   remove(): void;
   /** Saves any open editor, then saves `timing` for `item`; `text` is the success toast. */
   reschedule(item: CalendarItem, timing: TimingInput, text: string): void;
-  withPending(days: readonly CalendarDay[]): CalendarDay[];
+  /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
+  withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
   refreshed(asOf: number): void;
   zone: TimeZoneId;
@@ -134,14 +137,14 @@ export function EditorProvider({
     const send = actions[save.op] as (input: unknown) => ReturnType<EditorActions[Save["op"]]>;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
-    const key = save.item?.key;
-    const before = key ? queue.current.get(key) : undefined;
+    const key = keyOf(save);
+    const before = queue.current.get(key);
     const sent: Promise<Awaited<ReturnType<typeof send>> | { ok: false }> = (
       before ? before.then(() => send(save.input)) : send(save.input)
     ).catch(() => ({ ok: false as const }));
-    if (key) queue.current.set(key, sent);
+    queue.current.set(key, sent);
     const result = await sent;
-    if (key && queue.current.get(key) === sent) queue.current.delete(key);
+    if (queue.current.get(key) === sent) queue.current.delete(key);
     if (!result.ok) return dispatch({ type: "fail", id: save.id });
     const done =
       save.op !== "undo" && "undo" in result
@@ -149,6 +152,7 @@ export function EditorProvider({
             id: save.id,
             text: (save.op === "update" && save.text) || DONE_TEXT[save.op],
             undo: result.undo,
+            key,
           }
         : null;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });
@@ -191,6 +195,7 @@ export function EditorProvider({
   const editorValue: Editor = {
     open: editor.open,
     draft: editor.draft,
+    closeForDrag: closeAndSave,
     select(item, from) {
       // A new event isn't editable until the server has it: an edit would have no id to target.
       if (state.saves.some((s) => s.op === "create" && s.item.key === item.key)) return;
@@ -244,7 +249,14 @@ export function EditorProvider({
       if (!item.ref) return;
       start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
     },
-    withPending: (days) => applyPending(days, pending, zone),
+    withPending: (days, asOf = state.asOf) =>
+      applyPending(
+        days,
+        asOf > state.asOf
+          ? pendingOf(state.saves.filter((s) => s.savedAt === undefined || s.savedAt > asOf))
+          : pending,
+        zone,
+      ),
     refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
     zone,
     areas,
@@ -279,7 +291,7 @@ export function EditorProvider({
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
-          start({ op: "undo", input: done.undo, item: null });
+          start({ op: "undo", input: done.undo, item: null, key: done.key });
         }}
         onHide={() => dispatch({ type: "hide" })}
         onRetry={() => void retry()}
@@ -317,7 +329,9 @@ export function usePendingDays(days: readonly CalendarDay[], asOf: number): Cale
   const report = useEffectEvent(() => refreshed(asOf));
   // Before paint: a create's overlay and its server copy never show together.
   useLayoutEffect(() => report(), [asOf]);
-  return withPending(days);
+  // Filtered while rendering too: the effect runs after child layout effects (useFlip) that would
+  // otherwise see a create's overlay beside its server copy for one commit.
+  return withPending(days, asOf);
 }
 
 /** Views call this so the layout-level provider knows the profile zone and areas. */

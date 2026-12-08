@@ -204,10 +204,12 @@ test.describe("mouse", () => {
     await page.goto(`/?date=${date}`);
     await calendarHydrated(page);
     const handle = timeline(page).locator("[data-resize-handle]");
-    const end = (await yOnToday(page, 15 * 60 + 30)) + 2; // centers the timeline first
+    await yOnToday(page, 15 * 60); // centers the timeline first
     const box = (await handle.boundingBox())!;
     const x = box.x + box.width / 2;
-    await mouseDrag(page, { x, y: box.y + box.height / 2 }, { x, y: end });
+    const y = box.y + box.height / 2;
+    // The drag's length snaps, not where it ends: 30 px is 30 minutes at 1 px a minute.
+    await mouseDrag(page, { x, y }, { x, y: y + 30 });
     await expect(toast(page, "Databases now ends at 3:30pm")).toBeVisible({ timeout: 15_000 });
 
     await page.reload();

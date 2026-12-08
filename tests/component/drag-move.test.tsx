@@ -67,13 +67,19 @@ const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], 
 const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
 
 /** Today: 1 px a minute from 8am; the scroller spans y 0 to `height`, the hours scroll under it. */
-function renderToday(items: CalendarItem[], date = DATE, height = 2000) {
+function renderToday(
+  items: CalendarItem[],
+  date = DATE,
+  height = 2000,
+  tomorrow: CalendarItem[] = [],
+) {
   const actions = fakeActions();
   const tree = (timed: CalendarItem[]) => (
     <EditorProvider actions={actions}>
       <TodayView
         date={date}
         day={{ date, allDay: [], timed, due: [] }}
+        nextDay={{ date: addDays(date, 1), allDay: [], timed: tomorrow, due: [] }}
         dueItems={[]}
         showDue={false}
         {...common}
@@ -130,7 +136,7 @@ const ghost = () => document.querySelector("[data-drag-ghost]");
 const down = (on: Element, y: number, pointerType = "mouse") =>
   fireEvent.pointerDown(on, { pointerId: 1, pointerType, button: 0, clientX: 50, clientY: y });
 const move = (y: number, x = 50) =>
-  fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
+  fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: x, clientY: y });
 /** Releases and sends the click the browser would send on the same element. */
 const up = (on: Element, y: number, x = 50) => {
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
@@ -151,6 +157,20 @@ afterEach(() => {
 });
 
 describe("Move on Today (mouse)", () => {
+  it("an off-grid 10:20 event keeps its offset: a wiggle saves nothing, 15 minutes is 10:35", () => {
+    const odd = event(`event:${ID_2}`, "Lab", "2026-12-08T15:20:00Z", "2026-12-08T16:00:00Z");
+    const { actions } = renderToday([odd]);
+    down(block("Lab"), 150); // 10:30, 10 minutes into the block
+    move(157);
+    expect(ghost()).toHaveTextContent("10:20am to 11am");
+    up(block("Lab"), 157);
+    expect(actions.update).not.toHaveBeenCalled();
+
+    down(block("Lab"), 150);
+    move(166);
+    expect(ghost()).toHaveTextContent("10:35am to 11:15am");
+  });
+
   it("drags Gym down 75 px to 3:15pm, keeping its hour", async () => {
     const { actions } = renderToday([gym]);
     down(block("Gym"), 370); // 10 minutes into the block
@@ -185,6 +205,25 @@ describe("Move on Today (mouse)", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Moved Gym to 3:15pm. It overlaps Databases.",
     );
+  });
+
+  it("names an event tomorrow that a move past midnight lands on", async () => {
+    const night = event(
+      `event:${ID_2}`,
+      "Night shift",
+      "2026-12-09T05:00:00Z",
+      "2026-12-09T06:00:00Z",
+    );
+    const { actions } = renderToday([gym], DATE, 2000, [night]);
+    down(block("Gym"), 370);
+    move(940); // 11:30pm
+    up(block("Gym"), 940);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: gym.ref,
+      patch: { timing: timed("2026-12-09T04:30:00Z", "2026-12-09T05:30:00Z") },
+    });
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("It overlaps Night shift.");
   });
 
   it("a mouse drag doesn't open the card; a click still does", () => {
@@ -467,12 +506,12 @@ describe("Touch", () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    move(450);
-    expect(ghost()).toHaveTextContent("2pm to 3:30pm");
+    move(450); // 38 px down: the end moves 38 minutes, snapped to 45
+    expect(ghost()).toHaveTextContent("2pm to 3:45pm");
     up(block("Gym"), 450);
     expect(actions.update).toHaveBeenCalledWith({
       target: gym.ref,
-      patch: { timing: timed("2026-12-08T19:00:00Z", "2026-12-08T20:30:00Z") },
+      patch: { timing: timed("2026-12-08T19:00:00Z", "2026-12-08T20:45:00Z") },
     });
   });
 });

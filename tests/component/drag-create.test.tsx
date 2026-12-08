@@ -90,7 +90,7 @@ const ghost = () => document.querySelector("[data-drag-ghost]");
 const down = (on: Element, y: number, pointerType = "mouse") =>
   fireEvent.pointerDown(on, { pointerId: 1, pointerType, button: 0, clientX: 50, clientY: y });
 const move = (y: number) =>
-  fireEvent.pointerMove(window, { pointerId: 1, clientX: 50, clientY: y });
+  fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: 50, clientY: y });
 /** Releases and sends the click the browser would send on the same element. */
 const up = (on: Element, y: number) => {
   fireEvent.pointerUp(window, { pointerId: 1, clientX: 50, clientY: y });
@@ -168,6 +168,17 @@ describe("Drag on empty time (mouse)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-draft-block]")).toBeNull();
     expect(actions.create).not.toHaveBeenCalled();
+  });
+
+  it("a drag start closes the open card without focusing its block, which could scroll the view", () => {
+    renderToday([lecture]);
+    const lectureBlock = screen.getByRole("button", { name: /^Lecture,/ });
+    fireEvent.click(lectureBlock);
+    within(card()).getByLabelText("Title").focus();
+    down(timeline(), 360);
+    move(435);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(lectureBlock).not.toHaveFocus();
   });
 
   it("a drag start saves the open editor first", () => {

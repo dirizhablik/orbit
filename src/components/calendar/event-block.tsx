@@ -214,7 +214,7 @@ export function useBlockDrag(
   zone: TimeZoneId,
   timeFormat: TimeFormat,
 ): BlockDrag {
-  const { close, reschedule } = useEditor();
+  const { closeForDrag, reschedule } = useEditor();
   // The days of the latest render: server days that arrive mid-drag can bring a new ref.
   const latest = useRef(days);
   useLayoutEffect(() => {
@@ -230,7 +230,7 @@ export function useBlockDrag(
     // Rects are read on every call, so scrolling and auto-scroll keep the minute right.
     const minuteIn = (column: HTMLElement, at: Point) =>
       minuteAtY(at.clientY - column.getBoundingClientRect().top, timelineStart, pxPerMinute);
-    const grab = minuteIn(from, event) - block.startMinute;
+    const press = minuteIn(from, event);
     const minutes = (Date.parse(timing.end) - Date.parse(timing.start)) / 60_000;
     let column = from;
     let next = timing;
@@ -242,7 +242,7 @@ export function useBlockDrag(
       let start = block.startMinute;
       let end: number;
       if (mode === "resize") {
-        end = resizedEnd(minuteIn(column, at), block.startMinute);
+        end = resizedEnd(minuteIn(column, at), press, block.endMinute, block.startMinute);
         next = resizedTiming(timing, date, end, zone);
       } else {
         // Another column of this timeline under the pointer (Week); else the last one.
@@ -250,7 +250,7 @@ export function useBlockDrag(
           .elementFromPoint?.(at.clientX, at.clientY)
           ?.closest<HTMLElement>("[data-day]");
         if (hit && days.some((d) => d.date === hit.dataset.day)) column = hit;
-        start = movedStart(minuteIn(column, at), grab, timelineStart);
+        start = movedStart(minuteIn(column, at), press, block.startMinute, timelineStart);
         end = Math.min(1440, start + minutes);
         next = movedTiming(timing, column.dataset.day as LocalDate, start, zone);
       }
@@ -268,7 +268,7 @@ export function useBlockDrag(
     gesture.begin(event, {
       onStart(at, pointerType) {
         touch = pointerType === "touch";
-        close();
+        closeForDrag();
         show(at);
       },
       onMove: show,

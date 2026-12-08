@@ -28,7 +28,7 @@ export function useEmptyTime(
   store: DragStore,
   timeFormat: TimeFormat,
 ) {
-  const { open, createAt, close, zone } = useEditor();
+  const { open, createAt, close, closeForDrag, zone } = useEditor();
   return (date: LocalDate) => ({
     "data-day": date,
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -48,7 +48,7 @@ export function useEmptyTime(
       };
       gesture.begin(event, {
         onStart(at, pointerType) {
-          close();
+          closeForDrag();
           if (pointerType !== "touch") return show(at);
           // A touch hold shows the 1-hour event a release in place makes (as a click would).
           const draft = newDraft(date, from, zone);

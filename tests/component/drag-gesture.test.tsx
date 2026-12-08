@@ -31,7 +31,7 @@ const target = () => screen.getByTestId("target");
 const down = (pointerType: string, x = 100, y = 200, pointerId = 1, button = 0) =>
   fireEvent.pointerDown(target(), { pointerId, pointerType, button, clientX: x, clientY: y });
 const move = (x: number, y: number, pointerId = 1) =>
-  fireEvent.pointerMove(window, { pointerId, clientX: x, clientY: y });
+  fireEvent.pointerMove(window, { pointerId, buttons: 1, clientX: x, clientY: y });
 const up = (x: number, y: number, pointerId = 1) =>
   fireEvent.pointerUp(window, { pointerId, clientX: x, clientY: y });
 /** Dispatches a cancelable touchmove on document and says whether something prevented it. */
@@ -62,6 +62,27 @@ describe("mouse", () => {
     up(104, 200);
     fireEvent.click(target());
     expect(calls).toEqual([["click", "mouse"]]);
+  });
+
+  it("a move with the button up (a ctrl-click's menu ate the pointerup) cancels, and the next press works", () => {
+    down("mouse");
+    move(103, 204);
+    fireEvent.pointerMove(window, { pointerId: 1, buttons: 0, clientX: 120, clientY: 250 });
+    up(120, 250); // a later click's release: nothing to drop
+    expect(calls).toEqual([["start", 103, 204, "mouse"], ["cancel"]]);
+    calls = [];
+    down("mouse");
+    move(103, 204);
+    expect(calls).toEqual([["start", 103, 204, "mouse"]]);
+  });
+
+  it("a press whose pointerup was lost before 5 px ends quietly, and the next press works", () => {
+    down("mouse");
+    fireEvent.pointerMove(window, { pointerId: 1, buttons: 0, clientX: 120, clientY: 250 });
+    expect(calls).toEqual([]);
+    down("mouse");
+    move(103, 204);
+    expect(calls).toEqual([["start", 103, 204, "mouse"]]);
   });
 
   it("starts at 5 px, moves, drops, and swallows the click that follows", () => {

@@ -28,6 +28,7 @@ export function TodayView({
   today,
   now,
   day: serverDay,
+  nextDay: serverNext,
   dueItems,
   showDue,
   areas,
@@ -41,6 +42,8 @@ export function TodayView({
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
   day: CalendarDay;
+  /** The day after: a move past midnight can overlap its events. */
+  nextDay?: CalendarDay;
   dueItems: readonly CalendarItem[];
   showDue: boolean;
   areas: readonly LifeArea[];
@@ -52,7 +55,10 @@ export function TodayView({
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
-  const [day = serverDay] = usePendingDays([serverDay], asOf);
+  const [day = serverDay, nextDay] = usePendingDays(
+    serverNext ? [serverDay, serverNext] : [serverDay],
+    asOf,
+  );
   const start = timelineStart([day], zone);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
@@ -83,6 +89,7 @@ export function TodayView({
           <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} />
           <DayTimeline
             day={day}
+            nextDay={nextDay}
             start={start}
             isToday={isToday}
             zone={zone}

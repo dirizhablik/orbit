@@ -39,16 +39,30 @@ describe("minute math", () => {
     expect(createRange(400, 700, 480)).toEqual({ start: 480, end: 705 });
   });
 
-  it("movedStart keeps the grab point and clamps", () => {
-    expect(movedStart(700, 10, 480)).toBe(690);
-    expect(movedStart(300, 0, 480)).toBe(480);
-    expect(movedStart(1440, 0, 480)).toBe(1425);
+  it("movedStart moves the start by the snapped distance and clamps", () => {
+    // Pressed 10 minutes into a block at 600; the pointer is now at 700.
+    expect(movedStart(700, 610, 600, 480)).toBe(690);
+    expect(movedStart(300, 600, 600, 480)).toBe(480);
+    expect(movedStart(1440, 600, 600, 480)).toBe(1425);
   });
 
-  it("resizedEnd keeps 15 minutes and stops at midnight", () => {
-    expect(resizedEnd(1000, 600)).toBe(1005);
-    expect(resizedEnd(605, 600)).toBe(615);
-    expect(resizedEnd(1500, 600)).toBe(1440);
+  it("movedStart keeps an off-grid start's offset; a wiggle moves nothing", () => {
+    expect(movedStart(625, 622, 620, 480)).toBe(620); // 10:20 stays 10:20
+    expect(movedStart(640, 622, 620, 480)).toBe(635); // 15 minutes later
+    expect(movedStart(1440, 1432, 1430, 480)).toBe(1430); // never pushed back by the cap
+  });
+
+  it("resizedEnd moves the end by the snapped distance, keeps 15 minutes, stops at midnight", () => {
+    // Pressed on the bottom edge of a 600–660 block.
+    expect(resizedEnd(1000, 660, 660, 600)).toBe(1005);
+    expect(resizedEnd(605, 660, 660, 600)).toBe(615);
+    expect(resizedEnd(1500, 660, 660, 600)).toBe(1440);
+  });
+
+  it("resizedEnd keeps an off-grid end's offset; a wiggle changes nothing", () => {
+    expect(resizedEnd(652, 650, 650, 600)).toBe(650); // ends 10:50 still
+    expect(resizedEnd(668, 650, 650, 600)).toBe(665);
+    expect(resizedEnd(600, 610, 610, 600)).toBe(610); // a 10-minute event isn't stretched
   });
 });
 

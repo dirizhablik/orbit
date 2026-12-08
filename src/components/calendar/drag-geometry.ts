@@ -30,11 +30,34 @@ export function createRange(from: number, to: number, timelineStart: number) {
     : { start: a, end: a + SNAP_MINUTES };
 }
 
-export const movedStart = (pointerMinute: number, grabOffset: number, timelineStart: number) =>
-  clamp(snap(pointerMinute - grabOffset), timelineStart, LAST_MOVE_START);
+/**
+ * The block's start moved by the pointer's distance from where it pressed, snapped: an off-grid
+ * start keeps its offset, and a wiggle within the snap moves nothing.
+ */
+export const movedStart = (
+  pointerMinute: number,
+  pressMinute: number,
+  blockStart: number,
+  timelineStart: number,
+) =>
+  clamp(
+    blockStart + snap(pointerMinute - pressMinute),
+    timelineStart,
+    Math.max(LAST_MOVE_START, blockStart),
+  );
 
-export const resizedEnd = (pointerMinute: number, segmentStart: number) =>
-  clamp(snap(pointerMinute), segmentStart + SNAP_MINUTES, 1440);
+/** The segment's end moved by the pointer's snapped distance; at least 15 minutes long. */
+export const resizedEnd = (
+  pointerMinute: number,
+  pressMinute: number,
+  segmentEnd: number,
+  segmentStart: number,
+) =>
+  clamp(
+    segmentEnd + snap(pointerMinute - pressMinute),
+    Math.min(segmentEnd, segmentStart + SNAP_MINUTES),
+    1440,
+  );
 
 const DAY_MS = 86_400_000;
 

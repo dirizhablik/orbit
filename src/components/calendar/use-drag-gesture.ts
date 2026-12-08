@@ -151,6 +151,12 @@ export function useDragGesture(scroller: RefObject<HTMLElement | null>) {
 
     function onPointerMove(e: PointerEvent) {
       if (e.pointerId !== id || cancelled) return;
+      // The button is up but no pointerup came (a Mac ctrl-click's menu takes it): end here and drop
+      // nothing, or it would drag with no button held until some later click dropped it.
+      if (!touch && (e.buttons & 1) === 0) {
+        if (started) cancel();
+        return finish();
+      }
       last = pointOf(e);
       const distance = Math.hypot(last.clientX - origin.clientX, last.clientY - origin.clientY);
       if (distance > HOLD_SLOP_PX) wandered = true;

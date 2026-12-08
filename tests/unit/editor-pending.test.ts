@@ -109,6 +109,7 @@ describe("saves", () => {
     const done = {
       id: 1,
       text: "Event updated",
+      key: a.key,
       undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
     };
     const saved = run(
@@ -145,6 +146,17 @@ describe("saves", () => {
     expect(state.saves.map((s) => s.id)).toEqual([2]);
   });
 
+  it("a server clock behind the action's still drops a saved save, at the second refresh after it", () => {
+    const saved = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "succeed", id: 1, done: null, savedAt: 100 },
+      { type: "refreshed", asOf: 50 },
+    );
+    expect(saved.saves.map((s) => s.id)).toEqual([1]);
+    expect(savesReducer(saved, { type: "refreshed", asOf: 50 }).saves).toHaveLength(1);
+    expect(savesReducer(saved, { type: "refreshed", asOf: 60 }).saves).toEqual([]);
+  });
+
   it("a refresh keeps saves in flight or failed, and returns the same state when nothing changes", () => {
     const state = run(
       { type: "start", save: update(1, { title: "X" }) },
@@ -155,6 +167,38 @@ describe("saves", () => {
     expect(state.saves.map((s) => s.id)).toEqual([1, 2]);
     expect(savesReducer(state, { type: "refreshed", asOf: 50 })).toBe(state);
     expect(savesReducer(state, { type: "refreshed", asOf: 40 })).toBe(state);
+  });
+
+  it("a new save of the same item hides the older Undo toast (its undo is stale); others keep it", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const saved = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(savesReducer(saved, { type: "start", save: update(2, { title: "Z" }, b) }).done).toEqual(
+      done,
+    );
+    expect(savesReducer(saved, { type: "start", save: update(3, { title: "Y" }) }).done).toBeNull();
+  });
+
+  it("an older save that succeeds after a newer save of its item started brings no Undo", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const state = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "start", save: update(2, { location: "Y" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(state.done).toBeNull();
   });
 
   it("an older save left with no fields is dropped", () => {
