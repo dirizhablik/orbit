@@ -41,9 +41,14 @@ export function WeekGrid({
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
   const weekKey = days[0]?.date;
+  const scrolledFor = useRef<string | null>(null);
 
   // On open: now near the top in the current week, else the earliest block. Read the clock once.
+  // Once per week and zone: a block moved by a drop must not scroll the view away.
   useEffect(() => {
+    const key = `${weekKey} ${zone}`;
+    if (scrolledFor.current === key) return;
+    scrolledFor.current = key;
     const nowMs = new Date().getTime();
     const today = days.find((d) => d.date === localDateAt(nowMs, zone))?.date;
     const target = today

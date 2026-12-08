@@ -40,11 +40,16 @@ export function DayTimeline({
   // One gesture per timeline, so only one drag runs at a time.
   const gesture = useDragGesture(scroller);
   const [dragStore] = useState(createDragStore);
+  const scrolledFor = useRef<string | null>(null);
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, [day], zone, timeFormat);
 
   // On open: now near the top today, else the first block. The clock is read once, not every minute.
+  // Once per date and zone: a block moved by a drop must not scroll the view away.
   useEffect(() => {
+    const key = `${day.date} ${zone}`;
+    if (scrolledFor.current === key) return;
+    scrolledFor.current = key;
     const target = isToday
       ? minuteOfDay(InstantSchema.parse(new Date().toISOString()), day.date, zone)
       : firstBlock;

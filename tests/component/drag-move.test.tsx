@@ -355,11 +355,11 @@ describe("Move on Week", () => {
 });
 
 describe("Touch", () => {
-  /** Gym's block spans y 360 to 418 on Today. */
+  /** Gym's block spans y 360 to 420 on Today. */
   const placeGym = () =>
     vi
       .spyOn(block("Gym"), "getBoundingClientRect")
-      .mockReturnValue(DOMRect.fromRect({ x: 0, y: 360, width: 300, height: 58 }));
+      .mockReturnValue(DOMRect.fromRect({ x: 0, y: 360, width: 300, height: 60 }));
 
   it("a hold lifts Gym with its label at once; a move and a drop save", () => {
     const { actions } = renderToday([gym]);
@@ -379,6 +379,25 @@ describe("Touch", () => {
     });
   });
 
+  it("on a 14 px block, a hold at its middle moves it", () => {
+    const short = event(`event:${ID_3}`, "Call", "2026-12-08T19:00:00Z", "2026-12-08T19:15:00Z");
+    const { actions } = renderWeek([short]);
+    vi.spyOn(block("Call"), "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 216, width: 90, height: 14 }),
+    );
+    down(block("Call"), 223, "touch");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    move(259); // 60 minutes down at 0.6 px a minute
+    expect(ghost()).toHaveTextContent("3pm to 3:15pm");
+    up(block("Call"), 259);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: short.ref,
+      patch: { timing: timed("2026-12-08T20:00:00Z", "2026-12-08T20:15:00Z") },
+    });
+  });
+
   it("a hold released without moving opens nothing and saves nothing", () => {
     const { actions } = renderToday([gym]);
     placeGym();
@@ -394,7 +413,7 @@ describe("Touch", () => {
     expect(actions.update).not.toHaveBeenCalled();
   });
 
-  it("a hold in the bottom 12 px resizes", () => {
+  it("on a 60 px block, a hold 8 px above the bottom resizes", () => {
     const { actions } = renderToday([gym]);
     placeGym();
     down(block("Gym"), 412, "touch");
@@ -408,5 +427,85 @@ describe("Touch", () => {
       target: gym.ref,
       patch: { timing: timed("2026-12-08T19:00:00Z", "2026-12-08T20:30:00Z") },
     });
+  });
+});
+
+describe("Scroll after a drop", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "Date",
+      ],
+    });
+    vi.setSystemTime(new Date("2026-12-08T13:00:00Z")); // 8am in New York
+  });
+
+  it("Today: moving the first block keeps the scroll; another date still scrolls", () => {
+    const actions = fakeActions();
+    const today = (date: LocalDate, items: CalendarItem[]) => (
+      <EditorProvider actions={actions}>
+        <TodayView
+          date={date}
+          day={{ date, allDay: [], timed: items, due: [] }}
+          dueItems={[]}
+          showDue={false}
+          {...common}
+        />
+      </EditorProvider>
+    );
+    const { rerender } = render(today(DATE, [gym]));
+    const scroller = screen.getByRole("region", { name: "Timeline" });
+    scroller.scrollTop = 123;
+    // The column's top is 123 px above the scroller's; Gym's top is at y 237.
+    vi.spyOn(timeline(), "getBoundingClientRect").mockImplementation(() =>
+      DOMRect.fromRect({ x: 0, y: -scroller.scrollTop, width: 300, height: 960 }),
+    );
+    down(block("Gym"), 247);
+    move(322);
+    up(block("Gym"), 322);
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(scroller.scrollTop).toBe(123);
+
+    const next = "2026-12-09" as LocalDate;
+    rerender(
+      today(next, [event(`event:${ID_3}`, "Run", "2026-12-09T19:00:00Z", "2026-12-09T20:00:00Z")]),
+    );
+    expect(scroller.scrollTop).toBe(300); // 2pm, 60 px below the top
+  });
+
+  it("Week: moving the first block keeps the scroll; another week still scrolls", () => {
+    const actions = fakeActions();
+    const week = (start: LocalDate, items: CalendarItem[]) => (
+      <EditorProvider actions={actions}>
+        <WeekView
+          start={start}
+          days={Array.from({ length: 7 }, (_, i) => ({
+            date: addDays(start, i),
+            allDay: [],
+            timed: i === 1 ? items : [],
+            due: [],
+          }))}
+          {...common}
+        />
+      </EditorProvider>
+    );
+    const { rerender } = render(week(MONDAY, [gym]));
+    const scroller = screen.getByRole("region", { name: "Week timeline" });
+    scroller.scrollTop = 123;
+    down(block("Gym"), 222);
+    move(258); // an hour later on Tuesday
+    up(block("Gym"), 258);
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(scroller.scrollTop).toBe(123);
+
+    const next = "2026-12-14" as LocalDate;
+    rerender(
+      week(next, [event(`event:${ID_3}`, "Run", "2026-12-15T19:00:00Z", "2026-12-15T20:00:00Z")]),
+    );
+    expect(scroller.scrollTop).toBe(176); // 2pm at 0.6 px a minute, 40 px below the top
   });
 });

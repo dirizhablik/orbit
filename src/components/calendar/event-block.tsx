@@ -31,7 +31,7 @@ const TWO_LINE_PX = 44;
 const TIME = "text-[color-mix(in_srgb,var(--c)_60%,#333)]";
 /** Blocks at least this tall (in px) show a Join link for their meeting. */
 const JOIN_PX = 30;
-/** A touch hold this close to a resizable block's bottom resizes it. */
+/** A touch hold this close to a resizable block's bottom (at most a third of it) resizes it. */
 const TOUCH_EDGE_PX = 12;
 const LIFTED = "opacity-40";
 
@@ -113,9 +113,10 @@ export function EventBlock({
         onClick={(event) => select(item, event.currentTarget)}
         onPointerDown={(event) => {
           if (!drag) return;
-          const bottom = event.currentTarget.getBoundingClientRect().bottom;
+          const { bottom, height } = event.currentTarget.getBoundingClientRect();
           const touchEdge =
-            event.pointerType === "touch" && event.clientY >= bottom - TOUCH_EDGE_PX;
+            event.pointerType === "touch" &&
+            event.clientY >= bottom - Math.min(TOUCH_EDGE_PX, height / 3);
           if (resizable && touchEdge) drag(event, block, "resize");
           else if (movable) drag(event, block, "move");
         }}
