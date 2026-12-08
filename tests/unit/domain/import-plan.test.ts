@@ -250,6 +250,32 @@ describe("planGoogleImport", () => {
     expect(plan([occ], { seriesImportedAt })[0]?.kind).toBe("create");
   });
 
+  it("an imported series with no event (even with a draft) records its occurrence", () => {
+    const occ = occurrence("o", "s", "2026-11-03T14:00:00Z", null, "2026-11-10T00:00:00Z");
+    const seriesImportedAt = new Map([
+      ["s", { eventId: null, importedAt: instant("2026-11-20T00:00:00Z"), draft: lecture }],
+    ]);
+    expect(plan([occ], { seriesImportedAt })).toEqual([{ kind: "record", key: "o" }]);
+  });
+
+  it("an unsupported master and its occurrence in one batch give instances and no occurrence step", () => {
+    const occ = occurrence("o", "s", "2026-11-03T14:00:00Z", null, "2026-11-10T00:00:00Z");
+    expect(plan([series("s", lecture, ["RRULE:FREQ=HOURLY"]), occ])).toEqual([
+      { kind: "instances", seriesExternalId: "s" },
+    ]);
+  });
+
+  it("an EXDATE/RDATE line that doesn't parse or doesn't fit the series makes it unsupported", () => {
+    for (const bad of [
+      "EXDATE;TZID=America/New_York:20261102T090000,garbage",
+      "EXDATE;VALUE=DATE:20261102", // a date on a timed series
+    ]) {
+      expect(plan([series("s", lecture, ["RRULE:FREQ=DAILY", bad])])).toEqual([
+        { kind: "instances", seriesExternalId: "s" },
+      ]);
+    }
+  });
+
   it("an occurrence of a series not imported yet waits (not recorded)", () => {
     const occ = occurrence("o", "s", "2026-11-03T14:00:00Z", null, "2026-11-10T00:00:00Z");
     expect(plan([occ])).toEqual([{ kind: "wait", key: "o" }]);
@@ -356,6 +382,62 @@ describe("planGoogleImport", () => {
       ]);
     });
 
+    const weekly = draft("Databases", {
+      kind: "timed",
+      start: instant("2026-12-01T19:35:00Z"),
+      end: instant("2026-12-01T21:15:00Z"),
+      timeZone: NY,
+    });
+    const candidate = { id: eid(1), title: canvasTitle, range, edited: false };
+
+    it("no replace when Google cancelled that occurrence, or an EXDATE removes the slot", () => {
+      const cancelled = occurrence(
+        "s_c",
+        "s",
+        "2026-12-08T19:35:00Z",
+        null,
+        "2026-12-01T00:00:00Z",
+      );
+      const a = plan([series("s", weekly, ["RRULE:FREQ=WEEKLY"]), cancelled], {
+        canvasCandidates: [candidate],
+      });
+      expect(a.some((s) => s.kind === "replace")).toBe(false);
+      const b = plan(
+        [
+          series("s", weekly, [
+            "RRULE:FREQ=WEEKLY",
+            "EXDATE;TZID=America/New_York:20261208T143500",
+          ]),
+        ],
+        { canvasCandidates: [candidate] },
+      );
+      expect(b.some((s) => s.kind === "replace")).toBe(false);
+    });
+
+    it("a moved occurrence replaces a Canvas event at its new time, and frees the old slot", () => {
+      const moved = occurrence(
+        "s_m",
+        "s",
+        "2026-12-01T19:35:00Z",
+        draft("Databases", { kind: "timed", ...range, timeZone: NY }),
+        "2026-12-01T00:00:00Z",
+      );
+      const oldSlot = {
+        ...candidate,
+        id: eid(2),
+        range: {
+          start: weekly.timing.kind === "timed" ? weekly.timing.start : range.start,
+          end: weekly.timing.kind === "timed" ? weekly.timing.end : range.end,
+        },
+      };
+      const steps = plan([series("s", weekly, ["RRULE:FREQ=DAILY;COUNT=1"]), moved], {
+        canvasCandidates: [candidate, oldSlot],
+      });
+      expect(steps.filter((s) => s.kind === "replace")).toEqual([
+        { kind: "replace", eventId: eid(1) },
+      ]);
+    });
+
     it("never replaces for a seen or skipped key, or twice for one Canvas event", () => {
       const candidates = [{ id: eid(1), title: canvasTitle, range, edited: false }];
       expect(
@@ -428,6 +510,8 @@ describe("isDuplicateClass", () => {
     expect(
       isDuplicateClass({ title: "Databases", range: later }, { title: canvasTitle, range }),
     ).toBe(false);
+    // the spec has no stop list: a shared 5-letter word like "Intro" counts
+    expect(isDuplicateClass({ title: "Intro", range }, { title: canvasTitle, range })).toBe(true);
     expect(isDuplicateClass({ title: "Sec 03", range }, { title: canvasTitle, range })).toBe(false);
     expect(isDuplicateClass({ title: "MERGED lab", range }, { title: canvasTitle, range })).toBe(
       false,

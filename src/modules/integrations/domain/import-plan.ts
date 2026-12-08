@@ -147,7 +147,9 @@ export function planGoogleImport(input: {
       continue;
     }
 
-    const rule = onlyRule(item.recurrence, item.draft.timing);
+    const rule = dateListsFit(item.recurrence, item.draft.timing, calendar.zone)
+      ? onlyRule(item.recurrence, item.draft.timing)
+      : "unsupported";
     if (rule === "unsupported") {
       steps.push({ kind: "instances", seriesExternalId: key });
       unsupported.add(key);
@@ -172,12 +174,24 @@ export function planGoogleImport(input: {
     const excluded = new Set<string>(
       item.recurrence
         .filter((line) => line.startsWith("EXDATE"))
-        .flatMap((line) => parseDateList(line, zone) ?? [])
+        .flatMap((line) => parseDateList(line, zone) ?? []) // validated by dateListsFit
         .map((value) => instanceKey("", value)),
     );
+    // An instance Google sent explicitly (cancelled or moved) is not covered by the rule.
     const ranges = occurrences({ timing: t, rule }, window, input.viewerZone)
-      .filter((o) => !excluded.has(instanceKey("", o.originalStart)))
+      .filter(
+        (o) =>
+          !excluded.has(instanceKey("", o.originalStart)) &&
+          !explicitInstances.has(instanceKey(item.externalId, o.originalStart)),
+      )
       .map((o) => timingRange(o.timing, input.viewerZone));
+    // A moved occurrence is a real Google event at its new time and may duplicate a Canvas one.
+    for (const other of input.items) {
+      if (other.kind !== "occurrence" || other.seriesExternalId !== item.externalId) continue;
+      if (other.draft && other.updated !== null && ms(other.updated) <= ms(input.now)) {
+        ranges.push(timingRange(other.draft.timing, input.viewerZone));
+      }
+    }
     return replacements(item.draft, ranges);
   }
 
@@ -189,6 +203,7 @@ export function planGoogleImport(input: {
       const cancelled = line.startsWith("EXDATE");
       if (!cancelled && !line.startsWith("RDATE")) continue;
       for (const raw of parseDateList(line, zone) ?? []) {
+        // validated by dateListsFit
         const value = LocalDateSchema.safeParse(raw).success ? raw : canonicalInstant(raw);
         const timing = timingAt(t, value);
         if (!timing) continue;
@@ -229,24 +244,20 @@ export function planGoogleImport(input: {
         const template = series.draft;
         const changedAfterImport =
           item.updated === null || ms(item.updated) > ms(series.importedAt);
-        if (series.eventId === null && template === null) {
-          if (claim(key)) steps.push({ kind: "record", key });
-          break;
-        }
-        if (changedAfterImport || template === null) {
-          if (claim(key)) steps.push({ kind: "record", key });
-          break;
-        }
         const batchSeries = inBatch.has(item.seriesExternalId);
+        // The series' event is gone (deleted) or never made: nothing to link an exception to.
+        if ((series.eventId === null && !batchSeries) || changedAfterImport || template === null) {
+          if (claim(key)) steps.push({ kind: "record", key });
+          break;
+        }
         const timing = item.draft?.timing ?? timingAt(template.timing, item.originalStart);
         if (!timing) {
           if (claim(key)) steps.push({ kind: "record", key });
           break;
         }
         claim(key);
-        instanceTaken.add(ik);
         const d = item.draft ?? template;
-        steps.push({
+        const step: ImportStep = {
           kind: "create",
           key,
           ...(batchSeries ? { seriesKey: item.seriesExternalId } : {}),
@@ -256,7 +267,14 @@ export function planGoogleImport(input: {
             originalStart: item.originalStart,
             recurringEventId: batchSeries ? null : series.eventId,
           }),
-        });
+        };
+        // Guard: an exception with no series link would fail the whole import transaction.
+        if (step.event.recurringEventId === null && step.seriesKey === undefined) {
+          steps.push({ kind: "record", key });
+          break;
+        }
+        instanceTaken.add(ik);
+        steps.push(step);
         break;
       }
       default:
@@ -326,6 +344,17 @@ export function planCanvasImport(input: {
 
 const instanceKey = (seriesId: string, originalStart: Instant | LocalDate) =>
   `${seriesId}|${LocalDateSchema.safeParse(originalStart).success ? originalStart : canonicalInstant(originalStart)}`;
+
+/** Every EXDATE/RDATE line parses and has values of the series' kind; else the series is unsupported. */
+function dateListsFit(lines: string[], timing: EventTiming, calendarZone: TimeZoneId): boolean {
+  const zone = timing.kind === "timed" ? timing.timeZone : calendarZone;
+  return lines
+    .filter((line) => line.startsWith("EXDATE") || line.startsWith("RDATE"))
+    .every((line) => {
+      const values = parseDateList(line, zone);
+      return values !== null && values.every((value) => timingAt(timing, value) !== null);
+    });
+}
 
 /** The one RRULE line, parsed; no RRULE or several is unsupported. */
 function onlyRule(lines: string[], timing: EventTiming) {
