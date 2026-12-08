@@ -113,6 +113,22 @@ describe("draft", () => {
   });
 });
 
+describe("fall-back's repeated hour", () => {
+  it("changing only the end keeps the stored start", () => {
+    const repeated = item({
+      timing: { kind: "timed", start: at("2026-11-01T06:30:00Z"), end: at("2026-11-01T07:00:00Z") },
+    });
+    const before = draftFrom(repeated, NY);
+    const after = { ...before, endMinute: 135 };
+    expect(timingOf(after, NY)).toEqual({
+      kind: "timed",
+      start: "2026-11-01T06:30:00Z",
+      end: "2026-11-01T07:15:00Z",
+    });
+    expect(patchOf(before, after, NY)?.timing).toMatchObject({ start: "2026-11-01T06:30:00Z" });
+  });
+});
+
 describe("patchOf", () => {
   const before = draftFrom(item(), NY);
   const edit = (next: Partial<Draft>) => patchOf(before, { ...before, ...next }, NY);

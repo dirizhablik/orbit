@@ -29,6 +29,8 @@ export interface Draft {
   startMinute: number;
   endDate: LocalDate;
   endMinute: number;
+  /** The stored start, kept so an edit that leaves the start alone can't shift it (fall-back's repeated hour). */
+  startAt: Instant | null;
   lifeAreaId: LifeAreaId | null;
   /** The user chose the area, so the title rules no longer set it. */
   areaPicked: boolean;
@@ -70,6 +72,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
       startMinute: ALL_DAY_START,
       endDate: addDays(t.endDate, -1), // shown inclusive
       endMinute: ALL_DAY_START + 60,
+      startAt: null,
     };
   }
   const start = wallOf(t.start, zone);
@@ -81,6 +84,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
     startMinute: start.minute,
     endDate: end.date,
     endMinute: end.minute,
+    startAt: t.start,
   };
 }
 
@@ -93,6 +97,7 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
     startMinute: 0,
     endDate: date,
     endMinute: 60,
+    startAt: null,
     lifeAreaId: null,
     areaPicked: false,
     location: "",
@@ -107,7 +112,13 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
 export function withStart(draft: Draft, date: LocalDate, minute: number, zone: TimeZoneId): Draft {
   if (draft.allDay) {
     const days = Math.round((Date.parse(draft.endDate) - Date.parse(draft.startDate)) / DAY_MS);
-    return { ...draft, startDate: date, startMinute: minute, endDate: addDays(date, days) };
+    return {
+      ...draft,
+      startDate: date,
+      startMinute: minute,
+      endDate: addDays(date, days),
+      startAt: null,
+    };
   }
   const t = timingOf(draft, zone) as Extract<TimingInput, { kind: "timed" }>;
   const duration = Date.parse(t.end) - Date.parse(t.start);
@@ -120,6 +131,7 @@ export function withStart(draft: Draft, date: LocalDate, minute: number, zone: T
     startMinute: start.minute,
     endDate: end.date,
     endMinute: end.minute,
+    startAt: canonicalInstant(startMs),
   };
 }
 
@@ -127,13 +139,22 @@ export function timingOf(draft: Draft, zone: TimeZoneId): TimingInput {
   if (draft.allDay) {
     return { kind: "all_day", startDate: draft.startDate, endDate: addDays(draft.endDate, 1) };
   }
-  // shortcut: a start in fall-back's repeated hour reads as the first one; fine until drag (3c-2).
-  const start = wallTimeToInstant(draft.startDate, draft.startMinute, zone);
+  const kept = draft.startAt;
+  const unchanged = kept && wallOf(kept, zone);
+  const start =
+    unchanged && unchanged.date === draft.startDate && unchanged.minute === draft.startMinute
+      ? kept
+      : wallTimeToInstant(draft.startDate, draft.startMinute, zone);
   return { kind: "timed", start, end: endInstant(draft.endDate, draft.endMinute, zone, start) };
 }
 
 /** An end in fall-back's repeated hour is the second one when the first isn't after the start. */
-function endInstant(date: LocalDate, minute: number, zone: TimeZoneId, start: Instant): Instant {
+export function endInstant(
+  date: LocalDate,
+  minute: number,
+  zone: TimeZoneId,
+  start: Instant,
+): Instant {
   const first = Date.parse(wallTimeToInstant(date, minute, zone));
   if (first > Date.parse(start)) return canonicalInstant(first);
   const after = zoneOffsetMs(first + DAY_MS, zone);
