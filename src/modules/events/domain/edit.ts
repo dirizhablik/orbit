@@ -61,17 +61,19 @@ const TimingInputSchema: z.ZodType<TimingInput> = z.discriminatedUnion("kind", [
     }),
 ]);
 
-/** Trimmed text; empty becomes null. */
+/** Trimmed text; empty or null (the card sends a cleared field as null) becomes null. */
 const optionalText = (max: number) =>
   z
     .string()
     .trim()
     .max(max)
-    .transform((v) => (v === "" ? null : v));
+    .nullable()
+    .transform((v) => v || null);
 const LinkField = z
   .string()
   .trim()
-  .transform((v) => (v === "" ? null : v))
+  .nullable()
+  .transform((v) => v || null)
   .pipe(MeetingLinkSchema.nullable());
 const Title = z.string().trim().min(1).max(TITLE_MAX);
 

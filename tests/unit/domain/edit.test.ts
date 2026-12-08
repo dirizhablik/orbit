@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EventPatchSchema,
   MeetingLinkSchema,
+  NewEventInputSchema,
   UndoSchema,
   type EventTiming,
 } from "@/modules/events/domain";
@@ -41,6 +42,10 @@ describe("EventPatchSchema", () => {
     expect(ok({ location: "" })).toMatchObject({ success: true, data: { location: null } });
     expect(ok({ meetingLink: " " })).toMatchObject({ success: true, data: { meetingLink: null } });
   });
+  it("takes null to clear a field, as the card sends it", () => {
+    const cleared = { location: null, meetingLink: null, notes: null };
+    expect(ok(cleared)).toMatchObject({ success: true, data: cleared });
+  });
   it("refuses long notes and unknown keys", () => {
     expect(ok({ notes: "x".repeat(10_001) }).success).toBe(false);
     expect(ok({ cancelled: true }).success).toBe(false);
@@ -57,6 +62,21 @@ describe("EventPatchSchema", () => {
     expect(
       ok({ timing: { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" } }).success,
     ).toBe(true);
+  });
+});
+
+describe("NewEventInputSchema", () => {
+  it("takes the card's new event: empty fields as null", () => {
+    const input = {
+      title: "Study block",
+      timing: { kind: "timed", start: "2026-12-08T14:00:00.000Z", end: "2026-12-08T15:00:00.000Z" },
+      lifeAreaId: null,
+      location: null,
+      meetingLink: null,
+      notes: null,
+      busy: true,
+    };
+    expect(NewEventInputSchema.safeParse(input)).toMatchObject({ success: true, data: input });
   });
 });
 

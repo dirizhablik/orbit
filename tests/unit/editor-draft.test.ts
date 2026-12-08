@@ -11,7 +11,7 @@ import {
   withStart,
   type Draft,
 } from "@/components/editor/draft";
-import type { CalendarItem } from "@/modules/events/domain";
+import { EventPatchSchema, NewEventInputSchema, type CalendarItem } from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -176,6 +176,14 @@ describe("patchOf", () => {
 });
 
 describe("newEventOf", () => {
+  it("what the card sends, the server's schemas accept (empty fields go as null)", () => {
+    const created = newEventOf({ ...newDraft(d("2026-12-08"), 840, NY), title: "Study block" }, NY);
+    expect(NewEventInputSchema.safeParse(created).success).toBe(true);
+    const before = draftFrom(item(), NY);
+    const cleared = patchOf(before, { ...before, location: "" }, NY);
+    expect(EventPatchSchema.safeParse(cleared).success).toBe(true);
+  });
+
   it("a new event with an end before its start keeps its one-hour length; a bad link is null", () => {
     const draft = {
       ...newDraft(d("2026-12-08"), 600, NY),
