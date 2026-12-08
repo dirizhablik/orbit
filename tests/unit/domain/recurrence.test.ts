@@ -34,6 +34,7 @@ describe("parseRule", () => {
       freq: "weekly",
       interval: 1,
       days: ["MO", "WE"],
+      weekStart: "MO",
       end: never,
     });
   });
@@ -103,10 +104,12 @@ describe("parseRule", () => {
     });
   });
 
-  it("accepts and ignores WKST", () => {
+  it("reads WKST on weekly rules", () => {
     expect(parseRule("RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=MO", timedStart)).toMatchObject({
       days: ["MO"],
+      weekStart: "SU",
     });
+    expect(parseRule("RRULE:FREQ=WEEKLY;WKST=XX", timedStart)).toBe("unsupported");
   });
 
   it.each([
@@ -136,8 +139,15 @@ describe("parseRule", () => {
 
 describe("formatRule", () => {
   const rules: RepeatRule[] = [
-    { freq: "weekly", interval: 1, days: ["MO", "WE"], end: never },
-    { freq: "weekly", interval: 2, days: ["TU"], end: { kind: "count", count: 5 } },
+    { freq: "weekly", interval: 1, days: ["MO", "WE"], weekStart: "MO", end: never },
+    { freq: "weekly", interval: 1, days: ["SU", "MO"], weekStart: "SU", end: never },
+    {
+      freq: "weekly",
+      interval: 2,
+      days: ["TU"],
+      weekStart: "MO",
+      end: { kind: "count", count: 5 },
+    },
     { freq: "daily", interval: 1, end: never },
     { freq: "daily", interval: 3, end: { kind: "until", until: instant("2026-12-31T04:59:59Z") } },
     { freq: "monthly", interval: 1, on: { kind: "day" }, end: never },
@@ -152,9 +162,10 @@ describe("formatRule", () => {
 
   it("writes the RRULE line", () => {
     expect(formatRule(rules[0]!)).toBe("RRULE:FREQ=WEEKLY;BYDAY=MO,WE");
-    expect(formatRule(rules[1]!)).toBe("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;COUNT=5");
-    expect(formatRule(rules[3]!)).toBe("RRULE:FREQ=DAILY;INTERVAL=3;UNTIL=20261231T045959Z");
-    expect(formatRule(rules[5]!)).toBe("RRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=4");
+    expect(formatRule(rules[2]!)).toBe("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;COUNT=5");
+    expect(formatRule(rules[1]!)).toBe("RRULE:FREQ=WEEKLY;BYDAY=SU,MO;WKST=SU");
+    expect(formatRule(rules[4]!)).toBe("RRULE:FREQ=DAILY;INTERVAL=3;UNTIL=20261231T045959Z");
+    expect(formatRule(rules[6]!)).toBe("RRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=4");
   });
 
   it.each(rules.map((rule) => [formatRule(rule), rule] as const))(
@@ -427,6 +438,47 @@ describe("occurrences", () => {
     expect(
       starts(timing, "RRULE:FREQ=DAILY", range("2026-12-09T15:00:00Z", "2026-12-09T16:00:00Z")),
     ).toEqual([]);
+  });
+
+  it("honors WKST=SU with INTERVAL=2", () => {
+    const timing = allDay("2026-11-01", "2026-11-02"); // a Sunday
+    const wide = range("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z");
+    expect(
+      starts(timing, "RRULE:FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=SU,MO", wide).slice(0, 4),
+    ).toEqual(["2026-11-01", "2026-11-02", "2026-11-15", "2026-11-16"]);
+    expect(starts(timing, "RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=SU,MO", wide).slice(0, 4)).toEqual([
+      "2026-11-01",
+      "2026-11-02",
+      "2026-11-08",
+      "2026-11-09",
+    ]);
+  });
+
+  it("always counts the start as the first occurrence", () => {
+    const wide = range("2026-11-01T00:00:00Z", "2027-03-01T00:00:00Z");
+    // Tuesday start, BYDAY=MO,WE.
+    expect(
+      starts(allDay("2026-11-03", "2026-11-04"), "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=2", wide),
+    ).toEqual(["2026-11-03", "2026-11-04"]);
+    // 2026-11-03 is the first Tuesday, not the second; the start still comes first.
+    expect(
+      starts(allDay("2026-11-03", "2026-11-04"), "RRULE:FREQ=MONTHLY;BYDAY=2TU;COUNT=2", wide),
+    ).toEqual(["2026-11-03", "2026-11-10"]);
+  });
+
+  it("keeps the stored start and its seconds", () => {
+    const wide = range("2026-12-01T00:00:00Z", "2026-12-04T00:00:00Z");
+    expect(
+      starts(timed("2026-12-01T14:00:30Z", "2026-12-01T15:00:30Z"), "RRULE:FREQ=DAILY", wide),
+    ).toEqual(["2026-12-01T14:00:30Z", "2026-12-02T14:00:30Z", "2026-12-03T14:00:30Z"]);
+    // Stored at the second 1:30 on fall-back; later days use the usual wall time.
+    expect(
+      starts(
+        timed("2026-11-01T06:30:00Z", "2026-11-01T07:00:00Z"),
+        "RRULE:FREQ=DAILY",
+        range("2026-11-01T00:00:00Z", "2026-11-04T00:00:00Z"),
+      ),
+    ).toEqual(["2026-11-01T06:30:00Z", "2026-11-02T06:30:00Z", "2026-11-03T06:30:00Z"]);
   });
 
   it("answers quickly for a daily series started 20 years before the range", () => {

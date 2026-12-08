@@ -29,7 +29,7 @@ export type RuleEnd =
 
 export type RepeatRule =
   | { freq: "daily"; interval: number; end: RuleEnd }
-  | { freq: "weekly"; interval: number; days: Weekday[]; end: RuleEnd }
+  | { freq: "weekly"; interval: number; days: Weekday[]; weekStart: Weekday; end: RuleEnd }
   | {
       freq: "monthly";
       interval: number;
@@ -54,6 +54,7 @@ export const RepeatRuleSchema: z.ZodType<RepeatRule> = z.discriminatedUnion("fre
     freq: z.literal("weekly"),
     interval: IntervalSchema,
     days: z.array(WeekdaySchema).min(1),
+    weekStart: WeekdaySchema,
     end: RuleEndSchema,
   }),
   z.object({
@@ -117,8 +118,9 @@ export function parseRule(line: string, start: EventTiming): RepeatRule | "unsup
       return byDay ? "unsupported" : { freq, interval, end };
     case "weekly": {
       const days = [...new Set(byDay ?? [weekdayOfStart(start)])];
-      return days.every(isWeekday)
-        ? { freq, interval, days: days as Weekday[], end }
+      const weekStart = parts.get("WKST") ?? "MO";
+      return days.every(isWeekday) && isWeekday(weekStart)
+        ? { freq, interval, days: days as Weekday[], weekStart, end }
         : "unsupported";
     }
     case "monthly": {
@@ -141,7 +143,10 @@ export function parseRule(line: string, start: EventTiming): RepeatRule | "unsup
 export function formatRule(rule: RepeatRule): string {
   const parts = [`FREQ=${rule.freq.toUpperCase()}`];
   if (rule.interval > 1) parts.push(`INTERVAL=${rule.interval}`);
-  if (rule.freq === "weekly") parts.push(`BYDAY=${rule.days.join(",")}`);
+  if (rule.freq === "weekly") {
+    parts.push(`BYDAY=${rule.days.join(",")}`);
+    if (rule.weekStart !== "MO") parts.push(`WKST=${rule.weekStart}`);
+  }
   if (rule.freq === "monthly" && rule.on.kind === "weekday") {
     parts.push(`BYDAY=${rule.on.nth}${rule.on.day}`);
   }
@@ -298,10 +303,12 @@ export function occurrences(
 
   let minutes = 0;
   let lengthMs: number;
+  let subMinuteMs = 0; // seconds and ms of the start, kept on every occurrence
   if (timing.kind === "timed") {
     const startMs = Date.parse(timing.start);
     const wallMs = startMs + zoneOffsetMs(startMs, timing.timeZone);
     minutes = Math.floor((((wallMs % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+    subMinuteMs = ((startMs % 60_000) + 60_000) % 60_000;
     lengthMs = Date.parse(timing.end) - startMs;
   } else {
     lengthMs = Date.parse(timing.endDate) - Date.parse(timing.startDate);
@@ -309,7 +316,7 @@ export function occurrences(
 
   const result: Occurrence[] = [];
   let generated = 0;
-  for (const date of candidateDates(rule, first)) {
+  for (const date of fromStart(rule, first)) {
     if (rule.end.kind === "count" && generated >= rule.end.count) break;
     generated++;
 
@@ -320,10 +327,12 @@ export function occurrences(
 
     let occurrence: Occurrence;
     if (timing.kind === "timed") {
-      const start = wallTimeToInstant(date, minutes, timing.timeZone);
-      const end = InstantSchema.parse(
-        new Date(Date.parse(start) + lengthMs).toISOString().replace(".000Z", "Z"),
-      );
+      // The first occurrence is the stored start itself (it may be the second 1:30 on fall-back).
+      const start =
+        generated === 1
+          ? timing.start
+          : toInstant(Date.parse(wallTimeToInstant(date, minutes, timing.timeZone)) + subMinuteMs);
+      const end = toInstant(Date.parse(start) + lengthMs);
       occurrence = { originalStart: start, timing: { ...timing, start, end } };
     } else {
       const endDate = LocalDateSchema.parse(new Date(dayMs + lengthMs).toISOString().slice(0, 10));
@@ -336,6 +345,15 @@ export function occurrences(
     }
   }
   return result;
+}
+
+const toInstant = (ms: number) =>
+  InstantSchema.parse(new Date(ms).toISOString().replace(".000Z", "Z"));
+
+/** DTSTART is always the first occurrence (RFC 5545), even when the rule would not generate it. */
+function* fromStart(rule: RepeatRule, first: LocalDate): Generator<LocalDate> {
+  yield first;
+  for (const date of candidateDates(rule, first)) if (date > first) yield date;
 }
 
 /** Local dates the rule generates, ascending, from `first` (the series' first local date). */
@@ -358,8 +376,12 @@ function* candidateDates(rule: RepeatRule, first: LocalDate): Generator<LocalDat
         yield iso(base + step * DAY_MS);
         break;
       case "weekly": {
-        const weekStart = base - ((new Date(base).getUTCDay() + 6) % 7) * DAY_MS;
-        const offsets = rule.days.map((d) => WEEKDAYS.indexOf(d)).sort((a, b) => a - b);
+        const wkst = WEEKDAYS.indexOf(rule.weekStart);
+        const sinceWeekStart = (index: number) => (index - wkst + 7) % 7;
+        const weekStart = base - sinceWeekStart((new Date(base).getUTCDay() + 6) % 7) * DAY_MS;
+        const offsets = rule.days
+          .map((d) => sinceWeekStart(WEEKDAYS.indexOf(d)))
+          .sort((a, b) => a - b);
         for (const offset of offsets) {
           const ms = weekStart + (step * 7 + offset) * DAY_MS;
           if (ms >= base) yield iso(ms);
