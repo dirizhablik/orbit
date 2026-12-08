@@ -1,0 +1,227 @@
+import { z } from "zod";
+import {
+  InstantSchema,
+  LocalDateSchema,
+  TimeZoneIdSchema,
+  localDateAt,
+  utcMs,
+  zoneOffsetMs,
+  type Instant,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { EventTiming } from "./event";
+
+/**
+ * The repeat rules Google Calendar's "Custom" dialog can produce, as a typed value.
+ * Anything else in an RRULE is "unsupported" and must be shown, not guessed at.
+ */
+
+const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+export type RuleEnd =
+  | { kind: "never" }
+  | { kind: "until"; until: Instant | LocalDate } // inclusive
+  | { kind: "count"; count: number };
+
+export type RepeatRule =
+  | { freq: "daily"; interval: number; end: RuleEnd }
+  | { freq: "weekly"; interval: number; days: Weekday[]; end: RuleEnd }
+  | {
+      freq: "monthly";
+      interval: number;
+      on: { kind: "day" } | { kind: "weekday"; nth: 1 | 2 | 3 | 4 | -1; day: Weekday };
+      end: RuleEnd;
+    }
+  | { freq: "yearly"; interval: number; end: RuleEnd };
+
+const WeekdaySchema = z.enum(WEEKDAYS);
+const IntervalSchema = z.number().int().min(1);
+const RuleEndSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("never") }),
+  z.object({ kind: z.literal("until"), until: z.union([InstantSchema, LocalDateSchema]) }),
+  z.object({ kind: z.literal("count"), count: z.number().int().min(1) }),
+]);
+
+export const RepeatRuleSchema: z.ZodType<RepeatRule> = z.discriminatedUnion("freq", [
+  z.object({ freq: z.literal("daily"), interval: IntervalSchema, end: RuleEndSchema }),
+  z.object({
+    freq: z.literal("weekly"),
+    interval: IntervalSchema,
+    days: z.array(WeekdaySchema).min(1),
+    end: RuleEndSchema,
+  }),
+  z.object({
+    freq: z.literal("monthly"),
+    interval: IntervalSchema,
+    on: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("day") }),
+      z.object({
+        kind: z.literal("weekday"),
+        nth: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(-1)]),
+        day: WeekdaySchema,
+      }),
+    ]),
+    end: RuleEndSchema,
+  }),
+  z.object({ freq: z.literal("yearly"), interval: IntervalSchema, end: RuleEndSchema }),
+]);
+
+const FREQUENCIES = {
+  DAILY: "daily",
+  WEEKLY: "weekly",
+  MONTHLY: "monthly",
+  YEARLY: "yearly",
+} as const;
+const ALLOWED_PARTS = new Set(["FREQ", "INTERVAL", "BYDAY", "COUNT", "UNTIL", "WKST"]);
+
+export function parseRule(line: string, start: EventTiming): RepeatRule | "unsupported" {
+  const [name, body] = splitOnce(line, ":");
+  if (name !== "RRULE" || body === undefined) return "unsupported";
+
+  const parts = new Map<string, string>();
+  for (const part of body.split(";")) {
+    const [key, value] = splitOnce(part, "=");
+    if (!key || !value || !ALLOWED_PARTS.has(key) || parts.has(key)) return "unsupported";
+    parts.set(key, value);
+  }
+
+  const freq = FREQUENCIES[parts.get("FREQ") as keyof typeof FREQUENCIES];
+  if (!freq) return "unsupported";
+
+  const interval = parts.has("INTERVAL") ? parsePositiveInt(parts.get("INTERVAL")!) : 1;
+  const end = parseEnd(parts.get("COUNT"), parts.get("UNTIL"), start);
+  if (interval === null || end === null) return "unsupported";
+
+  const byDay = parts.get("BYDAY")?.split(",");
+  switch (freq) {
+    case "daily":
+    case "yearly":
+      return byDay ? "unsupported" : { freq, interval, end };
+    case "weekly": {
+      const days = byDay ?? [weekdayOfStart(start)];
+      return days.every(isWeekday)
+        ? { freq, interval, days: days as Weekday[], end }
+        : "unsupported";
+    }
+    case "monthly": {
+      if (!byDay) return { freq, interval, on: { kind: "day" }, end };
+      const match = byDay.length === 1 ? /^(-1|[1-4])([A-Z]{2})$/.exec(byDay[0]!) : null;
+      const day = match?.[2];
+      if (!match || !day || !isWeekday(day)) return "unsupported";
+      const nth = Number(match[1]) as 1 | 2 | 3 | 4 | -1;
+      return { freq, interval, on: { kind: "weekday", nth, day }, end };
+    }
+  }
+}
+
+export function formatRule(rule: RepeatRule): string {
+  const parts = [`FREQ=${rule.freq.toUpperCase()}`];
+  if (rule.interval > 1) parts.push(`INTERVAL=${rule.interval}`);
+  if (rule.freq === "weekly") parts.push(`BYDAY=${rule.days.join(",")}`);
+  if (rule.freq === "monthly" && rule.on.kind === "weekday") {
+    parts.push(`BYDAY=${rule.on.nth}${rule.on.day}`);
+  }
+  if (rule.end.kind === "count") parts.push(`COUNT=${rule.end.count}`);
+  if (rule.end.kind === "until") parts.push(`UNTIL=${compact(rule.end.until)}`);
+  return `RRULE:${parts.join(";")}`;
+}
+
+/** An EXDATE or RDATE line as instants (timed values) and local dates (all-day values); null if malformed. */
+export function parseDateList(
+  line: string,
+  seriesZone: TimeZoneId,
+): (Instant | LocalDate)[] | null {
+  const [head, values] = splitOnce(line, ":");
+  const [name, ...params] = (head ?? "").split(";");
+  if ((name !== "EXDATE" && name !== "RDATE") || !values) return null;
+
+  let zoneId: TimeZoneId = seriesZone;
+  for (const param of params) {
+    const [key, value] = splitOnce(param, "=");
+    if (key === "TZID") {
+      const parsed = TimeZoneIdSchema.safeParse(value);
+      if (!parsed.success) return null;
+      zoneId = parsed.data;
+    } else if (!(key === "VALUE" && (value === "DATE" || value === "DATE-TIME"))) {
+      return null;
+    }
+  }
+
+  const result: (Instant | LocalDate)[] = [];
+  for (const value of values.split(",")) {
+    const parsed = parseValue(value, zoneId);
+    if (parsed === null) return null;
+    result.push(parsed);
+  }
+  return result;
+}
+
+function parseEnd(count: string | undefined, until: string | undefined, start: EventTiming) {
+  if (count !== undefined && until !== undefined) return null;
+  if (count !== undefined) {
+    const n = parsePositiveInt(count);
+    return n === null ? null : ({ kind: "count", count: n } as const);
+  }
+  if (until === undefined) return { kind: "never" } as const;
+
+  const zoneId = start.kind === "timed" ? start.timeZone : null;
+  const parsed = parseValue(until, zoneId, true);
+  // An all-day series ends on a date; a timed series on an instant.
+  if (parsed === null || (zoneId === null) !== LocalDateSchema.safeParse(parsed).success)
+    return null;
+  return { kind: "until", until: parsed } as const;
+}
+
+/**
+ * `YYYYMMDD` (a date), `YYYYMMDDTHHMMSSZ` (an instant) or `YYYYMMDDTHHMMSS` (wall time in `zone`).
+ * With `endOfDay`, a date in a timed series becomes 23:59:59 local, so UNTIL stays inclusive.
+ */
+function parseValue(value: string, zone: TimeZoneId | null, endOfDay = false) {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s, utc] = m;
+  const date = LocalDateSchema.safeParse(`${y}-${mo}-${d}`);
+  if (!date.success) return null;
+  if (h === undefined) {
+    return endOfDay && zone ? wallTimeToInstant(date.data, 23, 59, 59, zone) : date.data;
+  }
+  if (Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return null;
+  if (utc) return InstantSchema.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
+  return zone ? wallTimeToInstant(date.data, Number(h), Number(mi), Number(s), zone) : null;
+}
+
+/** shortcut: a wall time inside a DST gap resolves an hour early and an ambiguous one to one of its two instants; upgrade if exceptions at those times matter. */
+function wallTimeToInstant(date: LocalDate, h: number, mi: number, s: number, zone: TimeZoneId) {
+  const [y = 0, mo = 0, d = 0] = date.split("-").map(Number);
+  const wall = utcMs(y, mo, d, h, mi, s);
+  const guess = wall - zoneOffsetMs(wall, zone);
+  return InstantSchema.parse(
+    new Date(wall - zoneOffsetMs(guess, zone)).toISOString().replace(".000Z", "Z"),
+  );
+}
+
+function compact(value: Instant | LocalDate): string {
+  return value.replace(/[-:]/g, "").replace(/\.\d+/, "");
+}
+
+function weekdayOfStart(start: EventTiming): Weekday {
+  const date =
+    start.kind === "timed" ? localDateAt(Date.parse(start.start), start.timeZone) : start.startDate;
+  // getUTCDay: 0 = Sunday.
+  return WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+}
+
+const isWeekday = (value: string): value is Weekday =>
+  (WEEKDAYS as readonly string[]).includes(value);
+
+function parsePositiveInt(value: string): number | null {
+  const n = /^\d+$/.test(value) ? Number(value) : 0;
+  return n >= 1 ? n : null;
+}
+
+function splitOnce(text: string, separator: string): [string, string | undefined] {
+  const i = text.indexOf(separator);
+  return i < 0 ? [text, undefined] : [text.slice(0, i), text.slice(i + 1)];
+}
