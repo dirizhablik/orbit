@@ -1,6 +1,6 @@
 import { resolveAreaId } from "@/modules/integrations/domain/areas";
 import type { CalendarSource } from "@/modules/integrations/domain/calendar-connection";
-import type { StoredEvent, StoredTask } from "@/modules/integrations/domain/synced-items";
+import type { StoredTask } from "@/modules/integrations/domain/synced-items";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   LocalDateSchema,
@@ -13,8 +13,12 @@ import {
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import { isOpenTask } from "@/modules/tasks/domain";
-import { eventInstantRange } from "./event";
+import { eventInstantRange, type EventTiming } from "./event";
 import { addDays } from "./navigation";
+import { occurrences } from "./recurrence";
+import type { EventOrigin, StoredEvent } from "./stored-event";
+
+type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };
 
 /** How an item sits in time: an instant range, all-day local dates (end exclusive), or a due. */
 export type CalendarTiming =
@@ -22,17 +26,16 @@ export type CalendarTiming =
   | { kind: "all_day"; startDate: LocalDate; endDate: LocalDate }
   | { kind: "due"; at: Instant | null; date: LocalDate };
 
-/** One thing on the calendar: a synced event or a due task. */
+/** One thing on the calendar: an Orbit event or a due task. */
 export interface CalendarItem {
   key: string;
   kind: "event" | "due";
   title: string;
   timing: CalendarTiming;
   lifeAreaId: LifeAreaId | null;
-  source: "google" | "canvas";
-  /** The calendar's name; "Canvas" for Canvas. */
-  sourceName: string;
-  /** The calendar's own color (#rrggbb), for items without an area. */
+  /** Where an imported item came from; null for events made in Orbit. */
+  origin: { provider: "google" | "canvas"; calendarName: string } | null;
+  /** The origin calendar's color (#rrggbb) while that source still exists, for items without an area. */
   sourceColor: string | null;
   location: string | null;
   notes: string | null;
@@ -51,17 +54,15 @@ export interface CalendarDay {
   due: CalendarItem[];
 }
 
-const nameOf = (source: CalendarSource, event?: StoredEvent) =>
-  event?.source === "google" ? source.name : "Canvas";
-
 /**
- * Lays synced events and due tasks out on the local days `[from, to)` in `zone`.
- * Cancelled events and closed tasks are dropped, as is anything from a calendar
- * that isn't included. A shared invite on several calendars (same iCalUID and
- * start) shows once, from the first included calendar in `sources` order.
+ * Lays Orbit's events (series expanded in the viewer's `zone`) and due tasks out on the local
+ * days `[from, to)`. Cancelled exceptions and closed tasks are dropped; tasks from a calendar that
+ * isn't included are too. A series occurrence replaced by an exception (`exceptionKeys`) is hidden.
  */
 export function buildCalendar(input: {
-  events: readonly StoredEvent[];
+  events: readonly EventWithOrigin[];
+  series: readonly EventWithOrigin[];
+  exceptionKeys: readonly { recurringEventId: string; originalStart: string }[];
   tasks: readonly StoredTask[];
   sources: readonly CalendarSource[];
   areas: readonly LifeArea[];
@@ -76,7 +77,7 @@ export function buildCalendar(input: {
   const included = new Map(
     input.sources
       .filter((source) => source.included)
-      .map((source, order) => [source.id as string, { source, order }]),
+      .map((source) => [source.id as string, { source }]),
   );
 
   const days = localDates(input.from, input.to).map((date) => ({
@@ -88,37 +89,25 @@ export function buildCalendar(input: {
   }));
   const dayOf = new Map(days.map((entry) => [entry.day.date as string, entry.day]));
 
-  // Recurring instances share an iCalUID (singleEvents=true), so dedupe per occurrence.
-  const seen = new Set<string>();
-  const events = input.events
-    .flatMap((event) => {
-      const found = included.get(event.calendarSourceId);
-      return found && !event.cancelled ? [{ event, ...found }] : [];
-    })
-    .sort((a, b) => a.order - b.order)
-    .filter(({ event }) => {
-      if (event.icalUid === null) return true;
-      const t = event.timing;
-      const key = `${event.icalUid} ${t.kind === "timed" ? Date.parse(t.start) : t.startDate}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-
-  for (const { event, source } of events) {
-    const t = event.timing;
+  const colorOf = (origin: EventOrigin | null) =>
+    input.sources.find((source) => source.id === origin?.calendarSourceId)?.color ?? null;
+  const place = (
+    key: string,
+    event: EventWithOrigin,
+    t: EventTiming,
+    origin: EventOrigin | null,
+  ) => {
     const item: CalendarItem = {
-      key: `event:${event.id}`,
+      key,
       kind: "event",
       title: event.title,
       timing:
         t.kind === "timed"
           ? { kind: "timed", start: t.start, end: t.end }
           : { kind: "all_day", startDate: t.startDate, endDate: t.endDate },
-      lifeAreaId: resolveAreaId(event.title, source, areas),
-      source: event.source,
-      sourceName: nameOf(source, event),
-      sourceColor: source.color,
+      lifeAreaId: event.lifeAreaId,
+      origin: origin && { provider: origin.provider, calendarName: origin.calendarName },
+      sourceColor: colorOf(origin),
       location: event.location,
       notes: event.notes,
       busy: event.busy,
@@ -127,6 +116,32 @@ export function buildCalendar(input: {
     const range = eventInstantRange(t, zone);
     for (const { day, range: dayRange } of days) {
       if (rangesOverlap(range, dayRange)) (t.kind === "timed" ? day.timed : day.allDay).push(item);
+    }
+  };
+
+  const replaced = new Set(
+    input.exceptionKeys.map((k) => `${k.recurringEventId} ${k.originalStart}`),
+  );
+  const seriesById = new Map(input.series.map((s) => [s.id as string, s]));
+  const fullRange = {
+    start: localMidnightInstant(input.from, zone),
+    end: localMidnightInstant(input.to, zone),
+  };
+  for (const event of input.events) {
+    if (event.cancelled) continue;
+    const seriesId = event.recurringEventId;
+    if (seriesId === null || event.originalStart === null) {
+      place(`event:${event.id}`, event, event.timing, event.origin);
+    } else {
+      const origin = event.origin ?? seriesById.get(seriesId)?.origin ?? null;
+      place(`event:${seriesId}:${event.originalStart}`, event, event.timing, origin);
+    }
+  }
+  for (const series of input.series) {
+    if (series.rule === null) continue;
+    for (const o of occurrences({ timing: series.timing, rule: series.rule }, fullRange, zone)) {
+      if (replaced.has(`${series.id} ${o.originalStart}`)) continue;
+      place(`event:${series.id}:${o.originalStart}`, series, o.timing, series.origin);
     }
   }
 
@@ -144,8 +159,7 @@ export function buildCalendar(input: {
       title: task.title,
       timing: { kind: "due", at, date },
       lifeAreaId: resolveAreaId(task.title, found.source, areas),
-      source: "canvas",
-      sourceName: "Canvas",
+      origin: { provider: "canvas", calendarName: "Canvas" },
       sourceColor: found.source.color,
       location: null,
       notes: null,

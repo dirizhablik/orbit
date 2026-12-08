@@ -4,8 +4,13 @@ import type {
   CalendarSourceRepository,
   CanvasFeedClient,
   ConnectionRepository,
+  EventRepository,
   GoogleCalendar,
   GoogleCalendarClient,
+  ImportKey,
+  ImportRecord,
+  ImportRepository,
+  ImportWrite,
   SecretStore,
   SyncOutcome,
   SyncedItemRepository,
@@ -15,21 +20,23 @@ import type {
   CanvasIcalItem,
   Connection,
   Provider,
-  StoredEvent,
   StoredTask,
-  SyncedEventDraft,
   SyncedTaskDraft,
 } from "@/modules/integrations/domain";
+import { eventInstantRange } from "@/modules/events/domain/event";
+import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type {
   CalendarConnectionId,
   CalendarSourceId,
   EventId,
   Instant,
   InstantRange,
+  LifeAreaId,
   TaskId,
+  TimeZoneId,
   UserId,
 } from "@/modules/shared/domain";
-import { FakeLifeAreaRepository, FakeProfileRepository } from "./fakes";
+import { FakeLifeAreaRepository, FakeProfileRepository, NOW } from "./fakes";
 
 const uuid = <T>() => crypto.randomUUID() as T;
 
@@ -156,63 +163,16 @@ export class FakeCalendarSourceRepository implements CalendarSourceRepository {
 
 type Owned<T> = T & { ownerId: UserId };
 
-/** `upcoming` mirrors the adapter's rule: starts (or is due) at or after `now`. */
-function upcoming(
-  item: { timing?: SyncedEventDraft["timing"]; due?: SyncedTaskDraft["due"] },
-  now: Instant,
-) {
-  const today = now.slice(0, 10);
-  if (item.timing) {
-    return item.timing.kind === "timed"
-      ? Date.parse(item.timing.start) >= Date.parse(now)
-      : item.timing.startDate >= today;
-  }
-  if (!item.due) return false;
-  return item.due.kind === "instant"
-    ? Date.parse(item.due.at) >= Date.parse(now)
-    : item.due.date >= today;
+/** `upcoming` mirrors the adapter's rule: due at or after `now`. */
+function upcoming(due: SyncedTaskDraft["due"], now: Instant) {
+  if (!due) return false;
+  return due.kind === "instant"
+    ? Date.parse(due.at) >= Date.parse(now)
+    : due.date >= now.slice(0, 10);
 }
 
 export class FakeSyncedItemRepository implements SyncedItemRepository {
-  events: Owned<StoredEvent>[] = [];
   tasks: Owned<StoredTask>[] = [];
-
-  async upsertEvents(
-    ownerId: UserId,
-    source: CalendarSource,
-    drafts: SyncedEventDraft[],
-    _now: Instant,
-  ) {
-    for (const draft of drafts) {
-      const existing = this.events.find(
-        (e) =>
-          e.ownerId === ownerId &&
-          e.calendarSourceId === source.id &&
-          e.externalId === draft.externalId,
-      );
-      if (existing) Object.assign(existing, draft);
-      else
-        this.events.push({
-          ...draft,
-          id: uuid<EventId>(),
-          ownerId,
-          calendarSourceId: source.id,
-          source: source.externalId === "feed" ? "canvas" : "google",
-        });
-    }
-    return drafts.length;
-  }
-
-  async cancelEvents(ownerId: UserId, sourceId: CalendarSourceId, externalIds: string[]) {
-    const hits = this.events.filter(
-      (e) =>
-        e.ownerId === ownerId &&
-        e.calendarSourceId === sourceId &&
-        externalIds.includes(e.externalId),
-    );
-    hits.forEach((e) => (e.cancelled = true));
-    return hits.length;
-  }
 
   async upsertTasks(
     ownerId: UserId,
@@ -246,49 +206,23 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
     keepExternalIds: string[],
     now: Instant,
   ) {
-    const doomed = (item: Owned<StoredEvent> | Owned<StoredTask>) =>
-      item.ownerId === ownerId &&
-      item.calendarSourceId === sourceId &&
-      !keepExternalIds.includes(item.externalId) &&
-      upcoming(item, now);
-    const before = this.events.length + this.tasks.length;
-    this.events = this.events.filter((e) => !doomed(e));
-    this.tasks = this.tasks.filter((t) => !doomed(t));
-    return before - this.events.length - this.tasks.length;
-  }
-
-  async deleteEventsMissingInRange(
-    ownerId: UserId,
-    sourceId: CalendarSourceId,
-    keepExternalIds: string[],
-    range: InstantRange,
-  ) {
-    const [start, end] = [Date.parse(range.start), Date.parse(range.end)];
-    // shortcut: all-day events count as UTC days; the adapter uses the real rule.
-    const span = ({ timing: t }: StoredEvent): [number, number] =>
-      t.kind === "timed"
-        ? [Date.parse(t.start), Date.parse(t.end)]
-        : [Date.parse(t.startDate), Date.parse(t.endDate)];
-    const doomed = (e: Owned<StoredEvent>) => {
-      const [s, f] = span(e);
-      return (
-        e.ownerId === ownerId &&
-        e.calendarSourceId === sourceId &&
-        !keepExternalIds.includes(e.externalId) &&
-        s < end &&
-        f > start
-      );
-    };
-    const before = this.events.length;
-    this.events = this.events.filter((e) => !doomed(e));
-    return before - this.events.length;
+    const before = this.tasks.length;
+    this.tasks = this.tasks.filter(
+      (t) =>
+        !(
+          t.ownerId === ownerId &&
+          t.calendarSourceId === sourceId &&
+          !keepExternalIds.includes(t.externalId) &&
+          upcoming(t.due, now)
+        ),
+    );
+    return before - this.tasks.length;
   }
 
   async deleteBySource(ownerId: UserId, sourceId: CalendarSourceId) {
-    const keep = (item: Owned<{ calendarSourceId: CalendarSourceId }>) =>
-      !(item.ownerId === ownerId && item.calendarSourceId === sourceId);
-    this.events = this.events.filter(keep);
-    this.tasks = this.tasks.filter(keep);
+    this.tasks = this.tasks.filter(
+      (t) => !(t.ownerId === ownerId && t.calendarSourceId === sourceId),
+    );
   }
 
   // shortcut: ignores the range; buildCalendar places items on days anyway.
@@ -297,11 +231,255 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
   }
 
   async listAll(ownerId: UserId) {
+    return { tasks: this.tasks.filter((t) => t.ownerId === ownerId) };
+  }
+}
+
+type ImportRow = Owned<ImportRecord> & {
+  calendarSourceId: CalendarSourceId | null;
+  calendarName: string;
+};
+
+/** Mirrors `import_events`: replace, drop already-seen keys, insert, record. */
+export class FakeImportRepository implements ImportRepository {
+  rows: ImportRow[] = [];
+  commits: Array<{ events: NewEvent[]; imports: ImportWrite[]; replace: EventId[] }> = [];
+  /** The database's clock: `imported_at`, `created_at` and `updated_at`. */
+  clock: Instant = NOW;
+
+  constructor(private readonly events: FakeEventRepository) {}
+
+  async seen(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    externalIds: string[],
+  ) {
+    return new Map(
+      this.rows
+        .filter(
+          (r) =>
+            r.ownerId === ownerId &&
+            r.provider === calendar.provider &&
+            r.calendarExternalId === calendar.calendarExternalId &&
+            externalIds.includes(r.externalId),
+        )
+        .map((r): [string, ImportRecord] => [r.externalId, r]),
+    );
+  }
+
+  async seenIcalUids(ownerId: UserId, icalUids: string[], exceptCalendarExternalId: string) {
+    return new Set(
+      this.rows
+        .filter(
+          (r) =>
+            r.ownerId === ownerId &&
+            r.calendarExternalId !== exceptCalendarExternalId &&
+            r.icalUid !== null &&
+            icalUids.includes(r.icalUid),
+        )
+        .map((r) => r.icalUid!),
+    );
+  }
+
+  async commit(
+    ownerId: UserId,
+    batch: { events: NewEvent[]; imports: ImportWrite[]; replace: EventId[] },
+  ) {
+    this.commits.push(batch);
+    for (const id of batch.replace) {
+      const event = this.events.rows.find((e) => e.ownerId === ownerId && e.id === id);
+      const canvas = this.rows.some(
+        (r) => r.ownerId === ownerId && r.eventId === id && r.provider === "canvas",
+      );
+      if (event && canvas && event.updatedAt === event.createdAt) this.events.delete(ownerId, id);
+    }
+    const isSeen = (w: ImportWrite) =>
+      this.rows.some(
+        (r) =>
+          r.ownerId === ownerId &&
+          r.provider === w.provider &&
+          r.calendarExternalId === w.calendarExternalId &&
+          r.externalId === w.externalId,
+      );
+    const dropped = new Set(batch.imports.filter(isSeen).flatMap((w) => w.eventId ?? []));
+    // An exception for an original start its stored series already has.
+    for (const e of batch.events) {
+      const taken = this.events.rows.some(
+        (x) =>
+          x.ownerId === ownerId &&
+          e.recurringEventId !== null &&
+          x.recurringEventId === e.recurringEventId &&
+          x.originalStart === e.originalStart,
+      );
+      if (taken) dropped.add(e.id);
+    }
+    const inserted = batch.events.filter(
+      (e) =>
+        !dropped.has(e.id) && !(e.recurringEventId !== null && dropped.has(e.recurringEventId)),
+    );
+    for (const event of inserted) {
+      this.events.rows.push({
+        ...event,
+        ownerId,
+        createdAt: this.clock,
+        updatedAt: this.clock,
+      });
+    }
+    for (const write of batch.imports.filter((w) => !isSeen(w))) {
+      const eventId = write.eventId !== null && !dropped.has(write.eventId) ? write.eventId : null;
+      this.rows.push({ ...write, eventId, ownerId, importedAt: this.clock });
+    }
+    return inserted.length;
+  }
+
+  async listAll(ownerId: UserId) {
+    return this.rows
+      .filter((r) => r.ownerId === ownerId)
+      .map(({ ownerId: _owner, calendarSourceId: _source, ...record }) => record);
+  }
+
+  async relinkSource(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    calendarSourceId: CalendarSourceId,
+  ) {
+    for (const row of this.rows) {
+      if (
+        row.ownerId === ownerId &&
+        row.provider === calendar.provider &&
+        row.calendarExternalId === calendar.calendarExternalId &&
+        row.calendarSourceId === null
+      ) {
+        row.calendarSourceId = calendarSourceId;
+      }
+    }
+  }
+}
+
+export class FakeEventRepository implements EventRepository {
+  rows: Owned<StoredEvent>[] = [];
+  imports: FakeImportRepository | null = null;
+  setAreasCalls: Array<{ id: EventId; lifeAreaId: LifeAreaId | null }[]> = [];
+
+  /** Deletes like the database: its exceptions cascade, its imports rows keep a null event. */
+  delete(ownerId: UserId, id: EventId) {
+    this.rows = this.rows.filter(
+      (e) => !(e.ownerId === ownerId && (e.id === id || e.recurringEventId === id)),
+    );
+    for (const row of this.imports?.rows ?? []) {
+      if (row.ownerId === ownerId && row.eventId === id) row.eventId = null;
+    }
+  }
+
+  async listRange(ownerId: UserId, range: InstantRange) {
+    const mine = this.rows.filter((e) => e.ownerId === ownerId);
+    const withOrigin = (event: Owned<StoredEvent>) => {
+      const row = this.imports?.rows.find((r) => r.ownerId === ownerId && r.eventId === event.id);
+      const origin: EventOrigin | null = row
+        ? {
+            provider: row.provider,
+            calendarName: row.calendarName,
+            calendarSourceId: row.calendarSourceId,
+          }
+        : null;
+      return { ...event, origin };
+    };
+    // shortcut: all-day events count as UTC days; the adapter widens and the caller trims.
+    const span = (e: StoredEvent) => {
+      const { start, end } = eventInstantRange(e.timing, "UTC" as TimeZoneId);
+      return { start: Date.parse(start), end: Date.parse(end) };
+    };
+    const [from, to] = [Date.parse(range.start), Date.parse(range.end)];
+    const events = mine.filter((e) => {
+      const s = span(e);
+      return e.rule === null && s.start < to && s.end > from;
+    });
+    const series = mine.filter((e) => e.rule !== null && span(e).start < to);
+    const seriesIds = new Set(series.map((s) => s.id));
     return {
-      events: this.events.filter((e) => e.ownerId === ownerId),
-      tasks: this.tasks.filter((t) => t.ownerId === ownerId),
+      events: events.map(withOrigin),
+      series: series.map(withOrigin),
+      exceptionKeys: mine.flatMap((e) =>
+        e.recurringEventId !== null && seriesIds.has(e.recurringEventId) && e.originalStart
+          ? [{ recurringEventId: e.recurringEventId, originalStart: e.originalStart }]
+          : [],
+      ),
     };
   }
+
+  async listAll(ownerId: UserId) {
+    return this.rows.filter((e) => e.ownerId === ownerId);
+  }
+
+  async listAutoArea(ownerId: UserId, calendarSourceId: CalendarSourceId) {
+    const ids = new Set(
+      (this.imports?.rows ?? [])
+        .filter((r) => r.ownerId === ownerId && r.calendarSourceId === calendarSourceId)
+        .flatMap((r) => r.eventId ?? []),
+    );
+    return this.rows
+      .filter((e) => e.ownerId === ownerId && ids.has(e.id) && !e.areaSetByUser)
+      .map(({ id, title, lifeAreaId }) => ({ id, title, lifeAreaId }));
+  }
+
+  async setAreas(ownerId: UserId, updates: { id: EventId; lifeAreaId: LifeAreaId | null }[]) {
+    this.setAreasCalls.push(updates);
+    for (const { id, lifeAreaId } of updates) {
+      const event = this.rows.find((e) => e.ownerId === ownerId && e.id === id);
+      if (event && !event.areaSetByUser) event.lifeAreaId = lifeAreaId;
+    }
+  }
+
+  newId() {
+    return uuid<EventId>();
+  }
+}
+
+/** Stores one imported one-off, as a sync would have. */
+export async function seedImported(
+  deps: FakeIntegrationDeps,
+  source: CalendarSource,
+  externalId: string,
+  event: Partial<NewEvent> = {},
+): Promise<EventId> {
+  const id = deps.events.newId();
+  await deps.imports.commit(source.ownerId, {
+    events: [
+      {
+        id,
+        timing: {
+          kind: "timed",
+          start: "2026-12-06T15:00:00.000Z" as Instant,
+          end: "2026-12-06T16:00:00.000Z" as Instant,
+          timeZone: "UTC" as TimeZoneId,
+        },
+        title: "Lecture",
+        notes: null,
+        location: null,
+        busy: true,
+        cancelled: false,
+        lifeAreaId: null,
+        areaSetByUser: false,
+        rule: null,
+        recurringEventId: null,
+        originalStart: null,
+        ...event,
+      },
+    ],
+    imports: [
+      {
+        provider: source.externalId === "feed" ? "canvas" : "google",
+        calendarExternalId: source.externalId,
+        externalId,
+        icalUid: null,
+        calendarSourceId: source.id,
+        calendarName: source.name,
+        eventId: id,
+      },
+    ],
+    replace: [],
+  });
+  return id;
 }
 
 type EventsPage = { items: unknown[]; nextSyncToken: string };
@@ -311,6 +489,9 @@ export class FakeGoogleClient implements GoogleCalendarClient {
   calendars: GoogleCalendar[] = [];
   pages = new Map<string, Array<EventsPage | Error>>();
   listEventsCalls: Array<{ calendarId: string; query: unknown }> = [];
+  /** Scripted `events.instances` answers per series id, in order. */
+  instances = new Map<string, unknown[][]>();
+  listInstancesCalls: Array<{ calendarId: string; eventId: string; window: unknown }> = [];
   revoked: string[] = [];
   refreshToken = "refresh-1";
   email: string | null = "sam@example.com";
@@ -344,6 +525,18 @@ export class FakeGoogleClient implements GoogleCalendarClient {
     return next;
   }
 
+  async listInstances(
+    _accessToken: string,
+    calendarId: string,
+    eventId: string,
+    window: { timeMin: Instant; timeMax: Instant },
+  ) {
+    this.listInstancesCalls.push({ calendarId, eventId, window });
+    const next = this.instances.get(eventId)?.shift();
+    if (!next) throw new Error(`no scripted instances for ${eventId}`);
+    return next;
+  }
+
   async revoke(refreshToken: string) {
     if (this.revokeError) throw this.revokeError;
     this.revoked.push(refreshToken);
@@ -368,11 +561,16 @@ export class FakeCanvasClient implements CanvasFeedClient {
 
 /** Every integration port, wired so deleting a connection cascades like the database. */
 export function makeIntegrationDeps() {
+  const events = new FakeEventRepository();
+  const imports = new FakeImportRepository(events);
+  events.imports = imports;
   const deps = {
     connections: new FakeConnectionRepository(),
     secrets: new FakeSecretStore(),
     sources: new FakeCalendarSourceRepository(),
     items: new FakeSyncedItemRepository(),
+    events,
+    imports,
     google: new FakeGoogleClient(),
     canvas: new FakeCanvasClient(),
     areas: new FakeLifeAreaRepository(),
@@ -384,7 +582,15 @@ export function makeIntegrationDeps() {
       (s) => s.ownerId === ownerId && s.connectionId === connectionId,
     );
     deps.sources.rows = deps.sources.rows.filter((s) => !gone.includes(s));
-    for (const source of gone) void deps.items.deleteBySource(ownerId, source.id);
+    for (const source of gone) {
+      void deps.items.deleteBySource(ownerId, source.id);
+      // imports.calendar_source_id is `on delete set null`; events and imports rows stay.
+      for (const row of deps.imports.rows) {
+        if (row.ownerId === ownerId && row.calendarSourceId === source.id) {
+          row.calendarSourceId = null;
+        }
+      }
+    }
   };
   return deps;
 }

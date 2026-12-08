@@ -1,11 +1,14 @@
+import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
 import type {
   CalendarConnectionId,
   CalendarSourceId,
+  EventId,
   Instant,
   InstantRange,
   LifeAreaId,
+  LocalDate,
   TimeZoneId,
   UserId,
 } from "@/modules/shared/domain";
@@ -15,11 +18,12 @@ import type {
   Connection,
   ConnectionStatus,
   Provider,
-  StoredEvent,
   StoredTask,
-  SyncedEventDraft,
   SyncedTaskDraft,
 } from "../domain";
+import type { ImportKey, ImportRecord, ListedImport } from "../domain/imports";
+
+export type { ImportKey, ImportRecord, ListedImport };
 
 /** A provider failure, carried as a code only: never titles, URLs or tokens. */
 export class IntegrationError extends Error {
@@ -93,22 +97,10 @@ export interface CalendarSourceRepository {
 }
 
 /**
- * Upserts write only source-owned columns; a task's `status` is never written by a sync.
- * Counts are the rows changed.
+ * Synced tasks (events are Orbit's own: `EventRepository`). Upserts write only source-owned
+ * columns; a task's `status` is never written by a sync. Counts are the rows changed.
  */
 export interface SyncedItemRepository {
-  upsertEvents(
-    ownerId: UserId,
-    source: CalendarSource,
-    drafts: SyncedEventDraft[],
-    now: Instant,
-  ): Promise<number>;
-  cancelEvents(
-    ownerId: UserId,
-    sourceId: CalendarSourceId,
-    externalIds: string[],
-    now: Instant,
-  ): Promise<number>;
   upsertTasks(
     ownerId: UserId,
     source: CalendarSource,
@@ -122,20 +114,74 @@ export interface SyncedItemRepository {
     keepExternalIds: string[],
     now: Instant,
   ): Promise<number>;
-  /** Deletes the source's events overlapping `range` whose external id is not in `keepExternalIds`. */
-  deleteEventsMissingInRange(
-    ownerId: UserId,
-    sourceId: CalendarSourceId,
-    keepExternalIds: string[],
-    range: InstantRange,
-  ): Promise<number>;
   deleteBySource(ownerId: UserId, sourceId: CalendarSourceId): Promise<void>;
+  listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: StoredTask[] }>;
+  /** Every synced task of the owner, whatever its dates (for the export). */
+  listAll(ownerId: UserId): Promise<{ tasks: StoredTask[] }>;
+}
+
+type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };
+
+export interface EventRepository {
+  /**
+   * One-offs and exceptions whose own timing overlaps `range`; series whose own start is before
+   * `range.end` (the rule decides later); and every exception key (series id + original start) of
+   * those series. With each event, its origin.
+   */
   listRange(
     ownerId: UserId,
     range: InstantRange,
-  ): Promise<{ events: StoredEvent[]; tasks: StoredTask[] }>;
-  /** Every synced item of the owner, whatever its dates (for the export). */
-  listAll(ownerId: UserId): Promise<{ events: StoredEvent[]; tasks: StoredTask[] }>;
+  ): Promise<{
+    events: EventWithOrigin[];
+    series: EventWithOrigin[];
+    exceptionKeys: { recurringEventId: EventId; originalStart: Instant | LocalDate }[];
+  }>;
+  listAll(ownerId: UserId): Promise<StoredEvent[]>;
+  /** Imported events of a calendar whose area the developer hasn't set. */
+  listAutoArea(
+    ownerId: UserId,
+    calendarSourceId: CalendarSourceId,
+  ): Promise<Pick<StoredEvent, "id" | "title" | "lifeAreaId">[]>;
+  setAreas(
+    ownerId: UserId,
+    updates: { id: EventId; lifeAreaId: LifeAreaId | null }[],
+  ): Promise<void>;
+  /** crypto.randomUUID, so exceptions can reference a series in one batch. */
+  newId(): EventId;
+}
+
+export interface ImportWrite extends ImportKey {
+  icalUid: string | null;
+  calendarSourceId: CalendarSourceId;
+  calendarName: string;
+  eventId: EventId | null;
+}
+
+export interface ImportRepository {
+  /** The records among `externalIds` for one calendar. */
+  seen(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    externalIds: string[],
+  ): Promise<Map<string, ImportRecord>>;
+  /** iCalUIDs already imported from any other calendar of the owner. */
+  seenIcalUids(
+    ownerId: UserId,
+    icalUids: string[],
+    exceptCalendarExternalId: string,
+  ): Promise<Set<string>>;
+  /** `import_events` in one transaction. Returns events inserted. */
+  commit(
+    ownerId: UserId,
+    batch: { events: NewEvent[]; imports: ImportWrite[]; replace: EventId[] },
+  ): Promise<number>;
+  listAll(ownerId: UserId): Promise<ListedImport[]>;
+  /** Points one calendar's unlinked imports (left by a disconnect) at its new source. */
+  relinkSource(
+    ownerId: UserId,
+    calendar: Pick<ImportKey, "provider" | "calendarExternalId">,
+    calendarSourceId: CalendarSourceId,
+  ): Promise<void>;
 }
 
 export interface GoogleCalendar {
@@ -165,6 +211,13 @@ export interface GoogleCalendarClient {
     calendarId: string,
     query: { syncToken: string } | { timeMin: Instant; timeMax: Instant },
   ): Promise<{ items: unknown[]; nextSyncToken: string }>;
+  /** Every instance of one recurring event inside the window, raw. */
+  listInstances(
+    accessToken: string,
+    calendarId: string,
+    eventId: string,
+    window: { timeMin: Instant; timeMax: Instant },
+  ): Promise<unknown[]>;
   revoke(refreshToken: string): Promise<void>;
 }
 
@@ -183,6 +236,8 @@ export interface IntegrationDeps {
   secrets: SecretStore;
   sources: CalendarSourceRepository;
   items: SyncedItemRepository;
+  events: EventRepository;
+  imports: ImportRepository;
   google: GoogleCalendarClient;
   canvas: CanvasFeedClient;
   areas: LifeAreaRepository;

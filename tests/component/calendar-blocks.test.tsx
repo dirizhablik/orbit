@@ -20,8 +20,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
     end: "2026-12-07T17:30:00.000Z" as Instant, // 12:30
   },
   lifeAreaId: null,
-  source: "google",
-  sourceName: "Classes",
+  origin: { provider: "google", calendarName: "Classes" },
   sourceColor: null,
   location: null,
   notes: null,
@@ -130,10 +129,10 @@ describe("EventBlock", () => {
 });
 
 describe("EventPanel", () => {
-  it('the panel for a Google event shows the lock line and "Google Calendar · Classes"', () => {
+  it('the panel for a Google event says "Google Calendar · Classes" and has no "Change it there"', () => {
     render(<EventPanel item={item()} areaName="School" timeFormat="12h" zone={ZONE} />);
-    expect(screen.getByText("Set by Google Calendar. Change it there.")).toBeInTheDocument();
     expect(screen.getByText("Google Calendar · Classes")).toBeInTheDocument();
+    expect(screen.queryByText(/Change it there/)).not.toBeInTheDocument();
     expect(screen.getByText("9am to 12:30pm")).toBeInTheDocument();
     expect(screen.getByText("Monday, Dec 7")).toBeInTheDocument();
   });
@@ -160,8 +159,7 @@ describe("EventPanel", () => {
     const due = item({
       kind: "due",
       title: "Problem set 6",
-      source: "canvas",
-      sourceName: "Canvas",
+      origin: { provider: "canvas", calendarName: "Canvas" },
       timing: {
         kind: "due",
         at: "2026-12-12T04:59:00.000Z" as Instant,
@@ -169,8 +167,15 @@ describe("EventPanel", () => {
       },
     });
     render(<EventPanel item={due} areaName={null} timeFormat="24h" zone={ZONE} />);
-    expect(screen.getByText("Set by Canvas. Change it there.")).toBeInTheDocument();
     expect(screen.getByText("Canvas")).toBeInTheDocument();
+    expect(screen.queryByText(/Change it there/)).not.toBeInTheDocument();
     expect(screen.getByText("Due 23:59")).toBeInTheDocument();
+  });
+
+  it("an Orbit-made event has no From line", () => {
+    render(
+      <EventPanel item={item({ origin: null })} areaName={null} timeFormat="12h" zone={ZONE} />,
+    );
+    expect(screen.queryByText("From")).not.toBeInTheDocument();
   });
 });

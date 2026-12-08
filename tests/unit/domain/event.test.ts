@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  EventSourceSchema,
-  EventTimingSchema,
-  RecurrenceSchema,
-  blocksTime,
-  eventInstantRange,
-} from "@/modules/events/domain";
+import { EventTimingSchema, eventInstantRange } from "@/modules/events/domain";
 import { zone } from "../fixtures";
 
 describe("event timing", () => {
@@ -43,31 +37,5 @@ describe("event timing", () => {
     });
     // The DST-start day is 23 hours long.
     expect((Date.parse(range.end) - Date.parse(range.start)) / 3_600_000).toBe(23);
-  });
-});
-
-describe("recurrence and source", () => {
-  it("accepts RFC 5545 recurrence lines and rejects arbitrary text", () => {
-    expect(RecurrenceSchema.safeParse({ lines: ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE"] }).success).toBe(
-      true,
-    );
-    expect(
-      RecurrenceSchema.safeParse({ lines: ["EXDATE;TZID=America/New_York:20260316T090000"] })
-        .success,
-    ).toBe(true);
-    expect(RecurrenceSchema.safeParse({ lines: ["every monday"] }).success).toBe(false);
-    expect(RecurrenceSchema.safeParse({ lines: [] }).success).toBe(false);
-  });
-
-  it("requires provider identity for external events", () => {
-    expect(EventSourceSchema.safeParse({ provider: "google" }).success).toBe(false);
-    expect(EventSourceSchema.safeParse({ provider: "orbit" }).success).toBe(true);
-  });
-
-  it("blocks time only for busy or tentative, non-cancelled events", () => {
-    expect(blocksTime({ availability: "busy", status: "confirmed" })).toBe(true);
-    expect(blocksTime({ availability: "tentative", status: "tentative" })).toBe(true);
-    expect(blocksTime({ availability: "free", status: "confirmed" })).toBe(false);
-    expect(blocksTime({ availability: "busy", status: "cancelled" })).toBe(false);
   });
 });

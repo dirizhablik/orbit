@@ -4,7 +4,7 @@ import type { Actor } from "@/modules/shared/application";
 import { LocalDateSchema } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
 import { FakeProfileRepository, newProfile, NOW, USER_ID } from "./fakes";
-import { makeIntegrationDeps, type FakeIntegrationDeps } from "./integrations-fakes";
+import { makeIntegrationDeps, seedImported, type FakeIntegrationDeps } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
 const date = (value: string) => LocalDateSchema.parse(value);
@@ -38,29 +38,15 @@ async function seedGoogle() {
   ]);
   for (const source of deps.sources.rows) {
     await deps.sources.update(USER_ID, source.id, { syncToken: "secret-token", etag: "etag" });
-    await deps.items.upsertEvents(
-      USER_ID,
-      source,
-      [
-        {
-          externalId: `ev-${source.externalId}`,
-          icalUid: null,
-          etag: null,
-          timing: {
-            kind: "timed",
-            start: instant("2026-12-04T15:00:00Z"),
-            end: instant("2026-12-04T16:00:00Z"),
-            timeZone: zone("America/New_York"),
-          },
-          title: `Event ${source.externalId}`,
-          notes: null,
-          location: null,
-          busy: true,
-          cancelled: false,
-        },
-      ],
-      NOW,
-    );
+    await seedImported(deps, source, `ev-${source.externalId}`, {
+      timing: {
+        kind: "timed",
+        start: instant("2026-12-04T15:00:00Z"),
+        end: instant("2026-12-04T16:00:00Z"),
+        timeZone: zone("America/New_York"),
+      },
+      title: `Event ${source.externalId}`,
+    });
   }
   return connection;
 }
@@ -123,9 +109,9 @@ describe("getCalendar", () => {
     expect(view.googleConnected).toBe(false);
   });
 
-  it("reads the profile-zone range; only included calendars", async () => {
+  it("getCalendar expands with the profile zone and returns origin for imported events", async () => {
     await seedGoogle();
-    const listRange = vi.spyOn(deps.items, "listRange");
+    const listRange = vi.spyOn(deps.events, "listRange");
 
     const view = await getCalendar(
       actor,
@@ -139,7 +125,35 @@ describe("getCalendar", () => {
       end: "2026-12-05T05:00:00.000Z",
     });
     expect(view.googleConnected).toBe(true);
-    expect(view.days[0]?.timed.map((i) => [i.title, i.sourceName])).toEqual([["Event on", "On"]]);
+    expect(view.days[0]?.timed.map((i) => [i.title, i.origin, i.sourceColor])).toEqual([
+      ["Event on", { provider: "google", calendarName: "On" }, "#111111"],
+      ["Event off", { provider: "google", calendarName: "Off" }, null],
+    ]);
+  });
+
+  it("expands a weekly series in the profile zone, keeping wall time across fall-back", async () => {
+    await seedGoogle();
+    const [on] = deps.sources.rows;
+    // Thursdays 09:00 New York (EDT, 13:00Z) from 2026-10-29; DST ends 2026-11-01.
+    await seedImported(deps, on!, "series", {
+      timing: {
+        kind: "timed",
+        start: instant("2026-10-29T13:00:00Z"),
+        end: instant("2026-10-29T14:00:00Z"),
+        timeZone: zone("America/New_York"),
+      },
+      title: "Lecture",
+      rule: { freq: "weekly", interval: 1, days: ["TH"], weekStart: "MO", end: { kind: "never" } },
+    });
+    const view = await getCalendar(
+      actor,
+      { from: date("2026-11-02"), to: date("2026-11-06") },
+      inWindow,
+      deps,
+    );
+    const hit = view.days.flatMap((d) => d.timed).find((i) => i.title === "Lecture");
+    expect(hit?.key).toBe("event:" + deps.events.rows.at(-1)!.id + ":2026-11-05T14:00:00Z");
+    expect(hit?.timing).toMatchObject({ start: "2026-11-05T14:00:00Z" }); // 09:00 EST
   });
 
   it("window notes appear only when Google is connected", async () => {

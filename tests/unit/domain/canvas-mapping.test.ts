@@ -54,10 +54,8 @@ describe("canvasItemToDraft", () => {
     };
     expect(canvasItemToDraft(item, chicago)).toEqual({
       kind: "event",
+      externalId: "event-calendar-event-70001",
       draft: {
-        externalId: "event-calendar-event-70001",
-        icalUid: "event-calendar-event-70001",
-        etag: null,
         timing: {
           kind: "timed",
           start: "2026-11-04T15:00:00Z",
@@ -68,7 +66,6 @@ describe("canvasItemToDraft", () => {
         notes: "Bring questions",
         location: null,
         busy: true,
-        cancelled: false,
       },
     });
   });

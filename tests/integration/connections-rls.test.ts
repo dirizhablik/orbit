@@ -49,9 +49,6 @@ async function seed(owner_id: string) {
     .from("events")
     .insert({
       owner_id,
-      source: "canvas",
-      calendar_source_id,
-      external_id: "e1",
       title: "Lecture",
       start_at: "2026-12-07T10:00:00Z",
       end_at: "2026-12-07T11:00:00Z",
@@ -88,7 +85,6 @@ describe("connections and synced items", () => {
     expect(own.error).toBeNull();
     const ev = await b.client.from("events").insert({
       owner_id: a.id,
-      source: "orbit",
       title: "x",
       start_date: "2026-12-07",
       end_date: "2026-12-08",
@@ -158,33 +154,18 @@ describe("connections and synced items", () => {
     expect(res.error?.code).toBe("23503");
   });
 
-  it("an event pointing at another user's calendar source is rejected", async () => {
+  it("an imports row pointing at another user's calendar source is rejected", async () => {
     const [a, b] = [await newUser("a"), await newUser("b")];
     const { calendar_source_id } = await seed(b.id);
-    const res = await a.client.from("events").insert({
+    const res = await a.client.from("imports").insert({
       owner_id: a.id,
-      source: "canvas",
+      provider: "google",
+      calendar_external_id: "cal-1",
+      calendar_name: "Main",
+      external_id: "e1",
       calendar_source_id,
-      external_id: "x",
-      title: "x",
-      start_date: "2026-12-07",
-      end_date: "2026-12-08",
     });
     expect(res.error?.code).toBe("23503");
-  });
-
-  it("a synced event without external_id is rejected", async () => {
-    const a = await newUser("a");
-    const { calendar_source_id } = await seed(a.id);
-    const res = await a.client.from("events").insert({
-      owner_id: a.id,
-      source: "canvas",
-      calendar_source_id,
-      title: "x",
-      start_date: "2026-12-07",
-      end_date: "2026-12-08",
-    });
-    expect(res.error?.code).toBe("23514");
   });
 
   it("deleting a life area nulls the event's area but keeps the row and owner", async () => {
@@ -205,7 +186,6 @@ describe("connections and synced items", () => {
       .from("events")
       .insert({
         owner_id: a.id,
-        source: "orbit",
         title: "x",
         start_date: "2026-12-07",
         end_date: "2026-12-08",
@@ -224,7 +204,7 @@ describe("connections and synced items", () => {
 
   it("an event row has exactly one timing shape", async () => {
     const a = await newUser("a");
-    const base = { owner_id: a.id, source: "orbit", title: "x" };
+    const base = { owner_id: a.id, title: "x" };
     const both = await a.client.from("events").insert({
       ...base,
       start_at: "2026-12-07T10:00:00Z",
@@ -268,15 +248,17 @@ describe("connections and synced items", () => {
     expect(dated.error).toBeNull();
   });
 
-  it("deleting a connection removes its sources, events and tasks", async () => {
+  it("deleting a connection removes its sources and tasks; events are Orbit's and stay", async () => {
     const a = await newUser("a");
     const ids = await seed(a.id);
     const del = await a.client.from("connections").delete().eq("id", ids.connection_id);
     expect(del.error).toBeNull();
-    for (const table of ["calendar_sources", "events", "tasks"] as const) {
+    for (const table of ["calendar_sources", "tasks"] as const) {
       const { data } = await admin.from(table).select("id").eq("owner_id", a.id);
       expect(data).toEqual([]);
     }
+    const events = await admin.from("events").select("id").eq("owner_id", a.id);
+    expect(events.data).toEqual([{ id: ids.event_id }]);
     const secrets = await admin
       .from("connection_secrets")
       .select("connection_id")

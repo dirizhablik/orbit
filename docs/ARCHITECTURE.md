@@ -80,18 +80,18 @@ the per-request client, which carries the user's session so RLS applies.
 
 ## Modules
 
-| Module         | Contents today                                                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned`    |
-| `profile`      | `UserProfile`, preferences, onboarding status                                                                                |
-| `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                   |
-| `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                        |
-| `events`       | `CalendarEvent`, `EventTiming`, `Recurrence`, `EventSource`, `eventInstantRange`; calendar read model, day layout, URL dates |
-| `goals`        | `Goal`, `goalProgress`                                                                                                       |
-| `routines`     | `Routine`, fixed/flexible cadence                                                                                            |
-| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                        |
-| `capture`      | README only; parser planned                                                                                                  |
-| `integrations` | Connections, calendar sources, Google/Canvas mapping, area rules; connect, sync, disconnect and view use cases               |
+| Module         | Contents today                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned` |
+| `profile`      | `UserProfile`, preferences, onboarding status                                                                             |
+| `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                |
+| `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                     |
+| `events`       | `StoredEvent`, `EventTiming`, repeat rules, `eventInstantRange`; calendar read model, day layout, URL dates               |
+| `goals`        | `Goal`, `goalProgress`                                                                                                    |
+| `routines`     | `Routine`, fixed/flexible cadence                                                                                         |
+| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                     |
+| `capture`      | README only; parser planned                                                                                               |
+| `integrations` | Connections, calendar sources, Google/Canvas mapping, area rules; connect, sync, disconnect and view use cases            |
 
 ## Presentation
 
@@ -122,7 +122,7 @@ load) sits in `<Suspense>` so the page body can stream while the profile loads.
 
 ## Calendar integrations (Stage 2)
 
-The `integrations` slice brings Google Calendar and Canvas into Orbit, read-only.
+The `integrations` slice brings Google Calendar and Canvas into Orbit. Since Stage 3b every event is Orbit's own (see "Orbit owns events"); sync only imports.
 
 - **Domain** (`integrations/domain`): connections and calendar sources, pure mapping of Google
   events and Canvas iCal items to synced events and tasks, area rules, and the Google sync window
@@ -154,9 +154,27 @@ sync tokens; Canvas refetches the feed (with its ETag).
 In E2E (`APP_ENV=test` only), `CANVAS_FIXTURE_ORIGIN` sends the reserved host `canvas.test` to a
 local fixture server (`tests/e2e/fixtures/canvas-feed-server.mjs`); the URL rule itself stays strict.
 
+## Orbit owns events (Stage 3b)
+
+Google and Canvas are sources, not mirrors. An imported event is an ordinary Orbit `events` row.
+
+- **Imports.** The `imports` table records every Google or Canvas id ever brought in or skipped
+  (the "seen" set). Sync imports only unseen items, through `import_events` (one transaction for the
+  events and their `imports` rows). It never updates or deletes an event, and never writes to
+  Google or Canvas. The one exception: an unedited Canvas duplicate is replaced by its Google copy.
+- **Disconnect and untick keep data.** Unticking a calendar or disconnecting keeps its events and
+  `imports` rows, so reconnecting never doubles or resurrects anything. Canvas due items (tasks) are
+  removed on disconnect; events stay.
+- **Recurrence.** A series is one row with an RRULE line (`recurrence`); an edited occurrence is an
+  exception row (`recurring_event_id` plus its original start). `occurrences` in
+  `events/domain/recurrence.ts` expands series at read time, so a repeating class is not cut off at
+  the 26-week sync window.
+- **Areas.** `area_set_by_user` marks a life area the user chose. An automatic area write (a
+  calendar's default area) does not count as an edit.
+
 ## Calendar views (Stage 3)
 
-Today, Week and Month are read-only views over synced items, shown even with nothing connected.
+Today, Week and Month are views over Orbit's events and Canvas due items, shown even with nothing connected.
 
 - **Domain** (`events/domain`): `calendar.ts` builds the read model. `buildCalendar` puts items
   on local days in the profile's zone, as all-day, timed (clipped to each day) and due buckets,
@@ -210,7 +228,7 @@ its JWT stays valid until it expires, so the `(app)` layout treats a missing pro
 | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Persistence       | Implement repository ports in `src/infrastructure/db/`, one adapter per aggregate (profiles and life areas exist).    |
 | Planning engine   | Pure functions in `planning/domain` that emit suggestions; stored proposals were dropped in v1.                       |
-| Google Calendar   | `src/infrastructure/google/` adapter mapping to `CalendarEvent` with `source.provider = "google"`.                    |
+| Google Calendar   | `src/infrastructure/google/` adapter; sync imports new events as Orbit-owned `StoredEvent`s.                          |
 | LLM features (V2) | New adapters behind application ports that produce the same draft and proposal types; the deterministic path remains. |
 
 ## Explicitly avoided

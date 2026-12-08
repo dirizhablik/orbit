@@ -1,7 +1,14 @@
 import { z } from "zod";
 import { EventTimingSchema } from "@/modules/events/domain/event";
-import { TimeZoneIdSchema, type TimeZoneId } from "@/modules/shared/domain";
-import type { SyncedEventDraft } from "./synced-items";
+import {
+  canonicalInstant,
+  LocalDateSchema,
+  TimeZoneIdSchema,
+  type Instant,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { ImportedEventDraft } from "./synced-items";
 
 const GoogleTimeSchema = z.union([
   z.object({ dateTime: z.iso.datetime({ offset: true }), timeZone: z.string().optional() }),
@@ -12,7 +19,10 @@ const GoogleTimeSchema = z.union([
 const GoogleEventSchema = z.object({
   id: z.string().min(1),
   iCalUID: z.string().optional(),
-  etag: z.string().optional(),
+  updated: z.iso.datetime({ offset: true }).optional(),
+  recurrence: z.array(z.string()).optional(),
+  recurringEventId: z.string().optional(),
+  originalStartTime: GoogleTimeSchema.optional(),
   status: z.string().optional(),
   summary: z.string().optional(),
   description: z.string().optional(),
@@ -31,41 +41,86 @@ const MAX_TITLE = 500; // events.title check constraint
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-export type GoogleEventMapping =
-  | { kind: "upsert"; draft: SyncedEventDraft }
-  | { kind: "cancel"; externalId: string }
+export type GoogleItem =
+  | { kind: "one_off"; externalId: string; icalUid: string | null; draft: ImportedEventDraft }
+  | {
+      kind: "series";
+      externalId: string;
+      icalUid: string | null;
+      draft: ImportedEventDraft;
+      recurrence: string[];
+    }
+  | {
+      kind: "occurrence";
+      externalId: string;
+      seriesExternalId: string;
+      originalStart: Instant | LocalDate;
+      updated: Instant | null;
+      draft: ImportedEventDraft | null; // null = cancelled
+    }
+  | { kind: "declined"; externalId: string }
+  | { kind: "cancelled"; externalId: string }
   | { kind: "skip" };
 
 /**
  * Maps one raw Google Event. Malformed events are skipped, not thrown, so one
  * odd event can't fail the whole calendar's sync.
  */
-export function mapGoogleEvent(raw: unknown, calendarZone: TimeZoneId): GoogleEventMapping {
+export function mapGoogleItem(raw: unknown, calendarZone: TimeZoneId): GoogleItem {
   const parsed = GoogleEventSchema.safeParse(raw);
   if (!parsed.success) return { kind: "skip" };
-  const event = parsed.data;
+  try {
+    return mapEvent(parsed.data, calendarZone);
+  } catch {
+    return { kind: "skip" }; // e.g. a time past year 9999, which no Instant can hold
+  }
+}
+
+function mapEvent(event: GoogleEvent, calendarZone: TimeZoneId): GoogleItem {
+  const externalId = event.id;
+  const seriesExternalId = event.recurringEventId;
+  const declined = event.attendees?.find((a) => a.self)?.responseStatus === "declined";
+  // A declined occurrence is a cancelled one, so the series stops showing it.
+  const cancelled = event.status === "cancelled" || (declined && seriesExternalId !== undefined);
   // Incremental syncs send cancelled stubs with only id and status.
-  if (event.status === "cancelled") return { kind: "cancel", externalId: event.id };
+  if (cancelled && seriesExternalId === undefined) return { kind: "cancelled", externalId };
   if (event.eventType !== undefined && SKIPPED_EVENT_TYPES.has(event.eventType)) {
     return { kind: "skip" };
   }
+  if (declined && seriesExternalId === undefined) return { kind: "declined", externalId };
 
-  const timing = EventTimingSchema.safeParse(toTiming(event.start, event.end, calendarZone));
-  if (!timing.success) return { kind: "skip" };
+  if (seriesExternalId !== undefined) {
+    const original = event.originalStartTime;
+    if (!original) return cancelled ? { kind: "cancelled", externalId } : { kind: "skip" };
+    const originalStart =
+      "date" in original
+        ? LocalDateSchema.parse(original.date)
+        : canonicalInstant(original.dateTime);
+    const updated = event.updated ? canonicalInstant(event.updated) : null;
+    const draft = cancelled ? null : toDraft(event, calendarZone);
+    if (!cancelled && !draft) return { kind: "skip" };
+    return { kind: "occurrence", externalId, seriesExternalId, originalStart, updated, draft };
+  }
 
+  const draft = toDraft(event, calendarZone);
+  if (!draft) return { kind: "skip" };
+  const icalUid = event.iCalUID ?? null;
+  return event.recurrence
+    ? { kind: "series", externalId, icalUid, draft, recurrence: event.recurrence }
+    : { kind: "one_off", externalId, icalUid, draft };
+}
+
+type GoogleEvent = z.infer<typeof GoogleEventSchema>;
+
+function toDraft(event: GoogleEvent, zone: TimeZoneId): ImportedEventDraft | null {
+  const timing = EventTimingSchema.safeParse(toTiming(event.start, event.end, zone));
+  if (!timing.success) return null;
   return {
-    kind: "upsert",
-    draft: {
-      externalId: event.id,
-      icalUid: event.iCalUID ?? null,
-      etag: event.etag ?? null,
-      timing: timing.data,
-      title: (event.summary?.trim() || "Busy").slice(0, MAX_TITLE),
-      notes: event.description ?? null,
-      location: event.location ?? null,
-      busy: event.transparency !== "transparent",
-      cancelled: event.attendees?.find((a) => a.self)?.responseStatus === "declined",
-    },
+    timing: timing.data,
+    title: (event.summary?.trim() || "Busy").slice(0, MAX_TITLE),
+    notes: event.description ?? null,
+    location: event.location ?? null,
+    busy: event.transparency !== "transparent",
   };
 }
 
@@ -79,12 +134,12 @@ function toTiming(start: GoogleTime | undefined, end: GoogleTime | undefined, zo
   }
   if (start && end && "dateTime" in start && "dateTime" in end) {
     const own = TimeZoneIdSchema.safeParse(start.timeZone);
-    const startAt = new Date(start.dateTime).toISOString();
-    const endAt = new Date(end.dateTime).toISOString();
+    const startAt = canonicalInstant(start.dateTime);
+    const endAt = canonicalInstant(end.dateTime);
     return {
       kind: "timed",
       start: startAt,
-      end: endAt > startAt ? endAt : shift(startAt, HOUR_MS),
+      end: endAt > startAt ? endAt : canonicalInstant(Date.parse(startAt) + HOUR_MS),
       timeZone: own.success ? own.data : zone,
     };
   }

@@ -122,7 +122,7 @@ Planning preferences UI.
 OAuth authorization-code flow with PKCE and session-bound `state`; read-only scopes only;
 encrypted, server-only refresh token store; calendar selection; incremental sync with `syncToken`
 (full resync on `410`); idempotent upserts keyed by external id + etag; backoff and rate-limit
-handling; disconnect with token revocation and deletion of mirrored events.
+handling; disconnect with token revocation (imported events are kept).
 
 ## V2 — AI-assisted planning
 

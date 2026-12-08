@@ -16,8 +16,7 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   title: "x",
   timing: { kind: "all_day", startDate: DATE, endDate: "2026-12-08" as LocalDate },
   lifeAreaId: null,
-  source: "google",
-  sourceName: "Personal",
+  origin: { provider: "google", calendarName: "Personal" },
   sourceColor: null,
   location: null,
   notes: null,
@@ -76,8 +75,7 @@ describe("TodayView", () => {
         key: title,
         kind: "due",
         title,
-        source: "canvas",
-        sourceName: "Canvas",
+        origin: { provider: "canvas", calendarName: "Canvas" },
         sourceColor: null,
         busy: false,
         overdue,
@@ -117,7 +115,8 @@ describe("TodayView", () => {
     );
     const panel = screen.getByRole("region", { name: "Event details" });
     expect(panel).toContainElement(document.activeElement as HTMLElement); // focus moves into it
-    expect(within(panel).getByText("Set by Google Calendar. Change it there.")).toBeInTheDocument();
+    expect(within(panel).getByText("Google Calendar · Personal")).toBeInTheDocument();
+    expect(within(panel).queryByText(/Change it there/)).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Event details" })).toBeNull();
   });

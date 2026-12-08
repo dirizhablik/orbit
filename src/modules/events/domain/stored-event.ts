@@ -1,0 +1,39 @@
+import type {
+  CalendarSourceId,
+  EventId,
+  Instant,
+  LifeAreaId,
+  LocalDate,
+} from "@/modules/shared/domain";
+import type { EventTiming } from "./event";
+import type { RepeatRule } from "./recurrence";
+
+/** An event as Orbit stores it: its own, whatever imported it. */
+export interface StoredEvent {
+  id: EventId;
+  timing: EventTiming;
+  title: string;
+  notes: string | null;
+  location: string | null;
+  busy: boolean;
+  cancelled: boolean;
+  lifeAreaId: LifeAreaId | null;
+  areaSetByUser: boolean;
+  /** Series only. */
+  rule: RepeatRule | null;
+  /** Exceptions only: the series this row overrides. */
+  recurringEventId: EventId | null;
+  /** Exceptions only: the occurrence replaced; an instant for timed, a date for all-day. */
+  originalStart: Instant | LocalDate | null;
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+export interface EventOrigin {
+  provider: "google" | "canvas";
+  calendarName: string;
+  calendarSourceId: CalendarSourceId | null;
+}
+
+/** The id is made by infrastructure (`EventRepository.newId`). */
+export type NewEvent = Omit<StoredEvent, "createdAt" | "updatedAt">;

@@ -118,13 +118,36 @@ describe("FetchGoogleCalendarClient", () => {
     expect(first!.origin + first!.pathname).toBe(
       "https://www.googleapis.com/calendar/v3/calendars/team%40group.calendar.google.com/events",
     );
-    expect(first!.searchParams.get("singleEvents")).toBe("true");
+    expect(first!.searchParams.get("singleEvents")).toBe("false");
     expect(first!.searchParams.get("maxResults")).toBe("2500");
     expect(first!.searchParams.get("timeMin")).toBe(window.timeMin);
     expect(first!.searchParams.get("timeMax")).toBe(window.timeMax);
     expect(first!.searchParams.has("pageToken")).toBe(false);
     expect(second!.searchParams.get("pageToken")).toBe("p2");
     expect(second!.searchParams.get("timeMin")).toBe(window.timeMin);
+    expect(header(calls[0]!, "authorization")).toBe("Bearer a1");
+  });
+
+  it("lists the instances of one event, paging, with the window", async () => {
+    const { client, calls } = stubFetch(
+      json({ items: [{ id: "i1" }], nextPageToken: "p2" }),
+      json({ items: [{ id: "i2" }] }),
+    );
+    const result = await client.listInstances(
+      "a1",
+      "team@group.calendar.google.com",
+      "ev/1",
+      window,
+    );
+
+    expect(result).toEqual([{ id: "i1" }, { id: "i2" }]);
+    const [first, second] = calls.map((c) => new URL(c.url));
+    expect(first!.origin + first!.pathname).toBe(
+      "https://www.googleapis.com/calendar/v3/calendars/team%40group.calendar.google.com/events/ev%2F1/instances",
+    );
+    expect(first!.searchParams.get("timeMin")).toBe(window.timeMin);
+    expect(first!.searchParams.get("timeMax")).toBe(window.timeMax);
+    expect(second!.searchParams.get("pageToken")).toBe("p2");
     expect(header(calls[0]!, "authorization")).toBe("Bearer a1");
   });
 
@@ -136,7 +159,7 @@ describe("FetchGoogleCalendarClient", () => {
     const url = new URL(calls[0]!.url);
     expect(url.searchParams.get("syncToken")).toBe("sync-9");
     expect(url.searchParams.has("timeMin")).toBe(false);
-    expect(url.searchParams.get("singleEvents")).toBe("true");
+    expect(url.searchParams.get("singleEvents")).toBe("false");
   });
 
   it("a failing later page throws instead of returning a partial listing", async () => {

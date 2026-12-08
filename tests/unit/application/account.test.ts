@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { IntegrationError } from "@/modules/integrations/application/ports";
 import { deleteAccount, exportAccountData } from "@/modules/profile/application/account-use-cases";
 import type { Actor } from "@/modules/shared/application";
-import { DomainError, type Instant, type TimeZoneId, type UserId } from "@/modules/shared/domain";
+import { DomainError, type UserId } from "@/modules/shared/domain";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
 import { FakeLifeAreaRepository, FakeProfileRepository, NOW, USER_ID } from "./fakes";
-import { makeIntegrationDeps } from "./integrations-fakes";
+import { makeIntegrationDeps, seedImported } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
 const OTHER = "1c9d8e7f-6a5b-4c3d-8e2f-0a1b2c3d4e5f" as UserId;
@@ -105,29 +105,10 @@ describe("exportAccountData", () => {
       syncToken: "sync-token-secret",
       etag: "source-etag-secret",
     });
-    await deps.items.upsertEvents(
-      USER_ID,
-      source!,
-      [
-        {
-          externalId: "evt-1",
-          icalUid: "uid-1",
-          etag: "event-etag-secret",
-          timing: {
-            kind: "timed",
-            start: "2026-12-05T15:00:00Z" as Instant,
-            end: "2026-12-05T16:00:00Z" as Instant,
-            timeZone: "America/New_York" as TimeZoneId,
-          },
-          title: "Lunch",
-          notes: null,
-          location: null,
-          busy: true,
-          cancelled: false,
-        },
-      ],
-      NOW,
-    );
+    await seedImported(deps, source!, "evt-1", {
+      title: "Lunch",
+      rule: { freq: "daily", interval: 1, end: { kind: "never" } },
+    });
     await deps.items.upsertTasks(
       USER_ID,
       source!,
@@ -154,14 +135,16 @@ describe("exportAccountData", () => {
     ]);
     expect(result.calendarSources).toHaveLength(1);
     expect(result.calendarSources[0]).toMatchObject({ name: "Personal", included: true });
-    expect(result.events.map((e) => e.title)).toEqual(["Lunch"]);
+    expect(result.events.map((e) => [e.title, e.rule?.freq])).toEqual([["Lunch", "daily"]]);
+    expect(result.imports).toMatchObject([
+      { provider: "google", calendarName: "Personal", externalId: "evt-1" },
+    ]);
     expect(result.tasks.map((t) => t.title)).toEqual(["Essay"]);
     const json = JSON.stringify(result);
     for (const secret of [
       "refresh-secret",
       "sync-token-secret",
       "source-etag-secret",
-      "event-etag-secret",
       "sam@example.com",
     ]) {
       expect(json).not.toContain(secret);

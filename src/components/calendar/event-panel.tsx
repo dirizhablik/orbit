@@ -2,8 +2,6 @@ import type { CalendarItem } from "@/modules/events/domain";
 import { localDateAt } from "@/modules/shared/domain";
 import { formatClock, formatDayTitle, type TimeFormat } from "./format";
 
-const SOURCE = { google: "Google Calendar", canvas: "Canvas" } as const;
-
 function dayAndTime(item: CalendarItem, zone: string, timeFormat: TimeFormat) {
   const t = item.timing;
   if (t.kind === "timed") {
@@ -32,7 +30,13 @@ export function EventPanel({
   zone: string;
 }) {
   const { day, time } = dayAndTime(item, zone, timeFormat);
-  const from = item.source === "google" ? `${SOURCE.google} · ${item.sourceName}` : SOURCE.canvas;
+  const { origin } = item;
+  const from =
+    origin?.provider === "google"
+      ? `Google Calendar · ${origin.calendarName}`
+      : origin
+        ? "Canvas"
+        : null;
   const rows: Array<[string, string | null]> = [
     ["Day", day],
     ["Time", time],
@@ -44,9 +48,6 @@ export function EventPanel({
   return (
     <div>
       <h2 className="text-[22px] font-semibold tracking-[-0.01em]">{item.title}</h2>
-      <p className="mt-1 text-[13px] text-muted-foreground">
-        Set by {SOURCE[item.source]}. Change it there.
-      </p>
       <dl className="mt-4 grid grid-cols-[90px_1fr] gap-x-3 gap-y-2 text-sm">
         {rows.map(([label, value]) =>
           value ? (

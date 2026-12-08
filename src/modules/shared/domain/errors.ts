@@ -9,7 +9,8 @@ export type DomainErrorCode =
   | "unauthenticated"
   | "forbidden"
   | "conflict"
-  | "storage_failed";
+  | "storage_failed"
+  | "internal";
 
 export class DomainError extends Error {
   readonly code: DomainErrorCode;

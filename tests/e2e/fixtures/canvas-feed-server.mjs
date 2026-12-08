@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 
 const PORT = 4010;
 const FEED_PATH = "/feeds/calendars/user_e2e.ics";
+const CHANGED_PATH = "/feeds/calendars/user_e2e_changed.ics";
 const template = readFileSync(new URL("../../fixtures/canvas/feed.ics", import.meta.url), "utf8");
 
 const ymd = (date) => date.toISOString().slice(0, 10).replaceAll("-", "");
@@ -25,10 +26,19 @@ export function feedFor(now) {
     .replaceAll(/\r?\n/g, "\r\n"); // RFC 5545 line endings
 }
 
+/** The same feed after Canvas edited the course event: new title and time, same UID. */
+export function changedFeedFor(now) {
+  return feedFor(now)
+    .replace("Midterm review session [CHEM-110-01]", "Moved review session [CHEM-110-01]")
+    .replace(`${ymd(now)}T150000Z`, `${ymd(now)}T170000Z`);
+}
+
 createServer((req, res) => {
-  if (req.method !== "GET" || req.url !== FEED_PATH) {
+  const feed =
+    req.url === FEED_PATH ? feedFor : req.url === CHANGED_PATH ? changedFeedFor : undefined;
+  if (req.method !== "GET" || !feed) {
     res.writeHead(404).end();
     return;
   }
-  res.writeHead(200, { "content-type": "text/calendar; charset=utf-8" }).end(feedFor(new Date()));
+  res.writeHead(200, { "content-type": "text/calendar; charset=utf-8" }).end(feed(new Date()));
 }).listen(PORT, "127.0.0.1");

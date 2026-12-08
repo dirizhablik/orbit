@@ -11,9 +11,9 @@ export function WindowNotes({
 }) {
   const lines = [
     notes.before &&
-      `Google Calendar events before ${formatShortDate(notes.before, currentYear)} aren't synced.`,
+      `Google Calendar events before ${formatShortDate(notes.before, currentYear)} weren't brought in.`,
     notes.after &&
-      `Google Calendar events after ${formatShortDate(notes.after, currentYear)} aren't synced.`,
+      `Google Calendar events past ${formatShortDate(notes.after, currentYear)} haven't been brought in yet.`,
   ].filter(Boolean);
   if (lines.length === 0) return null;
   return (
