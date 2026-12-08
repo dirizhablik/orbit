@@ -72,6 +72,42 @@ test("click empty time at 2pm, type a title, Escape: the event is there after re
   await expect(timeline.getByRole("button", { name: /^Study block, 2pm to 3pm/ })).toBeVisible();
 });
 
+test("a click on empty time while a card is open only closes it", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the floating card and the mouse are desktop-only");
+  const email = await signInInNewYork(page);
+  setupSupabaseEnv();
+  const admin = adminClient();
+  const profile = await admin
+    .from("profiles")
+    .select("id")
+    .eq("display_name", email.split("@")[0]!)
+    .single();
+  expect(profile.error).toBeNull();
+  const date = dateIn(ZONE);
+  const seeded = await admin.from("events").insert({
+    owner_id: profile.data!.id,
+    title: "Focus time",
+    start_at: `${date}T19:00:00Z`, // 2pm in New York (EST)
+    end_at: `${date}T20:00:00Z`,
+    time_zone: ZONE,
+  });
+  expect(seeded.error).toBeNull();
+
+  await page.goto(`/?date=${date}`);
+  const timeline = page.getByRole("region", { name: "Timeline" });
+  await openEditor(page, "Focus time", () =>
+    timeline.getByRole("button", { name: /^Focus time, / }).click(),
+  );
+  const elevenAm = timeline.getByText("11am", { exact: true });
+  await elevenAm.scrollIntoViewIfNeeded();
+  const box = (await elevenAm.boundingBox())!;
+  await page.mouse.click(box.x + 150, box.y + box.height / 2 + 15);
+  // Let any create the click started render before checking that none did.
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("[data-draft-block]")).toHaveCount(0);
+});
+
 test("an edited Canvas event keeps its edit after another sync", async ({ page }) => {
   await signInInNewYork(page);
   await page.goto("/settings/connections");
@@ -94,6 +130,9 @@ test("an edited Canvas event keeps its edit after another sync", async ({ page }
   await page.keyboard.press("Escape");
   await expect(toast(page, "Event updated")).toBeVisible({ timeout: 15_000 });
 
+  // A Canvas re-sync skips items it has seen, so this only shows the edit survives the round trip.
+  // The real guard against an import overwriting edits is in the integration tests
+  // (event-editing.test.ts, orbit-events.test.ts).
   await page.goto("/settings/connections");
   const syncNow = page.getByRole("button", { name: "Sync now, Canvas" });
   await expect(syncNow).toBeEnabled();

@@ -829,8 +829,15 @@ describe("meeting_link", () => {
     const insert = (meeting_link: string) =>
       a.client.from("events").insert({ owner_id: a.id, title: "Call", ...timed, meeting_link });
     expect((await insert(ok)).error).toBeNull();
-    for (const bad of ["javascript:alert(1)", "ftp://x", `https://${"a".repeat(2049 - 8)}`]) {
-      expect((await insert(bad)).error?.code).toBe("23514");
+    const bad = [
+      "javascript:alert(1)",
+      " JavaScript:alert(1)",
+      "data:text/html,x",
+      "ftp://x",
+      `https://${"a".repeat(2049 - 8)}`,
+    ];
+    for (const value of bad) {
+      expect((await insert(value)).error?.code).toBe("23514");
     }
   });
 

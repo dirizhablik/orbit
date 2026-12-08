@@ -228,6 +228,17 @@ describe("meeting link", () => {
   it("refuses a script link", () => {
     expect(link({ hangoutLink: "javascript:alert(1)" })).toBeNull();
   });
+  it("skips an invalid hangoutLink for a valid video entry point", () => {
+    expect(
+      link({
+        hangoutLink: "javascript:alert(1)",
+        conferenceData: { entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/1" }] },
+      }),
+    ).toBe("https://zoom.us/j/1");
+  });
+  it("is null for a link over 2,048 characters", () => {
+    expect(link({ hangoutLink: `https://${"a".repeat(2049 - 8)}` })).toBeNull();
+  });
   it("is null without either field", () => {
     expect(link({})).toBeNull();
   });
