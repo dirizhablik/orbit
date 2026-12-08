@@ -32,8 +32,8 @@ and get their own plans)
   Calendar · Personal") instead of "Set by Google Calendar".
 
 **3c. Editing** (own plan later)
-- Click an event: a pop-up card opens next to it with its fields editable in place; each change
-  saves as you go; one toast with Undo when the card closes.
+- Click an event: a pop-up card opens next to it with its fields editable in place; changes save
+  together when the card or panel closes; one toast with Undo when it closes.
 - The side panel stays: the full view of one event (everything in the pop-up, plus room for long
   notes, the custom repeat settings and where it came from). The pop-up's "Open details" opens it.
   On Today, with no event open, the side column shows "Due from Canvas" as in 3a.
