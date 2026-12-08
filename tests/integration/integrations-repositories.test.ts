@@ -23,7 +23,7 @@ import { adminClient, createTestUser } from "./helpers";
 const at = (value: string) => InstantSchema.parse(value);
 const day = (value: string) => LocalDateSchema.parse(value);
 const NY = TimeZoneIdSchema.parse("America/New_York");
-const NOW = at("2026-12-05T12:00:00.000Z");
+const NOW = at("2026-12-05T12:00:00Z");
 
 const created: string[] = [];
 afterEach(async () => {

@@ -17,7 +17,7 @@ import {
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
-import { eventFromRow } from "./mappers";
+import { eventFromRow, instant } from "./mappers";
 import { chunks, readAll } from "./synced-item-repository";
 
 const DAY_MS = 86_400_000;
@@ -80,7 +80,7 @@ export class SupabaseEventRepository implements EventRepository {
           recurringEventId: EventIdSchema.parse(row.recurring_event_id),
           originalStart:
             row.original_start_at !== null
-              ? InstantSchema.parse(new Date(row.original_start_at).toISOString())
+              ? InstantSchema.parse(instant(row.original_start_at))
               : LocalDateSchema.parse(start),
         });
       }
@@ -155,6 +155,7 @@ export class SupabaseEventRepository implements EventRepository {
           .from("events")
           .update({ life_area_id: lifeAreaId })
           .eq("owner_id", ownerId)
+          .eq("area_set_by_user", false)
           .in("id", chunk);
         if (error) throw new DomainError("storage_failed", `events update failed: ${error.code}`);
       }

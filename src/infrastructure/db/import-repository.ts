@@ -15,7 +15,7 @@ import {
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
-import { newEventToJson } from "./mappers";
+import { instant, newEventToJson } from "./mappers";
 import { chunks, readAll } from "./synced-item-repository";
 
 type ImportRow = Database["public"]["Tables"]["imports"]["Row"];
@@ -25,7 +25,7 @@ const recordFromRow = (row: ImportRow): ImportRecord => ({
   calendarExternalId: row.calendar_external_id,
   externalId: row.external_id,
   eventId: row.event_id === null ? null : EventIdSchema.parse(row.event_id),
-  importedAt: InstantSchema.parse(new Date(row.imported_at).toISOString()),
+  importedAt: InstantSchema.parse(instant(row.imported_at)),
   icalUid: row.ical_uid,
 });
 

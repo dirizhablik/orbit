@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import { occurrences } from "@/modules/events/domain/recurrence";
 import { adminClient, anonClient, createTestUser } from "./helpers";
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
@@ -387,7 +388,7 @@ describe("event and import repositories", () => {
     expect(got.series.map((e) => e.id)).toEqual([series.id]);
     expect(got.series[0]!.rule).toMatchObject({ freq: "weekly", days: ["MO"] });
     expect(got.exceptionKeys).toEqual([
-      { recurringEventId: series.id, originalStart: "2026-12-07T15:00:00.000Z" },
+      { recurringEventId: series.id, originalStart: "2026-12-07T15:00:00Z" },
     ]);
   });
 
@@ -559,5 +560,135 @@ describe("event and import repositories", () => {
     // Asking as B for A's id (owner filter) also finds nothing.
     const asA = await repos(a);
     expect(await asA.events.listAll(b.id as never)).toEqual([]);
+  });
+
+  describe("automatic area writes are not edits", () => {
+    async function importedUnedited(user: TestUser) {
+      const row = await user.client
+        .from("events")
+        .insert({ owner_id: user.id, title: "Lecture", ...timed })
+        .select()
+        .single();
+      expect(row.error).toBeNull();
+      await insertImport(user, { event_id: row.data!.id });
+      return row.data!;
+    }
+    const stamps = async (user: TestUser, id: string) =>
+      (await user.client.from("events").select("created_at, updated_at").eq("id", id).single())
+        .data!;
+
+    it("setAreas on an unedited imported event leaves updated_at = created_at, so a replace still works", async () => {
+      const a = await newUser("a");
+      const { events, imports } = await repos(a);
+      const area = await a.client
+        .from("life_areas")
+        .insert({
+          owner_id: a.id,
+          name: "School",
+          kind: "custom",
+          color: "#112233",
+          weight: 5,
+          sort_order: 0,
+        } as never)
+        .select()
+        .single();
+      expect(area.error).toBeNull();
+      const ev = await importedUnedited(a);
+      await events.setAreas(a.id as never, [
+        { id: ev.id as never, lifeAreaId: area.data!.id as never },
+      ]);
+      const row = await a.client.from("events").select("life_area_id").eq("id", ev.id).single();
+      expect(row.data!.life_area_id).toBe(area.data!.id);
+      const t = await stamps(a, ev.id);
+      expect(t.updated_at).toBe(t.created_at);
+      const replaced = await a.client.rpc("import_events", rpcArgs(a.id, [], [], [ev.id]));
+      expect(replaced.error).toBeNull();
+      expect((await a.client.from("events").select("id").eq("id", ev.id)).data).toEqual([]);
+      void imports;
+    });
+
+    it("a title change still bumps updated_at", async () => {
+      const a = await newUser("a");
+      const ev = await importedUnedited(a);
+      await a.client.from("events").update({ title: "Mine" }).eq("id", ev.id);
+      const t = await stamps(a, ev.id);
+      expect(t.updated_at > t.created_at).toBe(true);
+    });
+
+    it("an update that sets area_set_by_user = true bumps updated_at", async () => {
+      const a = await newUser("a");
+      const ev = await importedUnedited(a);
+      await a.client.from("events").update({ area_set_by_user: true }).eq("id", ev.id);
+      const t = await stamps(a, ev.id);
+      expect(t.updated_at > t.created_at).toBe(true);
+    });
+
+    it("setAreas never overwrites an area the user set", async () => {
+      const a = await newUser("a");
+      const { events } = await repos(a);
+      const ev = await importedUnedited(a);
+      await a.client.from("events").update({ area_set_by_user: true }).eq("id", ev.id);
+      const area = await a.client
+        .from("life_areas")
+        .insert({
+          owner_id: a.id,
+          name: "School",
+          kind: "custom",
+          color: "#112233",
+          weight: 5,
+          sort_order: 0,
+        } as never)
+        .select()
+        .single();
+      await events.setAreas(a.id as never, [
+        { id: ev.id as never, lifeAreaId: area.data!.id as never },
+      ]);
+      const row = await a.client.from("events").select("life_area_id").eq("id", ev.id).single();
+      expect(row.data!.life_area_id).toBeNull();
+    });
+  });
+
+  it("exception keys string-equal the originalStart of the occurrence they replace", async () => {
+    const a = await newUser("a");
+    const { events } = await repos(a);
+    const zone = "America/New_York" as never;
+    const timedSeries = await insertSeries(a, { recurrence: "RRULE:FREQ=DAILY" });
+    const allDay = await a.client
+      .from("events")
+      .insert({
+        owner_id: a.id,
+        title: "Trip",
+        start_date: "2026-12-07",
+        end_date: "2026-12-08",
+        recurrence: "RRULE:FREQ=DAILY",
+      })
+      .select()
+      .single();
+    const far = { start_at: "2026-12-30T15:00:00Z", end_at: "2026-12-30T16:00:00Z" };
+    for (const at of ["2026-12-07T15:00:00Z", "2026-12-09T15:00:00Z"]) {
+      const r = await exceptionOf(a, timedSeries.id, { original_start_at: at, ...far });
+      expect(r.error).toBeNull();
+    }
+    for (const d of ["2026-12-07", "2026-12-09"]) {
+      const r = await a.client.from("events").insert({
+        owner_id: a.id,
+        title: "Trip",
+        recurring_event_id: allDay.data!.id,
+        original_start_date: d,
+        start_date: "2026-12-30",
+        end_date: "2026-12-31",
+      });
+      expect(r.error).toBeNull();
+    }
+    const got = await events.listRange(a.id as never, range);
+    expect(got.series).toHaveLength(2);
+    expect(got.exceptionKeys).toHaveLength(4);
+    for (const series of got.series) {
+      const occ = occurrences({ timing: series.timing, rule: series.rule! }, range, zone);
+      const starts = new Set<string>(occ.map((o) => o.originalStart));
+      const keys = got.exceptionKeys.filter((k) => k.recurringEventId === series.id);
+      expect(keys).toHaveLength(2);
+      for (const key of keys) expect(starts.has(key.originalStart)).toBe(true);
+    }
   });
 });

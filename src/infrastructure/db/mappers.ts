@@ -29,8 +29,12 @@ import type { Database } from "./database.types";
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 type LifeAreaRow = Database["public"]["Tables"]["life_areas"]["Row"];
 
-/** Postgres returns `+00:00`; the domain wants `Z`. */
-const instant = (value: string): string => new Date(value).toISOString();
+/**
+ * Postgres returns `+00:00`; the domain wants `Z`. One canonical form, the one recurrence.ts
+ * produces: whole seconds end in `Z`, milliseconds are kept when not zero.
+ */
+export const instant = (value: string): string =>
+  new Date(value).toISOString().replace(".000Z", "Z");
 
 /** Row content never goes into the error: a bad row reports only its table. */
 function parseRow<T>(table: string, result: { success: boolean; data?: T }): T {
