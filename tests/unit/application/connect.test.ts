@@ -8,15 +8,14 @@ import { IntegrationError } from "@/modules/integrations/application/ports";
 import { syncConnection } from "@/modules/integrations/application/sync";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
 import type { Actor } from "@/modules/shared/application";
-import { LocalDateSchema, type UserId } from "@/modules/shared/domain";
+import type { UserId } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
 import { NOW, USER_ID } from "./fakes";
-import { makeIntegrationDeps, type FakeIntegrationDeps } from "./integrations-fakes";
+import { makeIntegrationDeps, seedImported, type FakeIntegrationDeps } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
 const OTHER = "1c9d8e7f-6a5b-4c3d-8e2f-0a1b2c3d4e5f" as UserId;
 const FEED = "https://school.instructure.com/feeds/calendars/user_abc123.ics";
-const date = (value: string) => LocalDateSchema.parse(value);
 const INPUT = { code: "c", verifier: "v", redirectUri: "https://orbit.test/cb" };
 
 let deps: FakeIntegrationDeps;
@@ -155,24 +154,7 @@ describe("setCalendarSources", () => {
     const connection = await completeGoogleConnect(actor, INPUT, deps, NOW);
     const primary = source("sam@example.com");
     await deps.sources.update(USER_ID, primary.id, { syncToken: "t1" });
-    await deps.items.upsertEvents(
-      USER_ID,
-      primary,
-      [
-        {
-          externalId: "e1",
-          icalUid: null,
-          etag: null,
-          timing: { kind: "all_day", startDate: date("2026-12-05"), endDate: date("2026-12-06") },
-          title: "Lecture",
-          notes: null,
-          location: null,
-          busy: true,
-          cancelled: false,
-        },
-      ],
-      NOW,
-    );
+    await seedImported(deps, primary, "e1");
     return connection;
   }
 
@@ -223,7 +205,7 @@ describe("setCalendarSources", () => {
     expect(source("gym-cal").included).toBe(false);
   });
 
-  it("unticking a calendar deletes its events", async () => {
+  it("unticking a Google calendar keeps its events and import rows", async () => {
     await connectWithEvent();
     const primary = source("sam@example.com");
     const gym = source("gym-cal");
@@ -239,7 +221,8 @@ describe("setCalendarSources", () => {
       NOW,
     );
 
-    expect(deps.items.events).toEqual([]);
+    expect(deps.events.rows).toHaveLength(1);
+    expect(deps.imports.rows).toEqual([expect.objectContaining({ externalId: "e1" })]);
     expect(source("sam@example.com")).toMatchObject({ included: false, syncToken: null });
     expect(source("gym-cal")).toMatchObject({
       included: true,
@@ -267,11 +250,19 @@ describe("setCalendarSources", () => {
     expect(source("gym-cal").syncToken).toBe("g1");
   });
 
-  it("unticking Canvas deletes its items and later syncs leave it alone", async () => {
+  it("unticking a calendar keeps its events and deletes its Canvas due items", async () => {
     const feed = {
       status: "ok" as const,
       etag: "e1",
       items: [
+        {
+          uid: "event-calendar-event-9",
+          summary: "Lecture [ENG101]",
+          description: null,
+          url: null,
+          start: { at: instant("2026-12-08T15:00:00Z"), timeZone: zone("UTC") },
+          end: { at: instant("2026-12-08T16:00:00Z"), timeZone: zone("UTC") },
+        },
         {
           uid: "event-assignment-1",
           summary: "Essay [ENG101]",
@@ -295,6 +286,7 @@ describe("setCalendarSources", () => {
     await syncConnection(USER_ID, connection.id, deps, instant("2026-12-04T11:00:00Z"));
 
     expect(deps.items.tasks).toEqual([]);
+    expect(deps.events.rows).toHaveLength(1);
     expect(deps.canvas.calls).toHaveLength(2);
 
     // Re-ticking must fetch without the old etag, or the feed answers not_modified.
@@ -313,5 +305,62 @@ describe("setCalendarSources", () => {
 
     expect(deps.canvas.fetch).toHaveBeenLastCalledWith(expect.any(URL), null);
     expect(deps.items.tasks).toHaveLength(1);
+    expect(deps.events.rows).toHaveLength(1); // seen, so re-ticking doesn't duplicate it
+  });
+
+  it("changing a calendar's default area re-applies it to its events whose area wasn't set by the developer", async () => {
+    await completeGoogleConnect(actor, INPUT, deps, NOW);
+    const gym = source("gym-cal");
+    const academics = await areaId("academics");
+    const fitness = await areaId("fitness");
+    const auto = await seedImported(deps, gym, "a", { title: "Lift", lifeAreaId: fitness });
+    const keyword = await seedImported(deps, gym, "k", { title: "Lecture", lifeAreaId: fitness });
+    const mine = await seedImported(deps, gym, "m", {
+      title: "Run",
+      lifeAreaId: fitness,
+      areaSetByUser: true,
+    });
+    const other = await seedImported(deps, source("sam@example.com"), "o", {
+      title: "Lift",
+      lifeAreaId: fitness,
+    });
+    const area = (id: string) => deps.events.rows.find((e) => e.id === id)?.lifeAreaId;
+
+    await setCalendarSources(
+      actor,
+      [{ sourceId: gym.id, included: false, defaultLifeAreaId: academics }],
+      deps,
+      NOW,
+    );
+    expect(deps.events.setAreasCalls).toEqual([
+      expect.arrayContaining([
+        { id: auto, lifeAreaId: academics },
+        { id: keyword, lifeAreaId: academics },
+      ]),
+    ]);
+    expect([area(auto), area(keyword), area(mine), area(other)]).toEqual([
+      academics,
+      academics,
+      fitness,
+      fitness,
+    ]);
+
+    // No default: the title rules decide again.
+    await setCalendarSources(
+      actor,
+      [{ sourceId: gym.id, included: false, defaultLifeAreaId: null }],
+      deps,
+      NOW,
+    );
+    expect([area(auto), area(keyword), area(mine)]).toEqual([fitness, academics, fitness]);
+
+    // Unchanged default: nothing re-applied.
+    await setCalendarSources(
+      actor,
+      [{ sourceId: gym.id, included: false, defaultLifeAreaId: null }],
+      deps,
+      NOW,
+    );
+    expect(deps.events.setAreasCalls).toHaveLength(2);
   });
 });

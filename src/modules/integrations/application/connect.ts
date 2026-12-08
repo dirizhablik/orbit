@@ -6,7 +6,12 @@ import {
   LifeAreaIdSchema,
   type Instant,
 } from "@/modules/shared/domain";
-import { parseCanvasFeedUrl, suggestDefaultAreaId, type Connection } from "../domain";
+import {
+  parseCanvasFeedUrl,
+  resolveAreaId,
+  suggestDefaultAreaId,
+  type Connection,
+} from "../domain";
 import { IntegrationError, type IntegrationDeps } from "./ports";
 import { mergeGoogleCalendars, syncConnection, type SyncDeps } from "./sync";
 
@@ -77,7 +82,10 @@ const SourceChoicesSchema = z.array(
   }),
 );
 
-/** The calendar picker's save. Unticked calendars lose their synced items; Google then re-syncs. */
+/**
+ * The calendar picker's save. Unticking stops imports (events stay; Canvas due items go); a new
+ * default area re-applies to the calendar's events whose area the developer hasn't set.
+ */
 export async function setCalendarSources(
   actor: Actor | null,
   choices: unknown,
@@ -100,8 +108,19 @@ export async function setCalendarSources(
   }
 
   for (const { sourceId, included, defaultLifeAreaId } of parsed.data) {
-    const toggled = owned.get(sourceId)!.included !== included;
+    const before = owned.get(sourceId)!;
+    const toggled = before.included !== included;
     if (toggled && !included) await deps.items.deleteBySource(userId, sourceId);
+    if (before.defaultLifeAreaId !== defaultLifeAreaId) {
+      const events = await deps.events.listAutoArea(userId, before.id);
+      await deps.events.setAreas(
+        userId,
+        events.map((e) => ({
+          id: e.id,
+          lifeAreaId: resolveAreaId(e.title, { defaultLifeAreaId }, areas),
+        })),
+      );
+    }
     // Any toggle drops the sync cursors, so a re-ticked calendar pulls everything again.
     await deps.sources.update(userId, sourceId, {
       included,

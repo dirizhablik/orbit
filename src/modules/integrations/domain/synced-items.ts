@@ -2,20 +2,7 @@ import type { EventTiming } from "@/modules/events/domain/event";
 import type { CalendarSourceId, EventId, TaskId } from "@/modules/shared/domain";
 import type { TaskDeadline, TaskStatus } from "@/modules/tasks/domain";
 
-/** A provider event mapped to Orbit's shape, before it is stored. */
-export interface SyncedEventDraft {
-  externalId: string;
-  icalUid: string | null;
-  etag: string | null;
-  timing: EventTiming;
-  title: string;
-  notes: string | null;
-  location: string | null;
-  busy: boolean;
-  cancelled: boolean;
-}
-
-/** A Google event or occurrence mapped to Orbit's shape; ids and sync bookkeeping live in `GoogleItem`. */
+/** A Google or Canvas event mapped to Orbit's shape; ids and sync bookkeeping live beside it. */
 export interface ImportedEventDraft {
   timing: EventTiming;
   title: string;
@@ -31,7 +18,12 @@ export interface SyncedTaskDraft {
   due: TaskDeadline | null;
 }
 
-export type StoredEvent = SyncedEventDraft & {
+/** Stage 2's synced event, still read by the calendar read path until Stage 3b's Task 8 replaces it. */
+export type StoredEvent = ImportedEventDraft & {
+  externalId: string;
+  icalUid: string | null;
+  etag: string | null;
+  cancelled: boolean;
   id: EventId;
   calendarSourceId: CalendarSourceId;
   source: "google" | "canvas";

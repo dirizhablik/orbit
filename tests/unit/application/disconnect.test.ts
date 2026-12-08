@@ -4,7 +4,7 @@ import { IntegrationError } from "@/modules/integrations/application/ports";
 import type { Provider } from "@/modules/integrations/domain";
 import type { Actor } from "@/modules/shared/application";
 import { NOW, USER_ID } from "./fakes";
-import { makeIntegrationDeps, type FakeIntegrationDeps } from "./integrations-fakes";
+import { makeIntegrationDeps, seedImported, type FakeIntegrationDeps } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
 
@@ -36,8 +36,9 @@ async function seed(provider: Provider, secret: string) {
 }
 
 describe("disconnect", () => {
-  it("revokes at Google then deletes", async () => {
+  it("revokes at Google then deletes; imported events and import rows stay", async () => {
     await seed("google", "refresh-1");
+    await seedImported(deps, deps.sources.rows[0]!, "e1");
     const log = vi.fn();
 
     await disconnect(actor, "google", deps, log);
@@ -48,6 +49,10 @@ describe("disconnect", () => {
     expect(deps.secrets.values.size).toBe(0);
     expect(deps.sources.rows).toEqual([]);
     expect(deps.items.tasks).toEqual([]);
+    expect(deps.events.rows).toHaveLength(1);
+    expect(deps.imports.rows).toEqual([
+      expect.objectContaining({ externalId: "e1", calendarSourceId: null }),
+    ]);
   });
 
   it("a revoke failure is logged by code and still deletes", async () => {

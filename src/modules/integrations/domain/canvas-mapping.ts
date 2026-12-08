@@ -6,7 +6,7 @@ import {
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import type { SyncedEventDraft, SyncedTaskDraft } from "./synced-items";
+import type { ImportedEventDraft, SyncedTaskDraft } from "./synced-items";
 
 type IcalTime = { date: LocalDate } | { at: Instant; timeZone: TimeZoneId };
 
@@ -27,7 +27,9 @@ const HOUR_MS = 3_600_000;
 export function canvasItemToDraft(
   item: CanvasIcalItem,
   viewerZone: TimeZoneId,
-): { kind: "task"; draft: SyncedTaskDraft } | { kind: "event"; draft: SyncedEventDraft } {
+):
+  | { kind: "task"; draft: SyncedTaskDraft }
+  | { kind: "event"; externalId: string; draft: ImportedEventDraft } {
   const title = item.summary.slice(0, MAX_TITLE);
   if (item.uid.startsWith("event-assignment-")) {
     const due =
@@ -38,16 +40,13 @@ export function canvasItemToDraft(
   }
   return {
     kind: "event",
+    externalId: item.uid,
     draft: {
-      externalId: item.uid,
-      icalUid: item.uid,
-      etag: null,
       timing: toTiming(item.start, item.end),
       title,
       notes: item.description,
       location: null,
       busy: true,
-      cancelled: false,
     },
   };
 }
