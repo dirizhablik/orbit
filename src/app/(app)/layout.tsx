@@ -1,12 +1,26 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { EditorProvider } from "@/components/editor/editor-provider";
 import { AddBar } from "@/components/layout/add-bar";
 import { FirstRun } from "@/components/layout/first-run";
 import { SyncOnOpen } from "@/components/layout/sync-on-open";
 import { TopBar } from "@/components/layout/top-bar";
 import { DomainError } from "@/modules/shared/domain";
 import { isSignedIn, loadProfile } from "./data";
+import {
+  createEventAction,
+  deleteEventAction,
+  undoEventAction,
+  updateEventAction,
+} from "./event-action";
+
+const editorActions = {
+  create: createEventAction,
+  update: updateEventAction,
+  delete: deleteEventAction,
+  undo: undoEventAction,
+};
 
 // Signed-in pages read cookies and the database per request; they are never prerendered.
 export const instant = false;
@@ -42,15 +56,17 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <Suspense fallback={<TopBar displayName="" />}>
         <Chrome />
       </Suspense>
-      <main
-        id="main"
-        tabIndex={-1}
-        className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px]"
-      >
-        {children}
-      </main>
-      <AddBar />
-      <SyncOnOpen />
+      <EditorProvider actions={editorActions}>
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px]"
+        >
+          {children}
+        </main>
+        <AddBar />
+        <SyncOnOpen />
+      </EditorProvider>
     </div>
   );
 }

@@ -1,0 +1,181 @@
+import { resolveAreaId } from "@/modules/integrations/domain/areas";
+import {
+  MeetingLinkSchema,
+  addDays,
+  minuteOfDay,
+  wallTimeToInstant,
+  type CalendarItem,
+  type EventPatch,
+  type TimingInput,
+} from "@/modules/events/domain";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import {
+  canonicalInstant,
+  localDateAt,
+  zoneOffsetMs,
+  type Instant,
+  type LifeAreaId,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+
+/** What the card edits: wall times in the profile zone, an inclusive all-day end, text as typed. */
+export interface Draft {
+  title: string;
+  allDay: boolean;
+  startDate: LocalDate;
+  startMinute: number;
+  endDate: LocalDate;
+  endMinute: number;
+  lifeAreaId: LifeAreaId | null;
+  /** The user chose the area, so the title rules no longer set it. */
+  areaPicked: boolean;
+  location: string;
+  meetingLink: string;
+  notes: string;
+  busy: boolean;
+}
+
+const DAY_MS = 86_400_000;
+const LAST_START = 23 * 60;
+// Times an all-day draft falls back to if "All day" is switched off.
+const ALL_DAY_START = 9 * 60;
+
+function wallOf(at: Instant | number, zone: TimeZoneId) {
+  const instant = typeof at === "number" ? canonicalInstant(at) : at;
+  const date = localDateAt(Date.parse(instant), zone) as LocalDate;
+  return { date, minute: minuteOfDay(instant, date, zone) };
+}
+
+export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
+  const t = item.timing;
+  if (t.kind === "due") throw new Error("Due items aren't edited");
+  const fields = {
+    title: item.title,
+    lifeAreaId: item.lifeAreaId,
+    areaPicked: false,
+    location: item.location ?? "",
+    meetingLink: item.meetingLink ?? "",
+    notes: item.notes ?? "",
+    busy: item.busy,
+  };
+  if (t.kind === "all_day") {
+    return {
+      ...fields,
+      allDay: true,
+      startDate: t.startDate,
+      startMinute: ALL_DAY_START,
+      endDate: addDays(t.endDate, -1), // shown inclusive
+      endMinute: ALL_DAY_START + 60,
+    };
+  }
+  const start = wallOf(t.start, zone);
+  const end = wallOf(t.end, zone);
+  return {
+    ...fields,
+    allDay: false,
+    startDate: start.date,
+    startMinute: start.minute,
+    endDate: end.date,
+    endMinute: end.minute,
+  };
+}
+
+/** A one-hour event at the half hour under `minute` (capped at 23:00), in absolute time. */
+export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Draft {
+  const blank: Draft = {
+    title: "",
+    allDay: false,
+    startDate: date,
+    startMinute: 0,
+    endDate: date,
+    endMinute: 60,
+    lifeAreaId: null,
+    areaPicked: false,
+    location: "",
+    meetingLink: "",
+    notes: "",
+    busy: true,
+  };
+  return withStart(blank, date, Math.min(Math.floor(minute / 30) * 30, LAST_START), zone);
+}
+
+/** Moves the start and keeps the duration (absolute time; whole days when all day). */
+export function withStart(draft: Draft, date: LocalDate, minute: number, zone: TimeZoneId): Draft {
+  if (draft.allDay) {
+    const days = Math.round((Date.parse(draft.endDate) - Date.parse(draft.startDate)) / DAY_MS);
+    return { ...draft, startDate: date, startMinute: minute, endDate: addDays(date, days) };
+  }
+  const t = timingOf(draft, zone) as Extract<TimingInput, { kind: "timed" }>;
+  const duration = Date.parse(t.end) - Date.parse(t.start);
+  const startMs = Date.parse(wallTimeToInstant(date, minute, zone));
+  const start = wallOf(startMs, zone);
+  const end = wallOf(startMs + duration, zone);
+  return {
+    ...draft,
+    startDate: start.date,
+    startMinute: start.minute,
+    endDate: end.date,
+    endMinute: end.minute,
+  };
+}
+
+export function timingOf(draft: Draft, zone: TimeZoneId): TimingInput {
+  if (draft.allDay) {
+    return { kind: "all_day", startDate: draft.startDate, endDate: addDays(draft.endDate, 1) };
+  }
+  // shortcut: a start in fall-back's repeated hour reads as the first one; fine until drag (3c-2).
+  const start = wallTimeToInstant(draft.startDate, draft.startMinute, zone);
+  return { kind: "timed", start, end: endInstant(draft.endDate, draft.endMinute, zone, start) };
+}
+
+/** An end in fall-back's repeated hour is the second one when the first isn't after the start. */
+function endInstant(date: LocalDate, minute: number, zone: TimeZoneId, start: Instant): Instant {
+  const first = Date.parse(wallTimeToInstant(date, minute, zone));
+  if (first > Date.parse(start)) return canonicalInstant(first);
+  const after = zoneOffsetMs(first + DAY_MS, zone);
+  const second = first + zoneOffsetMs(first, zone) - after;
+  return canonicalInstant(second > first && zoneOffsetMs(second, zone) === after ? second : first);
+}
+
+const text = (value: string) => value.trim() || null;
+const validLink = (value: string) =>
+  value.trim() === "" || MeetingLinkSchema.safeParse(value).success;
+
+/** The changed fields, or null. An empty title is dropped (keep the old one), as is a bad link. */
+export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPatch | null {
+  const patch: EventPatch = {};
+  const title = after.title.trim();
+  if (title !== "" && title !== before.title.trim()) patch.title = title;
+  const timing = timingOf(after, zone);
+  if (JSON.stringify(timing) !== JSON.stringify(timingOf(before, zone))) patch.timing = timing;
+  if (after.lifeAreaId !== before.lifeAreaId) patch.lifeAreaId = after.lifeAreaId;
+  for (const key of ["location", "notes", "meetingLink"] as const) {
+    if (text(after[key]) === text(before[key])) continue;
+    if (key === "meetingLink" && !validLink(after[key])) continue;
+    patch[key] = text(after[key]);
+  }
+  if (after.busy !== before.busy) patch.busy = after.busy;
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** A new event's create input, or null when the title is empty (the event is discarded). */
+export function newEventOf(draft: Draft, zone: TimeZoneId) {
+  const title = draft.title.trim();
+  if (title === "") return null;
+  return {
+    title,
+    timing: timingOf(draft, zone),
+    lifeAreaId: draft.lifeAreaId,
+    location: text(draft.location),
+    meetingLink: validLink(draft.meetingLink) ? text(draft.meetingLink) : null,
+    notes: text(draft.notes),
+    busy: draft.busy,
+  };
+}
+
+/** A new event's area follows the title rules until the user picks one. */
+export function withTitleArea(draft: Draft, areas: readonly LifeArea[]): Draft {
+  if (draft.areaPicked) return draft;
+  return { ...draft, lifeAreaId: resolveAreaId(draft.title, { defaultLifeAreaId: null }, areas) };
+}
