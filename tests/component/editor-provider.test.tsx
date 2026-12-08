@@ -75,6 +75,22 @@ function View() {
             </li>
           ))}
       </ul>
+      <p data-testid="where">
+        {days
+          .flatMap((d) => d.timed.map((i) => `${d.date} ${(i.timing as { start: string }).start}`))
+          .join("|")}
+      </p>
+      <button
+        onClick={() =>
+          editor.reschedule(
+            { ...lecture, ref: null },
+            { kind: "timed", start: T1.start, end: T1.end },
+            "x",
+          )
+        }
+      >
+        reschedule unsaved
+      </button>
       <p data-testid="open">{editor.open ? `${editor.open.mode} ${editor.open.item.title}` : ""}</p>
       <p data-testid="draft">{editor.draft === null ? "no draft" : editor.draft.title}</p>
       <button onClick={(e) => editor.select(lecture, e.currentTarget)}>open lecture</button>
@@ -422,6 +438,14 @@ describe("EditorProvider", () => {
   });
 
   describe("reschedule", () => {
+    const where = () => screen.getByTestId("where").textContent;
+
+    it("does nothing for an item the server doesn't have yet", () => {
+      const { actions } = setup();
+      click("reschedule unsaved");
+      expect(actions.update).not.toHaveBeenCalled();
+    });
+
     it("saves the new timing, shows it meanwhile (on the new day), then the given text and Undo", async () => {
       const actions = fakeActions();
       const pending = deferred<{ ok: true; undo: never }>();
@@ -434,6 +458,7 @@ describe("EditorProvider", () => {
         patch: { timing: { kind: "timed", start: T2.start, end: T2.end } },
       });
       expect(titles()).toEqual(["Lecture"]); // still one block: moved, not duplicated
+      expect(where()).toBe(`2026-12-09 ${T2.start}`);
       await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
       expect(screen.getByText("Moved B")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -475,6 +500,7 @@ describe("EditorProvider", () => {
       setup(actions);
       click("reschedule 1");
       click("reschedule 2");
+      expect(where()).toBe(`2026-12-09 ${T2.start}`);
       expect(
         calls(actions).map(
           (c) => (c[0] as never as { patch: { timing: { start: string } } }).patch.timing.start,
@@ -482,7 +508,7 @@ describe("EditorProvider", () => {
       ).toEqual([T1.start, T2.start]);
       expect(titles()).toEqual(["Lecture"]);
       await act(async () => first.resolve({ ok: true, undo: UNDO as never }));
-      expect(titles()).toEqual(["Lecture"]);
+      expect(where()).toBe(`2026-12-09 ${T2.start}`);
       await act(async () => second.resolve({ ok: true, undo: UNDO2 as never }));
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
       await waitFor(() => expect(actions.undo).toHaveBeenCalledWith(UNDO2));
