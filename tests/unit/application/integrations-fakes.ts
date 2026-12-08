@@ -456,6 +456,7 @@ export async function seedImported(
         title: "Lecture",
         notes: null,
         location: null,
+        meetingLink: null,
         busy: true,
         cancelled: false,
         lifeAreaId: null,

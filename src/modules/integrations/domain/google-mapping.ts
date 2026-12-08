@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EventTimingSchema } from "@/modules/events/domain/event";
+import { MeetingLinkSchema } from "@/modules/events/domain/edit";
 import {
   canonicalInstant,
   LocalDateSchema,
@@ -27,6 +28,14 @@ const GoogleEventSchema = z.object({
   summary: z.string().optional(),
   description: z.string().optional(),
   location: z.string().optional(),
+  hangoutLink: z.string().optional(),
+  conferenceData: z
+    .object({
+      entryPoints: z
+        .array(z.object({ entryPointType: z.string().optional(), uri: z.string().optional() }))
+        .optional(),
+    })
+    .optional(),
   start: GoogleTimeSchema.optional(),
   end: GoogleTimeSchema.optional(),
   transparency: z.string().optional(),
@@ -120,8 +129,19 @@ function toDraft(event: GoogleEvent, zone: TimeZoneId): ImportedEventDraft | nul
     title: (event.summary?.trim() || "Busy").slice(0, MAX_TITLE),
     notes: event.description ?? null,
     location: event.location ?? null,
+    meetingLink: meetingLinkOf(event),
     busy: event.transparency !== "transparent",
   };
+}
+
+/** The first Google candidate that is a safe http(s) link; anything else is dropped. */
+function meetingLinkOf(event: GoogleEvent): string | null {
+  const video = event.conferenceData?.entryPoints?.filter((e) => e.entryPointType === "video");
+  for (const candidate of [event.hangoutLink, ...(video ?? []).map((e) => e.uri)]) {
+    const parsed = MeetingLinkSchema.safeParse(candidate);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
 }
 
 type GoogleTime = z.infer<typeof GoogleTimeSchema>;

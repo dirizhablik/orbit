@@ -51,6 +51,7 @@ function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>)
     title,
     notes: null,
     location: null,
+    meetingLink: null,
     busy: true,
     cancelled: false,
     lifeAreaId: null,

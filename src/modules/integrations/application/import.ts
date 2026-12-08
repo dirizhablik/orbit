@@ -158,6 +158,7 @@ async function planGoogle(
             title: series.title,
             notes: series.notes,
             location: series.location,
+            meetingLink: series.meetingLink,
             busy: series.busy,
           }
         : null,
