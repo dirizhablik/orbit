@@ -4,9 +4,10 @@ import { useEffect, useRef } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
-import { EventBlock } from "./event-block";
+import { DraftBlock, EventBlock } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
+import { useEmptyTimeClick } from "./slot";
 
 const PX_PER_MINUTE = 1;
 const SCROLL_MARGIN = 60;
@@ -34,6 +35,7 @@ export function DayTimeline({
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
   const firstBlock = blocks[0]?.startMinute;
   const scroller = useRef<HTMLDivElement>(null);
+  const emptyTime = useEmptyTimeClick(start, PX_PER_MINUTE);
 
   // On open: now near the top today, else the first block. The clock is read once, not every minute.
   useEffect(() => {
@@ -63,6 +65,7 @@ export function DayTimeline({
       <div
         className="relative my-3.5 mr-3.5 ml-16"
         style={{ height: `${(1440 - start) * PX_PER_MINUTE}px` }}
+        {...emptyTime(day.date)}
       >
         {hours.map((minute) => (
           <div
@@ -90,6 +93,12 @@ export function DayTimeline({
             />
           );
         })}
+        <DraftBlock
+          date={day.date}
+          start={start}
+          pxPerMinute={PX_PER_MINUTE}
+          areaColors={areaColors}
+        />
         <NowLine
           start={start}
           pxPerMinute={PX_PER_MINUTE}

@@ -4,9 +4,10 @@ import { useEffect, useRef } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
-import { EventBlock } from "./event-block";
+import { DraftBlock, EventBlock } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
+import { useEmptyTimeClick } from "./slot";
 
 const PX_PER_MINUTE = 0.6;
 const SCROLL_MARGIN = 40;
@@ -32,6 +33,7 @@ export function WeekGrid({
   const height = (1440 - start) * PX_PER_MINUTE;
   const firstBlock = Math.min(...columns.flatMap(({ blocks }) => blocks.map((b) => b.startMinute)));
   const scroller = useRef<HTMLDivElement>(null);
+  const emptyTime = useEmptyTimeClick(start, PX_PER_MINUTE);
   const weekKey = days[0]?.date;
 
   // On open: now near the top in the current week, else the earliest block. Read the clock once.
@@ -75,6 +77,7 @@ export function WeekGrid({
             aria-label={formatDayTitle(day.date)}
             className="relative border-l bg-[repeating-linear-gradient(to_bottom,var(--border)_0_1px,transparent_1px_36px)]"
             style={{ height }}
+            {...emptyTime(day.date)}
           >
             {/* 10px on the right keeps same-time blocks on neighbouring days apart. */}
             <div className="absolute inset-y-0 right-2.5 left-0.5">
@@ -94,6 +97,13 @@ export function WeekGrid({
                   />
                 );
               })}
+              <DraftBlock
+                date={day.date}
+                start={start}
+                pxPerMinute={PX_PER_MINUTE}
+                areaColors={areaColors}
+                compact
+              />
             </div>
             <NowLine
               start={start}

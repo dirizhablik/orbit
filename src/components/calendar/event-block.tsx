@@ -5,6 +5,7 @@ import type { PlacedBlock } from "@/modules/events/domain";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/editor/editor-provider";
 import { isMeetingLink } from "@/components/editor/draft";
+import { NO_AREA_COLOR } from "./color";
 import { formatClock, type TimeFormat } from "./format";
 const SHORT_MINUTES = 45;
 /** Week blocks shorter than this (in px) put the time beside the title, on one line. */
@@ -114,6 +115,42 @@ export function EventBlock({
           Join
         </a>
       )}
+    </div>
+  );
+}
+
+/** The new event being made on this day, at its draft's time: the card sits beside it. */
+export function DraftBlock({
+  date,
+  start,
+  pxPerMinute,
+  areaColors,
+  compact = false,
+}: {
+  date: string;
+  start: number;
+  pxPerMinute: number;
+  areaColors: ReadonlyMap<string, string>;
+  compact?: boolean;
+}) {
+  const { open, draft } = useEditor();
+  if (!open?.isNew || !draft || draft.allDay || draft.startDate !== date) return null;
+  const end = draft.endDate === draft.startDate ? draft.endMinute : 1440;
+  const style = {
+    "--c": (draft.lifeAreaId && areaColors.get(draft.lifeAreaId)) || NO_AREA_COLOR,
+    top: `${(draft.startMinute - start) * pxPerMinute}px`,
+    height: `${Math.max(14, (end - draft.startMinute) * pxPerMinute - 2)}px`,
+  } as CSSProperties;
+  return (
+    <div
+      data-draft-block=""
+      style={style}
+      className={cn(
+        "absolute inset-x-0 z-[3] truncate rounded-md font-medium event-tint shadow-md",
+        compact ? "px-2 py-1 text-[12.5px]" : "px-2.5 py-1.5 text-sm",
+      )}
+    >
+      {draft.title || "(No title)"}
     </div>
   );
 }

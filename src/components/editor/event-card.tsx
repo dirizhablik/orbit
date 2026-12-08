@@ -11,10 +11,18 @@ import { EventForm } from "./event-form";
 export function EventCard() {
   const { open, close } = useEditor();
   if (open?.mode !== "card") return null;
+  // A new event's card sits beside its draft block, which only renders after the click that made it.
+  const anchor = {
+    getBoundingClientRect: () =>
+      (
+        (open.isNew && document.querySelector("[data-draft-block]")) ||
+        open.from
+      ).getBoundingClientRect(),
+  };
   return (
     // A card per item: a click outside one card that opens another must close only the first.
     <Popover.Root key={open.item.key} open>
-      <Popover.Anchor virtualRef={{ current: open.from }} />
+      <Popover.Anchor virtualRef={{ current: anchor }} />
       <Popover.Portal>
         <Popover.Content
           side="right"
