@@ -829,6 +829,57 @@ describe("syncIfStale / syncNow", () => {
     });
   });
 
+  it.each([
+    ["Google connected first", false],
+    ["Canvas connected first", true],
+  ])(
+    "a Canvas copy of a Google class ends as one event, the Google copy (%s)",
+    async (_label, canvasFirst) => {
+      if (canvasFirst) await seedCanvas();
+      await seedGoogle([{ externalId: "primary", included: true }]);
+      if (!canvasFirst) await seedCanvas();
+      deps.google.pages.set("primary", [
+        {
+          items: [
+            gEvent("db", "2026-12-08T15:00:00Z", "2026-12-08T16:00:00Z", { summary: "Databases" }),
+          ],
+          nextSyncToken: "t",
+        },
+      ]);
+      deps.canvas.results = [
+        {
+          status: "ok",
+          etag: null,
+          items: [
+            {
+              uid: "event-calendar-event-1",
+              summary: "CS3200 Intro to Databases [CS3200.MERGED.202710]",
+              description: null,
+              url: null,
+              start: { at: instant("2026-12-08T15:00:00Z"), timeZone: zone("UTC") },
+              end: { at: instant("2026-12-08T16:00:00Z"), timeZone: zone("UTC") },
+            },
+          ],
+        },
+      ];
+      // A real commit takes a round trip, so a parallel sync could read before it lands.
+      const commit = deps.imports.commit.bind(deps.imports);
+      vi.spyOn(deps.imports, "commit").mockImplementation(async (owner, batch) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return commit(owner, batch);
+      });
+
+      expect(await syncNow(actor, deps, NOW, noLog)).toEqual({ changed: true });
+
+      expect(deps.events.rows.map((e) => e.title)).toEqual(["Databases"]);
+      // Both synced: the Canvas class is recorded as seen, with no event.
+      expect(deps.imports.rows.find((r) => r.provider === "canvas")).toMatchObject({
+        externalId: "event-calendar-event-1",
+        eventId: null,
+      });
+    },
+  );
+
   it("requires an actor", async () => {
     await expect(syncIfStale(null, deps, NOW, noLog)).rejects.toMatchObject({
       code: "unauthenticated",

@@ -313,23 +313,26 @@ async function syncEach(
   due: (connection: Connection) => boolean,
 ): Promise<{ changed: boolean }> {
   const { userId } = requireActor(actor);
-  const connections = (await deps.connections.list(userId)).filter(
-    (c) => c.status !== "needs_reauth" && due(c),
-  );
-  // allSettled: one connection's storage failure must not hide another's changes.
-  const results = await Promise.allSettled(
-    connections.map((c) => syncConnection(userId, c.id, deps, now)),
-  );
-  results.forEach((result, i) => {
-    if (result.status === "fulfilled") return;
-    const { reason } = result;
-    const code =
-      reason instanceof IntegrationError || reason instanceof DomainError
-        ? reason.code
-        : "sync_failed";
-    log({ connectionId: connections[i]!.id, code });
-  });
-  return { changed: results.some((r) => r.status === "fulfilled" && r.value.changed) };
+  const connections = (await deps.connections.list(userId))
+    .filter((c) => c.status !== "needs_reauth" && due(c))
+    // One at a time, Google first: each sync's duplicate check must see the other's committed
+    // events, so a Canvas copy of a Google class is skipped instead of kept beside it.
+    .sort((a, b) => Number(a.provider !== "google") - Number(b.provider !== "google"));
+  let changed = false;
+  for (const connection of connections) {
+    // One connection's storage failure must not hide another's changes.
+    try {
+      const result = await syncConnection(userId, connection.id, deps, now);
+      changed ||= result.changed;
+    } catch (reason) {
+      const code =
+        reason instanceof IntegrationError || reason instanceof DomainError
+          ? reason.code
+          : "sync_failed";
+      log({ connectionId: connection.id, code });
+    }
+  }
+  return { changed };
 }
 
 async function zoneOf(ownerId: UserId, deps: Pick<SyncDeps, "profiles">): Promise<TimeZoneId> {
