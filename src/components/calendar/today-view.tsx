@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   dayStats,
   timelineStart,
@@ -55,10 +56,11 @@ export function TodayView({
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
-  const [day = serverDay, nextDay] = usePendingDays(
-    serverNext ? [serverDay, serverNext] : [serverDay],
-    asOf,
+  const serverDays = useMemo(
+    () => (serverNext ? [serverDay, serverNext] : [serverDay]),
+    [serverDay, serverNext],
   );
+  const [day = serverDay, nextDay] = usePendingDays(serverDays, asOf);
   const start = timelineStart([day], zone);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));

@@ -7,13 +7,15 @@ function Grid({
   tops,
   widths = {},
   from,
+  originY = 0,
 }: {
   tops: Record<string, number>;
   widths?: Record<string, number>;
   from?: FlipFrom | null;
+  originY?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFlip(ref, from, tops); // `tops` stands for the view's days: a new object is new data
+  useFlip(ref, from, tops, originY); // `tops` stands for the view's days: a new object is new data
   return (
     <div ref={ref}>
       {Object.entries(tops).map(([key, top]) => (
@@ -45,6 +47,7 @@ beforeEach(() => {
       playState: "running",
       currentTime: 100,
       cancel: vi.fn(() => cancelled.add(el)),
+      finish: vi.fn(),
       play: vi.fn(() => cancelled.delete(el)),
     };
     return animation;
@@ -94,6 +97,30 @@ describe("useFlip", () => {
     expect(animate.mock.calls[0]![0][0].transform).toBe("translate(0px, -30px)");
     rerender(<Grid tops={{ gym: 900 }} from={from} />);
     expect(animate).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the dropped rect against the first hour it was drawn under, not the new one", () => {
+    const { rerender } = render(<Grid tops={{ gym: 840 }} />);
+    // Drawn at 900 under a timeline from 0; dropped there, and the timeline now starts 60 later.
+    const from = { key: "gym", rect: rectOf(900) };
+    rerender(<Grid tops={{ gym: 840 }} from={from} originY={60} />);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("a container resize from a new first hour doesn't stop a slide that just started", () => {
+    let resized = () => {};
+    window.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {}
+      disconnect() {}
+    } as never;
+    const { rerender } = render(<Grid tops={{ gym: 840 }} />);
+    rerender(<Grid tops={{ gym: 840 }} from={{ key: "gym", rect: rectOf(780) }} originY={60} />);
+    expect(animate).toHaveBeenCalledTimes(1);
+    act(() => resized());
+    expect(animate.mock.results[0]!.value.finish).not.toHaveBeenCalled();
   });
 
   it("retargets a block that moves again mid-slide, from where it looks to be", () => {

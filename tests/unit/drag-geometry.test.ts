@@ -117,6 +117,15 @@ describe("resizedTiming", () => {
     ).toBe("2026-11-01T05:45:00Z");
   });
 
+  it("an end in the second repeated hour stays in it: in place is a no-op, not an hour shorter", () => {
+    // 00:30 EDT to 01:30 EST: two hours, its end in the second 1:30.
+    const t = timed("2026-11-01T04:30:00Z", "2026-11-01T06:30:00Z");
+    expect(resizedTiming(t, d("2026-11-01"), 90, NY)).toEqual(t);
+    expect(resizedTiming(t, d("2026-11-01"), 105, NY).end).toBe("2026-11-01T06:45:00Z");
+    // Out of the repeated hour, the wall time has one instant.
+    expect(resizedTiming(t, d("2026-11-01"), 150, NY).end).toBe("2026-11-01T07:30:00Z");
+  });
+
   it("1440 is midnight of the next day", () => {
     const t = timed("2026-12-08T19:00:00Z", "2026-12-08T20:00:00Z");
     expect(resizedTiming(t, d("2026-12-08"), 1440, NY).end).toBe("2026-12-09T05:00:00Z");

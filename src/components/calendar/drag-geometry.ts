@@ -3,6 +3,7 @@ import { addDays, minuteOfDay, wallTimeToInstant, type TimingInput } from "@/mod
 import {
   canonicalInstant,
   localDateAt,
+  type Instant,
   zoneOffsetMs,
   type LocalDate,
   type TimeZoneId,
@@ -80,15 +81,23 @@ export function movedTiming(
   zone: TimeZoneId,
 ): Timed {
   const was = Date.parse(timing.start);
-  const wasDate = localDateAt(was, zone) as LocalDate;
-  const [, wasSecond] = wallInstants(wasDate, minuteOfDay(timing.start, wasDate, zone), zone);
   const [first, second] = wallInstants(date, startMinute, zone);
-  const start = second !== undefined && wasSecond === was ? second : first;
+  const start = second !== undefined && isSecondOfRepeat(timing.start, zone) ? second : first;
   const duration = Date.parse(timing.end) - was;
   return { kind: "timed", start: canonicalInstant(start), end: canonicalInstant(start + duration) };
 }
 
-/** Ends at `endMinute` of `date` (1440 is midnight after it); the start never changes. */
+/** Whether `instant` is the second of its wall time, in fall-back's repeated hour. */
+function isSecondOfRepeat(instant: Instant, zone: TimeZoneId) {
+  const at = Date.parse(instant);
+  const date = localDateAt(at, zone) as LocalDate;
+  return wallInstants(date, minuteOfDay(instant, date, zone), zone)[1] === at;
+}
+
+/**
+ * Ends at `endMinute` of `date` (1440 is midnight after it); the start never changes. An end in the
+ * second of fall-back's repeated hours stays in it, so a resize in place is a no-op.
+ */
 export function resizedTiming(
   timing: Timed,
   date: LocalDate,
@@ -96,5 +105,10 @@ export function resizedTiming(
   zone: TimeZoneId,
 ): Timed {
   const [endDate, minute] = endMinute >= 1440 ? [addDays(date, 1), 0] : [date, endMinute];
-  return { ...timing, end: endInstant(endDate, minute, zone, timing.start) };
+  const [, second] = wallInstants(endDate, minute, zone);
+  const end =
+    second !== undefined && isSecondOfRepeat(timing.end, zone)
+      ? canonicalInstant(second)
+      : endInstant(endDate, minute, zone, timing.start);
+  return { ...timing, end };
 }

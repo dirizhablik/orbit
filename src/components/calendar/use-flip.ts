@@ -31,22 +31,20 @@ export function useFlip(
   originY = 0,
 ): void {
   const previous = useRef(new Map<string, Box>());
+  /** The `originY` of the last commit measured: what the drop's ghost was drawn under. */
   const origin = useRef(originY);
-  useLayoutEffect(() => {
-    origin.current = originY;
-  });
   const usedFrom = useRef<FlipFrom | null>(null);
   const running = useRef(new WeakMap<Element, { animation: Animation; target: Box }>());
 
-  // A resize moves blocks without a commit: take their new places as the ones to slide from.
+  // A resize moves blocks without a commit: take their new places as the ones to slide from. A
+  // block mid-slide keeps its target: a commit that moves the first hour resizes the container too.
   useEffect(() => {
     const root = container.current;
     if (!root || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const rootRect = root.getBoundingClientRect();
       for (const el of root.querySelectorAll<HTMLElement>("[data-flip-key]")) {
-        running.current.get(el)?.animation.finish();
-        running.current.delete(el);
+        if (running.current.get(el)?.animation.playState === "running") continue;
         const r = el.getBoundingClientRect();
         previous.current.set(el.dataset.flipKey!, {
           x: r.left - rootRect.left,
@@ -64,12 +62,14 @@ export function useFlip(
     const root = container.current;
     if (!root) return;
     const rootRect = root.getBoundingClientRect();
-    const relative = (r: DOMRect): Box => ({
+    const relative = (r: DOMRect, under = originY): Box => ({
       x: r.left - rootRect.left,
-      y: r.top - rootRect.top + originY,
+      y: r.top - rootRect.top + under,
       width: r.width,
       height: r.height,
     });
+    const drawnUnder = origin.current;
+    origin.current = originY;
     const els = [...root.querySelectorAll<HTMLElement>("[data-flip-key]")];
     const seen = new Map<string, number>();
     els.forEach((el) => seen.set(el.dataset.flipKey!, (seen.get(el.dataset.flipKey!) ?? 0) + 1));
@@ -86,7 +86,7 @@ export function useFlip(
     for (const el of els) {
       const key = el.dataset.flipKey!;
       if (seen.get(key) !== 1) continue; // shortcut: an overnight block's two segments aren't animated
-      let was = fresh?.key === key ? relative(fresh.rect) : previous.current.get(key);
+      let was = fresh?.key === key ? relative(fresh.rect, drawnUnder) : previous.current.get(key);
       // Mid-slide: the rect includes the transform. Read where it looks to be, then take the
       // animation off to measure where it really is.
       const live = running.current.get(el);

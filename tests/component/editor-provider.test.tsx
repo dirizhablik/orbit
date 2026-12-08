@@ -291,6 +291,30 @@ describe("EditorProvider", () => {
     expect(commits.filter((c) => c === "Lecture,Seminar,Seminar")).toEqual([]);
   });
 
+  it("while a save is pending, a re-render with the same server days gives the same days back", () => {
+    const actions = fakeActions();
+    actions.update.mockReturnValueOnce(new Promise(() => {}));
+    const seen: CalendarDay[][] = [];
+    function Probe({ days }: { days: CalendarDay[] }) {
+      useEditorContext(NY, AREAS);
+      const editor = useEditor();
+      seen.push(usePendingDays(days, 0));
+      const move = { kind: "timed", start: T1.start, end: T1.end } as const;
+      return <button onClick={() => editor.reschedule(lecture, move, "Moved A")}>move</button>;
+    }
+    const ui = () => (
+      <EditorProvider actions={actions}>
+        <Probe days={DAYS} />
+      </EditorProvider>
+    );
+    const { rerender } = render(ui());
+    click("move");
+    const before = seen.at(-1)!;
+    expect(before[0]!.timed[0]!.timing).toMatchObject({ start: T1.start });
+    rerender(ui());
+    expect(seen.at(-1)).toBe(before); // useFlip's data is unchanged: it measures nothing
+  });
+
   it("returns focus to the opener on close", () => {
     setup();
     click("open lecture");
@@ -607,6 +631,26 @@ describe("EditorProvider", () => {
       expect(actions.update).toHaveBeenCalledTimes(1); // the second move waits for the undo
       await act(async () => undone.resolve({ ok: true, savedAt: 0 }));
       expect(actions.update).toHaveBeenCalledTimes(2);
+    });
+
+    it("moving a created event hides its Event added Undo: undoing would delete the moved event", async () => {
+      const actions = fakeActions();
+      // The created event comes back as the lecture ("event:1"), then the lecture is moved.
+      actions.create.mockResolvedValueOnce({
+        ok: true,
+        savedAt: 0,
+        id: "1" as never,
+        undo: { kind: "delete", eventId: "1" as never },
+      });
+      const moved = deferred<{ ok: true; savedAt: number; undo: never }>();
+      actions.update.mockReturnValueOnce(moved.promise);
+      setup(actions);
+      click("new");
+      click("rename");
+      click("close");
+      expect(await screen.findByText("Event added")).toBeInTheDocument();
+      click("reschedule 1");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     });
 
     it("a second move hides the first move's Undo: undoing it would undo over the second", async () => {

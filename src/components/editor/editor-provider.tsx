@@ -3,6 +3,7 @@
 import {
   Suspense,
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -126,6 +127,18 @@ export function EditorProvider({
   const queue = useRef(new Map<string, Promise<unknown>>());
   const { zone, areas } = view;
   const pending = useMemo(() => pendingOf(state.saves), [state.saves]);
+  // Stable while the saves are, so usePendingDays can keep its days.
+  const withPending = useCallback(
+    (days: readonly CalendarDay[], asOf = state.asOf) =>
+      applyPending(
+        days,
+        asOf > state.asOf
+          ? pendingOf(state.saves.filter((s) => s.savedAt === undefined || s.savedAt > asOf))
+          : pending,
+        zone,
+      ),
+    [state.asOf, state.saves, pending, zone],
+  );
 
   const setEditor = (next: EditorState) => {
     current.current = next;
@@ -152,7 +165,8 @@ export function EditorProvider({
             id: save.id,
             text: (save.op === "update" && save.text) || DONE_TEXT[save.op],
             undo: result.undo,
-            key,
+            // A created event's later saves use its server key (calendar.ts), not the overlay's.
+            key: "id" in result ? `event:${result.id}` : key,
           }
         : null;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });
@@ -249,14 +263,7 @@ export function EditorProvider({
       if (!item.ref) return;
       start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
     },
-    withPending: (days, asOf = state.asOf) =>
-      applyPending(
-        days,
-        asOf > state.asOf
-          ? pendingOf(state.saves.filter((s) => s.savedAt === undefined || s.savedAt > asOf))
-          : pending,
-        zone,
-      ),
+    withPending,
     refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
     zone,
     areas,
@@ -331,7 +338,8 @@ export function usePendingDays(days: readonly CalendarDay[], asOf: number): Cale
   useLayoutEffect(() => report(), [asOf]);
   // Filtered while rendering too: the effect runs after child layout effects (useFlip) that would
   // otherwise see a create's overlay beside its server copy for one commit.
-  return withPending(days, asOf);
+  // The same days and saves give the same days back, so useFlip measures nothing.
+  return useMemo(() => withPending(days, asOf), [withPending, days, asOf]);
 }
 
 /** Views call this so the layout-level provider knows the profile zone and areas. */
