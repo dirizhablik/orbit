@@ -80,18 +80,18 @@ the per-request client, which carries the user's session so RLS applies.
 
 ## Modules
 
-| Module         | Contents today                                                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned`    |
-| `profile`      | `UserProfile`, preferences, onboarding status                                                                                |
-| `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                   |
-| `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                        |
-| `events`       | `CalendarEvent`, `EventTiming`, `Recurrence`, `EventSource`, `eventInstantRange`; calendar read model, day layout, URL dates |
-| `goals`        | `Goal`, `goalProgress`                                                                                                       |
-| `routines`     | `Routine`, fixed/flexible cadence                                                                                            |
-| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                        |
-| `capture`      | README only; parser planned                                                                                                  |
-| `integrations` | Connections, calendar sources, Google/Canvas mapping, area rules; connect, sync, disconnect and view use cases               |
+| Module         | Contents today                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `shared`       | Branded ids, time primitives, `localMidnightInstant` (DST-safe), interval overlap, `DomainError`, `Actor`, `requireOwned` |
+| `profile`      | `UserProfile`, preferences, onboarding status                                                                             |
+| `life-areas`   | `LifeArea`, `DEFAULT_LIFE_AREAS` templates                                                                                |
+| `tasks`        | `Task`, status transitions, `remainingMinutes`; `TaskRepository` port                                                     |
+| `events`       | `StoredEvent`, `EventTiming`, repeat rules, `eventInstantRange`; calendar read model, day layout, URL dates               |
+| `goals`        | `Goal`, `goalProgress`                                                                                                    |
+| `routines`     | `Routine`, fixed/flexible cadence                                                                                         |
+| `planning`     | `ProtectedTime`, `PlanningPreference`                                                                                     |
+| `capture`      | README only; parser planned                                                                                               |
+| `integrations` | Connections, calendar sources, Google/Canvas mapping, area rules; connect, sync, disconnect and view use cases            |
 
 ## Presentation
 
@@ -228,7 +228,7 @@ its JWT stays valid until it expires, so the `(app)` layout treats a missing pro
 | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Persistence       | Implement repository ports in `src/infrastructure/db/`, one adapter per aggregate (profiles and life areas exist).    |
 | Planning engine   | Pure functions in `planning/domain` that emit suggestions; stored proposals were dropped in v1.                       |
-| Google Calendar   | `src/infrastructure/google/` adapter mapping to `CalendarEvent` with `source.provider = "google"`.                    |
+| Google Calendar   | `src/infrastructure/google/` adapter; sync imports new events as Orbit-owned `StoredEvent`s.                          |
 | LLM features (V2) | New adapters behind application ports that produce the same draft and proposal types; the deterministic path remains. |
 
 ## Explicitly avoided

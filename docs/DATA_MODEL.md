@@ -63,22 +63,22 @@ onboarding. They are not imposed.
 `in_progress → todo | blocked | done | cancelled`; `blocked → todo | in_progress | cancelled`;
 `done → todo`; `cancelled → todo`.
 
-### CalendarEvent (`events`)
+### StoredEvent (`events`)
 
-| Field                                | Notes                                                                                                                                |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `title`, `description?`, `location?` |                                                                                                                                      |
-| `timing`                             | `timed {start, end, timeZone}` with `start < end`, or `all_day {startDate, endDate}` with an exclusive end and `startDate < endDate` |
-| `recurrence?`                        | `{ lines: string[] }`: 1–50 RFC 5545 lines (`RRULE`/`EXRULE`/`RDATE`/`EXDATE`), stored verbatim                                      |
-| `recurringEventId?`                  | Set on a modified occurrence; points to its series                                                                                   |
-| `availability`                       | `busy` / `free` / `tentative`                                                                                                        |
-| `status`                             | `confirmed` / `tentative` / `cancelled`                                                                                              |
-| `source`                             | `{provider:"orbit"}` or `{provider:"google", connectionId, externalCalendarId, externalEventId, etag?}`                              |
-| `lifeAreaId?`                        |                                                                                                                                      |
+Every event is Orbit's own, whatever imported it (`stored-event.ts`).
 
-Helpers: `blocksTime` (not cancelled and not free), `isExternalEvent`, and
-`eventInstantRange(timing, viewerZone)`, which resolves all-day dates at local midnight in the
-viewer's zone. Imported events are ordinary Orbit events; sync never changes them after the first import.
+| Field                          | Notes                                                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `title`, `notes?`, `location?` |                                                                                                                                      |
+| `timing`                       | `timed {start, end, timeZone}` with `start < end`, or `all_day {startDate, endDate}` with an exclusive end and `startDate < endDate` |
+| `busy`, `cancelled`            | A cancelled row is an exception that removes one occurrence of its series                                                            |
+| `rule?`                        | Series only: the repeat rule (`recurrence.ts`)                                                                                       |
+| `recurringEventId?`            | Exceptions only: the series this row overrides                                                                                       |
+| `originalStart?`               | Exceptions only: the occurrence replaced; an instant for timed, a date for all-day                                                   |
+| `lifeAreaId?`, `areaSetByUser` |                                                                                                                                      |
+
+Helper: `eventInstantRange(timing, viewerZone)`, which resolves all-day dates at local midnight in
+the viewer's zone. Imported events are ordinary Orbit events; sync never changes them after the first import.
 
 ### Goal (`goals`)
 
