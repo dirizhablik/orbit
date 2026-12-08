@@ -35,11 +35,12 @@ const move = (x: number, y: number, pointerId = 1) =>
 const up = (x: number, y: number, pointerId = 1) =>
   fireEvent.pointerUp(window, { pointerId, clientX: x, clientY: y });
 /** Dispatches a cancelable touchmove on document and says whether something prevented it. */
-const touchmovePrevented = () => {
-  const e = new Event("touchmove", { cancelable: true, bubbles: true });
-  document.dispatchEvent(e);
+const prevented = (type: string, on: EventTarget = document, bubbles = true) => {
+  const e = new Event(type, { cancelable: true, bubbles });
+  on.dispatchEvent(e);
   return e.defaultPrevented;
 };
+const touchmovePrevented = (on: EventTarget = document) => prevented("touchmove", on);
 
 beforeEach(() => {
   calls = [];
@@ -82,6 +83,15 @@ describe("mouse", () => {
     move(100, 210);
     up(100, 210);
     vi.advanceTimersByTime(0);
+    fireEvent.click(target());
+    expect(calls.at(-1)).toEqual(["click", "mouse"]);
+  });
+
+  it("keeps the click swallow for one task only", () => {
+    down("mouse");
+    move(100, 210);
+    up(100, 210);
+    vi.advanceTimersByTime(1);
     fireEvent.click(target());
     expect(calls.at(-1)).toEqual(["click", "mouse"]);
   });
@@ -140,6 +150,63 @@ describe("touch", () => {
     ]);
   });
 
+  it("swallows a late click after a hold, up to 600 ms", () => {
+    down("touch");
+    vi.advanceTimersByTime(500);
+    up(100, 200);
+    vi.advanceTimersByTime(300);
+    fireEvent.click(target());
+    expect(calls.map((c) => c[0])).toEqual(["start", "hold"]);
+    vi.advanceTimersByTime(300);
+    fireEvent.click(target());
+    expect(calls.at(-1)).toEqual(["click", "touch"]);
+  });
+
+  it("stops swallowing at the next pointerdown", () => {
+    down("touch");
+    vi.advanceTimersByTime(500);
+    up(100, 200);
+    down("mouse", 100, 200, 2);
+    up(100, 200, 2);
+    fireEvent.click(target());
+    expect(calls.at(-1)).toEqual(["click", "mouse"]);
+  });
+
+  it("blocks the long-press menu during the hold, but not the scroll", () => {
+    down("touch");
+    vi.advanceTimersByTime(300);
+    expect(prevented("contextmenu")).toBe(true);
+    expect(touchmovePrevented()).toBe(false);
+    expect(touchmovePrevented(screen.getByTestId("scroller"))).toBe(false);
+    up(100, 200);
+    expect(prevented("contextmenu")).toBe(false);
+  });
+
+  it("holds still within 10 px: no move, a hold release", () => {
+    down("touch");
+    vi.advanceTimersByTime(500);
+    move(100, 206);
+    up(100, 206);
+    expect(calls).toEqual([
+      ["start", 100, 200, "touch"],
+      ["hold", 100, 206],
+    ]);
+  });
+
+  it("moves once past 10 px, then every move counts and release drops", () => {
+    down("touch");
+    vi.advanceTimersByTime(500);
+    move(100, 212);
+    move(100, 210);
+    up(100, 210);
+    expect(calls).toEqual([
+      ["start", 100, 200, "touch"],
+      ["move", 100, 212],
+      ["move", 100, 210],
+      ["drop", 100, 210],
+    ]);
+  });
+
   it("ignores a second finger", () => {
     down("touch");
     move(100, 260, 2);
@@ -162,6 +229,19 @@ describe("while dragging", () => {
     expect(touchmovePrevented()).toBe(true);
     up(100, 210);
     expect(touchmovePrevented()).toBe(false);
+  });
+
+  it("prevents touchmove on the scroller itself only after start (iOS decides at touchstart)", () => {
+    // Not bubbling, so only a listener on the scroller can prevent it.
+    const touchmovePrevented = (on: EventTarget) => prevented("touchmove", on, false);
+    const scroller = screen.getByTestId("scroller");
+    down("touch");
+    vi.advanceTimersByTime(499);
+    expect(touchmovePrevented(scroller)).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(touchmovePrevented(scroller)).toBe(true);
+    up(100, 200);
+    expect(touchmovePrevented(scroller)).toBe(false);
   });
 
   it("cancels on Escape; the later release drops nothing and its click is swallowed", () => {
