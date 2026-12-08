@@ -85,27 +85,53 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "busy": boolean,"calendar_source_id": string | null,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"etag": string | null,"external_id": string | null,"ical_uid": string | null,"id": string,"life_area_id": string | null,"location": string | null,"notes": string | null,"owner_id": string,"source": string,"start_at": string | null,"start_date": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                    "area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"time_zone": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "busy"?: boolean,"calendar_source_id"?: string | null,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"etag"?: string | null,"external_id"?: string | null,"ical_uid"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"owner_id": string,"source": string,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "busy"?: boolean,"calendar_source_id"?: string | null,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"etag"?: string | null,"external_id"?: string | null,"ical_uid"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"owner_id"?: string,"source"?: string,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "events_owner_id_calendar_source_id_fkey"
+      foreignKeyName: "events_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "events_recurring_event_fkey"
+      columns: ["owner_id","recurring_event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["owner_id","id"]
+    }
+                  ]
+                },"imports": {
+                  Row: {
+                    "calendar_external_id": string,"calendar_name": string,"calendar_source_id": string | null,"event_id": string | null,"external_id": string,"ical_uid": string | null,"id": string,"imported_at": string,"owner_id": string,"provider": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_external_id": string,"calendar_name": string,"calendar_source_id"?: string | null,"event_id"?: string | null,"external_id": string,"ical_uid"?: string | null,"id"?: string,"imported_at"?: string,"owner_id": string,"provider": string
+                  }
+                  Update: {
+                    "calendar_external_id"?: string,"calendar_name"?: string,"calendar_source_id"?: string | null,"event_id"?: string | null,"external_id"?: string,"ical_uid"?: string | null,"id"?: string,"imported_at"?: string,"owner_id"?: string,"provider"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imports_owner_id_calendar_source_id_fkey"
       columns: ["owner_id","calendar_source_id"]
 isOneToOne: false
       referencedRelation: "calendar_sources"
       referencedColumns: ["owner_id","id"]
     },{
-      foreignKeyName: "events_owner_id_life_area_id_fkey"
-      columns: ["owner_id","life_area_id"]
+      foreignKeyName: "imports_owner_id_event_id_fkey"
+      columns: ["owner_id","event_id"]
 isOneToOne: false
-      referencedRelation: "life_areas"
+      referencedRelation: "events"
       referencedColumns: ["owner_id","id"]
     }
                   ]
@@ -169,7 +195,9 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "import_events":
+{ Args: { "p_events": Json,"p_imports": Json,"p_replace": (string)[] }; Returns: number
+                           }
           }
           Enums: {
             [_ in never]: never
