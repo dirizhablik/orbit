@@ -1,0 +1,47 @@
+import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
+import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
+import type { EventId, Instant, LocalDate, UserId } from "@/modules/shared/domain";
+import type { RestorableEvent } from "../domain";
+import type { NewEvent, StoredEvent } from "../domain/stored-event";
+
+export type OwnedEvent = StoredEvent & { ownerId: UserId };
+
+export type StoredFields = Partial<
+  Pick<
+    StoredEvent,
+    | "title"
+    | "timing"
+    | "lifeAreaId"
+    | "areaSetByUser"
+    | "location"
+    | "meetingLink"
+    | "notes"
+    | "busy"
+    | "cancelled"
+  >
+>;
+
+/** Every write is scoped to `ownerId`; a write that matches no row throws DomainError("not_found"). */
+export interface EventEditRepository {
+  newId(): EventId;
+  get(id: EventId): Promise<OwnedEvent | null>;
+  findException(
+    ownerId: UserId,
+    seriesId: EventId,
+    originalStart: Instant | LocalDate,
+  ): Promise<OwnedEvent | null>;
+  insert(ownerId: UserId, event: NewEvent): Promise<void>;
+  update(ownerId: UserId, id: EventId, fields: StoredFields): Promise<void>;
+  /** Hard delete. Callers only pass one-offs and exceptions they just created. */
+  remove(ownerId: UserId, id: EventId): Promise<void>;
+  /** The imports row that points at the event, if any. */
+  importIdOf(ownerId: UserId, eventId: EventId): Promise<string | null>;
+  /** Re-inserts a deleted one-off with its id, counted as edited, and re-links `importId`. */
+  restore(ownerId: UserId, event: RestorableEvent, importId: string | null): Promise<void>;
+}
+
+export interface EditDeps {
+  events: EventEditRepository;
+  profiles: ProfileRepository;
+  areas: LifeAreaRepository;
+}

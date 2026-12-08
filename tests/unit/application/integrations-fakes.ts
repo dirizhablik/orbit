@@ -23,18 +23,26 @@ import type {
   StoredTask,
   SyncedTaskDraft,
 } from "@/modules/integrations/domain";
+import type {
+  EventEditRepository,
+  OwnedEvent,
+  StoredFields,
+} from "@/modules/events/application/ports";
+import type { RestorableEvent } from "@/modules/events/domain";
 import { eventInstantRange } from "@/modules/events/domain/event";
 import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
-import type {
-  CalendarConnectionId,
-  CalendarSourceId,
-  EventId,
-  Instant,
-  InstantRange,
-  LifeAreaId,
-  TaskId,
-  TimeZoneId,
-  UserId,
+import {
+  DomainError,
+  type CalendarConnectionId,
+  type CalendarSourceId,
+  type EventId,
+  type Instant,
+  type InstantRange,
+  type LifeAreaId,
+  type LocalDate,
+  type TaskId,
+  type TimeZoneId,
+  type UserId,
 } from "@/modules/shared/domain";
 import { FakeLifeAreaRepository, FakeProfileRepository, NOW } from "./fakes";
 
@@ -356,8 +364,10 @@ export class FakeImportRepository implements ImportRepository {
   }
 }
 
-export class FakeEventRepository implements EventRepository {
+export class FakeEventRepository implements EventRepository, EventEditRepository {
   rows: Owned<StoredEvent>[] = [];
+  /** Import ids passed to `restore`, in order. */
+  restored: (string | null)[] = [];
   imports: FakeImportRepository | null = null;
   setAreasCalls: Array<{ id: EventId; lifeAreaId: LifeAreaId | null }[]> = [];
 
@@ -433,7 +443,62 @@ export class FakeEventRepository implements EventRepository {
   newId() {
     return uuid<EventId>();
   }
+
+  async get(id: EventId): Promise<OwnedEvent | null> {
+    return this.rows.find((e) => e.id === id) ?? null;
+  }
+
+  async findException(ownerId: UserId, seriesId: EventId, originalStart: Instant | LocalDate) {
+    const found = this.rows.find(
+      (e) =>
+        e.ownerId === ownerId &&
+        e.recurringEventId === seriesId &&
+        e.originalStart === originalStart,
+    );
+    return found ?? null;
+  }
+
+  async insert(ownerId: UserId, event: NewEvent) {
+    this.rows.push({ ...event, ownerId, createdAt: NOW, updatedAt: NOW });
+  }
+
+  async update(ownerId: UserId, id: EventId, fields: StoredFields) {
+    Object.assign(this.owned(ownerId, id), fields);
+  }
+
+  async remove(ownerId: UserId, id: EventId) {
+    this.owned(ownerId, id);
+    this.delete(ownerId, id);
+  }
+
+  /** The fake's import id is the row's key. */
+  async importIdOf(ownerId: UserId, eventId: EventId) {
+    const row = this.imports?.rows.find((r) => r.ownerId === ownerId && r.eventId === eventId);
+    return row ? importKey(row) : null;
+  }
+
+  async restore(ownerId: UserId, event: RestorableEvent, importId: string | null) {
+    this.restored.push(importId);
+    this.rows.push({
+      ...event,
+      ownerId,
+      rule: null,
+      recurringEventId: null,
+      originalStart: null,
+      updatedAt: this.imports?.clock ?? NOW,
+    });
+    const row = this.imports?.rows.find((r) => r.ownerId === ownerId && importKey(r) === importId);
+    if (row) row.eventId = event.id;
+  }
+
+  private owned(ownerId: UserId, id: EventId) {
+    const row = this.rows.find((e) => e.ownerId === ownerId && e.id === id);
+    if (!row) throw new DomainError("not_found", "Event not found");
+    return row;
+  }
 }
+
+const importKey = (r: ImportKey) => `${r.provider}:${r.calendarExternalId}:${r.externalId}`;
 
 /** Stores one imported one-off, as a sync would have. */
 export async function seedImported(
