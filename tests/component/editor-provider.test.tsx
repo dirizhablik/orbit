@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
@@ -11,11 +12,17 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
 }));
 
-import { EditorProvider, useEditor, useEditorContext } from "@/components/editor/editor-provider";
+import {
+  EditorProvider,
+  useEditor,
+  useEditorContext,
+  usePendingDays,
+} from "@/components/editor/editor-provider";
 
 const NY = "America/New_York" as TimeZoneId;
 const AREAS: readonly LifeArea[] = [];
 const EVENT_ID = "11111111-1111-4111-8111-111111111111";
+const EVENT_ID_2 = "44444444-4444-4444-8444-444444444444";
 const UNDO = { kind: "patch", eventId: EVENT_ID, fields: { title: "Lecture" } } as const;
 
 const lecture: CalendarItem = {
@@ -48,7 +55,11 @@ const due: CalendarItem = {
 };
 const DAYS: CalendarDay[] = [
   { date: "2026-12-08" as LocalDate, allDay: [], timed: [lecture], due: [due] },
+  { date: "2026-12-09" as LocalDate, allDay: [], timed: [], due: [] },
 ];
+
+const T1 = { start: "2026-12-08T20:00:00Z" as Instant, end: "2026-12-08T21:00:00Z" as Instant };
+const T2 = { start: "2026-12-09T20:00:00Z" as Instant, end: "2026-12-09T21:00:00Z" as Instant };
 
 /** A stand-in view: the calendar's titles through withPending, and buttons for the editor. */
 function View() {
@@ -58,17 +69,35 @@ function View() {
   return (
     <div>
       <ul aria-label="calendar">
-        {days[0]!.timed.map((i) => (
-          <li key={i.key}>
-            <button
-              aria-label={`block ${i.title}`}
-              onClick={(e) => editor.select(i, e.currentTarget)}
-            >
-              {i.title}
-            </button>
-          </li>
-        ))}
+        {days
+          .flatMap((d) => d.timed)
+          .map((i) => (
+            <li key={i.key}>
+              <button
+                aria-label={`block ${i.title}`}
+                onClick={(e) => editor.select(i, e.currentTarget)}
+              >
+                {i.title}
+              </button>
+            </li>
+          ))}
       </ul>
+      <p data-testid="where">
+        {days
+          .flatMap((d) => d.timed.map((i) => `${d.date} ${(i.timing as { start: string }).start}`))
+          .join("|")}
+      </p>
+      <button
+        onClick={() =>
+          editor.reschedule(
+            { ...lecture, ref: null },
+            { kind: "timed", start: T1.start, end: T1.end },
+            "x",
+          )
+        }
+      >
+        reschedule unsaved
+      </button>
       <p data-testid="open">{editor.open ? `${editor.open.mode} ${editor.open.item.title}` : ""}</p>
       <p data-testid="draft">{editor.draft === null ? "no draft" : editor.draft.title}</p>
       <button onClick={(e) => editor.select(lecture, e.currentTarget)}>open lecture</button>
@@ -82,20 +111,71 @@ function View() {
       <button onClick={() => editor.showDetails()}>details</button>
       <button onClick={() => editor.close()}>close</button>
       <button onClick={() => editor.remove()}>delete</button>
+      <button
+        onClick={() =>
+          editor.reschedule(lecture, { kind: "timed", start: T1.start, end: T1.end }, "Moved A")
+        }
+      >
+        reschedule 1
+      </button>
+      <button
+        onClick={() =>
+          editor.reschedule(lecture, { kind: "timed", start: T2.start, end: T2.end }, "Moved B")
+        }
+      >
+        reschedule 2
+      </button>
     </div>
   );
+}
+
+/** A view that gets its days from the server (a prop), as Today, Week and Month do. */
+function ServerView({ days, asOf }: { days: CalendarDay[]; asOf: number }) {
+  useEditorContext(NY, AREAS);
+  const editor = useEditor();
+  const shown = usePendingDays(days, asOf);
+  return (
+    <div>
+      <Commits titles={shown.flatMap((d) => d.timed.map((i) => i.title))} />
+      <button onClick={(e) => editor.createAt("2026-12-08" as LocalDate, 600, e.currentTarget)}>
+        new
+      </button>
+      <button onClick={() => editor.change({ title: "Seminar" })}>rename</button>
+      <button onClick={() => editor.close()}>close</button>
+      <p data-testid="starts">
+        {shown.flatMap((d) => d.timed.map((i) => (i.timing as { start: string }).start)).join("|")}
+      </p>
+      <button
+        onClick={() =>
+          editor.reschedule(lecture, { kind: "timed", start: T1.start, end: T1.end }, "Moved A")
+        }
+      >
+        reschedule 1
+      </button>
+    </div>
+  );
+}
+
+/** What each commit drew, read in a child's layout effect, as useFlip reads the grid. */
+let commits: string[] = [];
+function Commits({ titles }: { titles: string[] }) {
+  useLayoutEffect(() => {
+    commits.push(titles.join(","));
+  });
+  return null;
 }
 
 function fakeActions() {
   return {
     create: vi.fn(async () => ({
       ok: true as const,
+      savedAt: 0,
       id: EVENT_ID as never,
       undo: { kind: "delete" as const, eventId: EVENT_ID as never },
     })),
-    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    undo: vi.fn(async () => ({ ok: true as const })),
+    update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
   };
 }
 
@@ -130,6 +210,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const calls = (a: ReturnType<typeof fakeActions>) => a.update.mock.calls as unknown as [unknown][];
+
 describe("EditorProvider", () => {
   it("saves only the changed title once on close, then shows Event updated with Undo", async () => {
     const { actions } = setup();
@@ -149,6 +231,88 @@ describe("EditorProvider", () => {
     click("Undo");
     expect(actions.undo).toHaveBeenCalledWith(UNDO);
     await waitFor(() => expect(screen.queryByText("Event updated")).not.toBeInTheDocument());
+  });
+
+  it("a saved move stays shown until the view shows days read after the write", async () => {
+    const actions = fakeActions();
+    actions.update.mockResolvedValueOnce({ ok: true, savedAt: 100, undo: UNDO as never });
+    const ui = (days: CalendarDay[], asOf: number) => (
+      <EditorProvider actions={actions}>
+        <ServerView days={days} asOf={asOf} />
+      </EditorProvider>
+    );
+    const { rerender } = render(ui(DAYS, 50));
+    const at = (timing: typeof T1): CalendarDay[] =>
+      DAYS.map((d, i) =>
+        i === 0 ? { ...d, timed: [{ ...lecture, timing: { kind: "timed", ...timing } }] } : d,
+      );
+    const starts = () => screen.getByTestId("starts");
+
+    click("reschedule 1");
+    expect(await screen.findByText("Moved A")).toBeInTheDocument();
+    // Saved at 100; the days shown were read at 50: the move stays shown, not a flicker back.
+    expect(starts()).toHaveTextContent(T1.start);
+    rerender(ui(DAYS, 90)); // another refresh, read before the write: still shown
+    expect(starts()).toHaveTextContent(T1.start);
+
+    rerender(ui(at(T1), 150)); // read after the write: the server's days take over
+    expect(starts()).toHaveTextContent(T1.start);
+    rerender(ui(at(T2), 160)); // a later server change shows: the overlay is gone
+    expect(starts()).toHaveTextContent(T2.start);
+  });
+
+  it("a created event and its server copy never share a commit, even for a child's layout effect", async () => {
+    commits = [];
+    const actions = fakeActions();
+    actions.create.mockResolvedValueOnce({
+      ok: true,
+      savedAt: 100,
+      id: EVENT_ID_2 as never,
+      undo: { kind: "delete", eventId: EVENT_ID_2 as never },
+    });
+    const ui = (days: CalendarDay[], asOf: number) => (
+      <EditorProvider actions={actions}>
+        <ServerView days={days} asOf={asOf} />
+      </EditorProvider>
+    );
+    const { rerender } = render(ui(DAYS, 50));
+    click("new");
+    click("rename");
+    click("close");
+    expect(await screen.findByText("Event added")).toBeInTheDocument();
+    const created: CalendarItem = {
+      ...lecture,
+      key: `event:${EVENT_ID_2}`,
+      title: "Seminar",
+      ref: { kind: "event", id: EVENT_ID_2 as never },
+    };
+    rerender(ui([{ ...DAYS[0]!, timed: [lecture, created] }, DAYS[1]!], 150));
+    expect(commits.at(-1)).toBe("Lecture,Seminar");
+    expect(commits.filter((c) => c === "Lecture,Seminar,Seminar")).toEqual([]);
+  });
+
+  it("while a save is pending, a re-render with the same server days gives the same days back", () => {
+    const actions = fakeActions();
+    actions.update.mockReturnValueOnce(new Promise(() => {}));
+    const seen: CalendarDay[][] = [];
+    function Probe({ days }: { days: CalendarDay[] }) {
+      useEditorContext(NY, AREAS);
+      const editor = useEditor();
+      seen.push(usePendingDays(days, 0));
+      const move = { kind: "timed", start: T1.start, end: T1.end } as const;
+      return <button onClick={() => editor.reschedule(lecture, move, "Moved A")}>move</button>;
+    }
+    const ui = () => (
+      <EditorProvider actions={actions}>
+        <Probe days={DAYS} />
+      </EditorProvider>
+    );
+    const { rerender } = render(ui());
+    click("move");
+    const before = seen.at(-1)!;
+    expect(before[0]!.timed[0]!.timing).toMatchObject({ start: T1.start });
+    rerender(ui());
+    expect(seen.at(-1)).toBe(before); // useFlip's data is unchanged: it measures nothing
   });
 
   it("returns focus to the opener on close", () => {
@@ -320,7 +484,7 @@ describe("EditorProvider", () => {
 
   it("Review Focus 4: a save in flight shows the new title and survives navigation", async () => {
     const actions = fakeActions();
-    const pending = deferred<{ ok: true; undo: never }>();
+    const pending = deferred<{ ok: true; savedAt: number; undo: never }>();
     actions.update.mockReturnValueOnce(pending.promise);
     const { rerenderView } = setup(actions);
     click("open lecture");
@@ -333,7 +497,7 @@ describe("EditorProvider", () => {
     expect(titles()).toEqual(["Seminar"]); // never the old title in between
 
     rerenderView(false); // the view unmounts
-    await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
+    await act(async () => pending.resolve({ ok: true, savedAt: 0, undo: UNDO as never }));
     expect(screen.getByText("Event updated")).toBeInTheDocument();
   });
 
@@ -379,14 +543,14 @@ describe("EditorProvider", () => {
     });
     expect(titles()).toEqual(["Lecture", "Seminar"]);
     await act(async () =>
-      pending.resolve({ ok: true, id: EVENT_ID as never, undo: UNDO as never }),
+      pending.resolve({ ok: true, savedAt: 0, id: EVENT_ID as never, undo: UNDO as never }),
     );
     expect(screen.getByText("Event added")).toBeInTheDocument();
   });
 
   it("Delete deletes without saving the draft, hides the block, then Event deleted", async () => {
     const actions = fakeActions();
-    const pending = deferred<{ ok: true; undo: never }>();
+    const pending = deferred<{ ok: true; savedAt: number; undo: never }>();
     actions.delete.mockReturnValueOnce(pending.promise);
     setup(actions);
     click("open lecture");
@@ -395,7 +559,149 @@ describe("EditorProvider", () => {
     expect(actions.update).not.toHaveBeenCalled();
     expect(actions.delete).toHaveBeenCalledWith({ target: lecture.ref });
     expect(titles()).toEqual([]);
-    await act(async () => pending.resolve({ ok: true, undo: UNDO as never }));
+    await act(async () => pending.resolve({ ok: true, savedAt: 0, undo: UNDO as never }));
     expect(screen.getByText("Event deleted")).toBeInTheDocument();
+  });
+
+  describe("reschedule", () => {
+    const where = () => screen.getByTestId("where").textContent;
+
+    it("does nothing for an item the server doesn't have yet", () => {
+      const { actions } = setup();
+      click("reschedule unsaved");
+      expect(actions.update).not.toHaveBeenCalled();
+    });
+
+    it("saves the new timing, shows it meanwhile (on the new day), then the given text and Undo", async () => {
+      const actions = fakeActions();
+      const pending = deferred<{ ok: true; savedAt: number; undo: never }>();
+      actions.update.mockReturnValueOnce(pending.promise);
+      setup(actions);
+      click("reschedule 2");
+      expect(actions.update).toHaveBeenCalledTimes(1);
+      expect(actions.update).toHaveBeenCalledWith({
+        target: lecture.ref,
+        patch: { timing: { kind: "timed", start: T2.start, end: T2.end } },
+      });
+      expect(titles()).toEqual(["Lecture"]); // still one block: moved, not duplicated
+      expect(where()).toBe(`2026-12-09 ${T2.start}`);
+      await act(async () => pending.resolve({ ok: true, savedAt: 0, undo: UNDO as never }));
+      expect(screen.getByText("Moved B")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(actions.undo).toHaveBeenCalledWith(UNDO));
+    });
+
+    it("a failure says Couldn't save; Retry resends and keeps the text", async () => {
+      const actions = fakeActions();
+      actions.update.mockResolvedValueOnce({ ok: false } as never);
+      setup(actions);
+      click("reschedule 1");
+      expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Moved A")).toBeInTheDocument();
+      expect(actions.update).toHaveBeenCalledTimes(2);
+    });
+
+    it("saves an open card's change first", async () => {
+      const { actions } = setup();
+      click("open lecture");
+      click("rename");
+      click("reschedule 1");
+      expect(actions.update).toHaveBeenCalledTimes(1); // the move waits for the title's save
+      await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(2));
+      expect(calls(actions)[0]![0]).toEqual({
+        target: lecture.ref,
+        patch: { title: "Seminar" },
+      });
+      expect(calls(actions)[1]![0]).toMatchObject({
+        patch: { timing: expect.anything() },
+      });
+    });
+
+    it("Undo goes in the event's queue: a move right after Undo waits for it", async () => {
+      const actions = fakeActions();
+      const undone = deferred<{ ok: true; savedAt: number }>();
+      actions.undo.mockReturnValueOnce(undone.promise);
+      setup(actions);
+      click("reschedule 1");
+      expect(await screen.findByText("Moved A")).toBeInTheDocument();
+      click("Undo");
+      click("reschedule 2");
+      expect(actions.undo).toHaveBeenCalledTimes(1);
+      expect(actions.update).toHaveBeenCalledTimes(1); // the second move waits for the undo
+      await act(async () => undone.resolve({ ok: true, savedAt: 0 }));
+      expect(actions.update).toHaveBeenCalledTimes(2);
+    });
+
+    it("moving a created event hides its Event added Undo: undoing would delete the moved event", async () => {
+      const actions = fakeActions();
+      // The created event comes back as the lecture ("event:1"), then the lecture is moved.
+      actions.create.mockResolvedValueOnce({
+        ok: true,
+        savedAt: 0,
+        id: "1" as never,
+        undo: { kind: "delete", eventId: "1" as never },
+      });
+      const moved = deferred<{ ok: true; savedAt: number; undo: never }>();
+      actions.update.mockReturnValueOnce(moved.promise);
+      setup(actions);
+      click("new");
+      click("rename");
+      click("close");
+      expect(await screen.findByText("Event added")).toBeInTheDocument();
+      click("reschedule 1");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    });
+
+    it("a second move hides the first move's Undo: undoing it would undo over the second", async () => {
+      const actions = fakeActions();
+      const second = deferred<{ ok: true; savedAt: number; undo: never }>();
+      setup(actions);
+      click("reschedule 1");
+      expect(await screen.findByText("Moved A")).toBeInTheDocument();
+      actions.update.mockReturnValueOnce(second.promise);
+      click("reschedule 2");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+      await act(async () => second.resolve({ ok: true, savedAt: 0, undo: UNDO as never }));
+      expect(screen.getByText("Moved B")).toBeInTheDocument();
+    });
+
+    it("saves of one event go one at a time, so two can't race to make the same exception", async () => {
+      const actions = fakeActions();
+      const first = deferred<{ ok: true; savedAt: number; undo: never }>();
+      actions.update.mockReturnValueOnce(first.promise);
+      setup(actions);
+      click("reschedule 1");
+      click("reschedule 2");
+      expect(actions.update).toHaveBeenCalledTimes(1);
+      await act(async () => first.resolve({ ok: false } as never));
+      // A failed first save still lets the next one go.
+      expect(actions.update).toHaveBeenCalledTimes(2);
+    });
+
+    it("Review Focus 4: two reschedules send two updates in order; Undo undoes the second", async () => {
+      const actions = fakeActions();
+      const first = deferred<{ ok: true; savedAt: number; undo: never }>();
+      const second = deferred<{ ok: true; savedAt: number; undo: never }>();
+      const UNDO2 = { kind: "patch", eventId: EVENT_ID, fields: { title: "second" } } as const;
+      actions.update.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      setup(actions);
+      click("reschedule 1");
+      click("reschedule 2");
+      expect(where()).toBe(`2026-12-09 ${T2.start}`);
+      const starts = () =>
+        calls(actions).map(
+          (c) => (c[0] as never as { patch: { timing: { start: string } } }).patch.timing.start,
+        );
+      // One save of an event at a time: the second waits, so they reach the server in order.
+      expect(starts()).toEqual([T1.start]);
+      expect(titles()).toEqual(["Lecture"]);
+      await act(async () => first.resolve({ ok: true, savedAt: 0, undo: UNDO as never }));
+      expect(starts()).toEqual([T1.start, T2.start]);
+      expect(where()).toBe(`2026-12-09 ${T2.start}`);
+      await act(async () => second.resolve({ ok: true, savedAt: 0, undo: UNDO2 as never }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(actions.undo).toHaveBeenCalledWith(UNDO2));
+    });
   });
 });

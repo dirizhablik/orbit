@@ -77,9 +77,9 @@ const essay: CalendarItem = {
 function fakeActions() {
   return {
     create: vi.fn(async () => ({ ok: false as const })),
-    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    undo: vi.fn(async () => ({ ok: true as const })),
+    update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
   };
 }
 
@@ -96,6 +96,7 @@ function renderToday(timedItems: CalendarItem[] = [lecture, seminar], due: Calen
         dueItems={due}
         showDue={due.length > 0}
         areas={AREAS}
+        asOf={0}
         zone={NY}
         timeFormat="12h"
         windowNotes={{ before: null, after: null }}
@@ -343,6 +344,7 @@ describe("Month", () => {
           today={DATE}
           days={days}
           areas={AREAS}
+          asOf={0}
           zone={NY}
           timeFormat="12h"
           windowNotes={{ before: null, after: null }}

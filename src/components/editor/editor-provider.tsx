@@ -3,10 +3,11 @@
 import {
   Suspense,
   createContext,
-  startTransition,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -22,19 +23,20 @@ import type {
   undoEventAction,
   updateEventAction,
 } from "@/app/(app)/event-action";
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import type { CalendarDay, CalendarItem, TimingInput } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import {
   draftFrom,
   newDraft,
+  rangeDraft,
   newEventOf,
   patchOf,
   timingOf,
   withTitleArea,
   type Draft,
 } from "./draft";
-import { applyPending, pendingOf, savesReducer, withPatch, type Save } from "./pending";
+import { applyPending, keyOf, pendingOf, savesReducer, withPatch, type Save } from "./pending";
 import { Toast } from "./toast";
 
 export interface EditorActions {
@@ -56,13 +58,21 @@ export interface Editor {
   open: Open | null;
   draft: Draft | null;
   select(item: CalendarItem, from: HTMLElement): void;
-  createAt(date: LocalDate, minute: number, from: HTMLElement): void;
+  /** A 1-hour event at the half hour under `minute`, or, given `endMinute`, that exact range. */
+  createAt(date: LocalDate, minute: number, from: HTMLElement, endMinute?: number): void;
   change(next: Partial<Draft>): void;
   showDetails(): void;
   /** Saves and closes; given `which`, only if that is still the open one. */
   close(which?: Open): void;
+  /** Saves and closes without returning focus: focusing the opener could scroll under a drag. */
+  closeForDrag(): void;
   remove(): void;
-  withPending(days: readonly CalendarDay[]): CalendarDay[];
+  /** Saves any open editor, then saves `timing` for `item`; `text` is the success toast. */
+  reschedule(item: CalendarItem, timing: TimingInput, text: string): void;
+  /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
+  withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
+  /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
+  refreshed(asOf: number): void;
   zone: TimeZoneId;
   areas: readonly LifeArea[];
 }
@@ -104,13 +114,31 @@ export function EditorProvider({
 }) {
   const [view, setView] = useState<ViewContext>({ zone: "UTC" as TimeZoneId, areas: [] });
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
-  const [state, dispatch] = useReducer(savesReducer, { saves: [], done: null });
+  const [state, dispatch] = useReducer(savesReducer, {
+    saves: [],
+    done: null,
+    asOf: Number.NEGATIVE_INFINITY,
+  });
   // The current editor for handlers: a second close in the same tick must not save twice.
   const current = useRef<EditorState>(CLOSED);
   const opener = useRef<HTMLElement | null>(null);
   const ids = useRef(0);
+  /** Per item key, its last save: the next one waits for it. */
+  const queue = useRef(new Map<string, Promise<unknown>>());
   const { zone, areas } = view;
   const pending = useMemo(() => pendingOf(state.saves), [state.saves]);
+  // Stable while the saves are, so usePendingDays can keep its days.
+  const withPending = useCallback(
+    (days: readonly CalendarDay[], asOf = state.asOf) =>
+      applyPending(
+        days,
+        asOf > state.asOf
+          ? pendingOf(state.saves.filter((s) => s.savedAt === undefined || s.savedAt > asOf))
+          : pending,
+        zone,
+      ),
+    [state.asOf, state.saves, pending, zone],
+  );
 
   const setEditor = (next: EditorState) => {
     current.current = next;
@@ -120,14 +148,28 @@ export function EditorProvider({
   async function run(save: Save) {
     dispatch({ type: "start", save });
     const send = actions[save.op] as (input: unknown) => ReturnType<EditorActions[Save["op"]]>;
-    const result = await send(save.input).catch(() => ({ ok: false as const }));
+    // One save of an item at a time: they reach the server in order, and two can't race to
+    // make the same exception of a repeating event.
+    const key = keyOf(save);
+    const before = queue.current.get(key);
+    const sent: Promise<Awaited<ReturnType<typeof send>> | { ok: false }> = (
+      before ? before.then(() => send(save.input)) : send(save.input)
+    ).catch(() => ({ ok: false as const }));
+    queue.current.set(key, sent);
+    const result = await sent;
+    if (queue.current.get(key) === sent) queue.current.delete(key);
     if (!result.ok) return dispatch({ type: "fail", id: save.id });
     const done =
       save.op !== "undo" && "undo" in result
-        ? { id: save.id, text: DONE_TEXT[save.op], undo: result.undo }
+        ? {
+            id: save.id,
+            text: (save.op === "update" && save.text) || DONE_TEXT[save.op],
+            undo: result.undo,
+            // A created event's later saves use its server key (calendar.ts), not the overlay's.
+            key: "id" in result ? `event:${result.id}` : key,
+          }
         : null;
-    // In a transition, so the overlay goes with the refreshed server payload, not a frame before.
-    startTransition(() => dispatch({ type: "succeed", id: save.id, done }));
+    dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
 
@@ -167,13 +209,17 @@ export function EditorProvider({
   const editorValue: Editor = {
     open: editor.open,
     draft: editor.draft,
+    closeForDrag: closeAndSave,
     select(item, from) {
       // A new event isn't editable until the server has it: an edit would have no id to target.
       if (state.saves.some((s) => s.op === "create" && s.item.key === item.key)) return;
       openEditor(item, false, item.kind === "due" ? null : draftFrom(item, zone), from);
     },
-    createAt(date, minute, from) {
-      const draft = newDraft(date, minute, zone);
+    createAt(date, minute, from, endMinute) {
+      const draft =
+        endMinute === undefined
+          ? newDraft(date, minute, zone)
+          : rangeDraft(date, minute, endMinute, zone);
       const item: CalendarItem = {
         key: `new:${++ids.current}`,
         kind: "event",
@@ -212,7 +258,13 @@ export function EditorProvider({
         start({ op: "delete", input: { target: open.item.ref }, item: open.item });
       }
     },
-    withPending: (days) => applyPending(days, pending, zone),
+    reschedule(item, timing, text) {
+      closeAndSave();
+      if (!item.ref) return;
+      start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
+    },
+    withPending,
+    refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
     zone,
     areas,
   };
@@ -246,7 +298,7 @@ export function EditorProvider({
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
-          start({ op: "undo", input: done.undo, item: null });
+          start({ op: "undo", input: done.undo, item: null, key: done.key });
         }}
         onHide={() => dispatch({ type: "hide" })}
         onRetry={() => void retry()}
@@ -273,6 +325,21 @@ export function useEditor(): Editor {
   const editor = useContext(EditorContext);
   if (!editor) throw new Error("useEditor needs an EditorProvider above it");
   return editor;
+}
+
+/**
+ * The server's `days` (read at `asOf`) with unsaved and just-saved changes shown over them. A save
+ * leaves the overlay once a view shows days read after its write, so the old layout never shows.
+ */
+export function usePendingDays(days: readonly CalendarDay[], asOf: number): CalendarDay[] {
+  const { withPending, refreshed } = useEditor();
+  const report = useEffectEvent(() => refreshed(asOf));
+  // Before paint: a create's overlay and its server copy never show together.
+  useLayoutEffect(() => report(), [asOf]);
+  // Filtered while rendering too: the effect runs after child layout effects (useFlip) that would
+  // otherwise see a create's overlay beside its server copy for one commit.
+  // The same days and saves give the same days back, so useFlip measures nothing.
+  return useMemo(() => withPending(days, asOf), [withPending, days, asOf]);
 }
 
 /** Views call this so the layout-level provider knows the profile zone and areas. */

@@ -48,6 +48,7 @@ function renderToday(day: CalendarDay, dueItems: CalendarItem[] = []) {
         dueItems={dueItems}
         showDue={dueItems.length > 0}
         areas={AREAS}
+        asOf={0}
         zone={NY}
         timeFormat="12h"
         windowNotes={{ before: null, after: null }}

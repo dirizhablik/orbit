@@ -12,7 +12,7 @@ import {
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { EventCard } from "@/components/editor/event-card";
-import { useEditor, useEditorContext } from "@/components/editor/editor-provider";
+import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { CalendarHeader } from "./calendar-header";
 import { NowProvider } from "./use-now";
 import { EventSheet } from "./event-sheet";
@@ -33,6 +33,7 @@ export function WeekView({
   now,
   days: serverDays,
   areas,
+  asOf,
   zone,
   timeFormat,
   windowNotes,
@@ -43,12 +44,14 @@ export function WeekView({
   now: number;
   days: readonly CalendarDay[];
   areas: readonly LifeArea[];
+  /** When the server read `days` (loadCalendar): saves up to then are in them. */
+  asOf: number;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
   useEditorContext(zone, areas);
-  const days = useEditor().withPending(serverDays);
+  const days = usePendingDays(serverDays, asOf);
   const year = Number(today.slice(0, 4));
   const startMinute = timelineStart(days, zone);
   const stats = days.map((day) => ({ date: day.date, stats: dayStats(day, zone, startMinute) }));

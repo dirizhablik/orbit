@@ -7,6 +7,7 @@ import {
   newDraft,
   newEventOf,
   patchOf,
+  rangeDraft,
   timingOf,
   withStart,
   type Draft,
@@ -65,6 +66,67 @@ describe("draft", () => {
     expect(newDraft(d("2026-12-08"), 1439, NY)).toMatchObject({ startMinute: 1380 });
   });
 
+  it("a dragged range keeps its wall times; an end of 1440 is midnight after the day", () => {
+    const draft = rangeDraft(d("2026-12-08"), 840, 915, NY);
+    expect(draft).toMatchObject({
+      title: "",
+      startDate: "2026-12-08",
+      startMinute: 840,
+      endDate: "2026-12-08",
+      endMinute: 915,
+    });
+    expect(timingOf(draft, NY)).toEqual({
+      kind: "timed",
+      start: "2026-12-08T19:00:00Z",
+      end: "2026-12-08T20:15:00Z",
+    });
+    const late = rangeDraft(d("2026-12-08"), 1425, 1440, NY);
+    expect(late).toMatchObject({ endDate: "2026-12-09", endMinute: 0 });
+    expect(timingOf(late, NY)).toEqual({
+      kind: "timed",
+      start: "2026-12-09T04:45:00Z",
+      end: "2026-12-09T05:00:00Z",
+    });
+  });
+
+  it("a dragged range starting in spring-forward's gap moves forward and still lasts 15 minutes", () => {
+    // 2:00 doesn't exist on 2026-03-08: it is 3:00 EDT, the same instant as the 3:00 end.
+    const gap = rangeDraft(d("2026-03-08"), 120, 180, NY);
+    expect(gap).toMatchObject({
+      startMinute: 180,
+      endMinute: 195,
+      startAt: "2026-03-08T07:00:00Z",
+    });
+    expect(timingOf(gap, NY)).toEqual({
+      kind: "timed",
+      start: "2026-03-08T07:00:00Z", // 3:00 EDT
+      end: "2026-03-08T07:15:00Z",
+    });
+    expect(invalidFields(gap, NY).end).toBe(false);
+    // 2:30 is 3:30 EDT, after the 3:15 end.
+    const after = rangeDraft(d("2026-03-08"), 150, 195, NY);
+    expect(timingOf(after, NY)).toEqual({
+      kind: "timed",
+      start: "2026-03-08T07:30:00Z", // 3:30 EDT
+      end: "2026-03-08T07:45:00Z",
+    });
+    expect(invalidFields(after, NY).end).toBe(false);
+  });
+
+  it("a dragged range from fall-back's 1:30 starts at the first 1:30", () => {
+    const draft = rangeDraft(d("2026-11-01"), 90, 135, NY);
+    expect(draft).toMatchObject({
+      startMinute: 90,
+      endMinute: 135,
+      startAt: "2026-11-01T05:30:00Z",
+    });
+    expect(timingOf(draft, NY)).toEqual({
+      kind: "timed",
+      start: "2026-11-01T05:30:00Z", // 1:30 EDT
+      end: "2026-11-01T07:15:00Z", // 2:15 EST
+    });
+  });
+
   it("reads a timed item as wall times in the zone", () => {
     expect(draftFrom(item(), NY)).toMatchObject({
       startDate: "2026-12-08",
@@ -110,6 +172,22 @@ describe("draft", () => {
       startDate: "2026-12-31",
       endDate: "2027-01-01",
     });
+  });
+});
+
+describe("fall-back's repeated hour", () => {
+  it("changing only the end keeps the stored start", () => {
+    const repeated = item({
+      timing: { kind: "timed", start: at("2026-11-01T06:30:00Z"), end: at("2026-11-01T07:00:00Z") },
+    });
+    const before = draftFrom(repeated, NY);
+    const after = { ...before, endMinute: 135 };
+    expect(timingOf(after, NY)).toEqual({
+      kind: "timed",
+      start: "2026-11-01T06:30:00Z",
+      end: "2026-11-01T07:15:00Z",
+    });
+    expect(patchOf(before, after, NY)?.timing).toMatchObject({ start: "2026-11-01T06:30:00Z" });
   });
 });
 

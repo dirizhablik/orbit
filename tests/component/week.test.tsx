@@ -57,6 +57,7 @@ function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () =
         now={Date.now()}
         days={days}
         areas={[]}
+        asOf={0}
         zone={NY}
         timeFormat="12h"
         windowNotes={{ before: null, after: null }}
@@ -183,6 +184,7 @@ describe("MonthView", () => {
           today={TODAY}
           days={days}
           areas={[]}
+          asOf={0}
           zone={NY}
           timeFormat="12h"
           windowNotes={{ before: null, after: null }}

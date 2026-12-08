@@ -8,23 +8,48 @@ import {
 } from "@/modules/events/domain";
 import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
 
-/** One save: in flight, or failed and waiting for Retry or Dismiss. */
-export type Save = { id: number; failed: boolean } & (
-  | { op: "update"; input: { target: EventRef; patch: EventPatch }; item: CalendarItem }
+/**
+ * One save: in flight, failed and waiting for Retry or Dismiss, or saved (`savedAt`, the server's
+ * time after the write) and still shown until a view shows server days read after it, so the old
+ * layout never shows in between.
+ */
+export type Save = {
+  id: number;
+  failed: boolean;
+  savedAt?: number;
+  /** Views with newer server days shown since it saved. */
+  refreshes?: number;
+} & (
+  | {
+      op: "update";
+      input: { target: EventRef; patch: EventPatch };
+      item: CalendarItem;
+      /** Toast text; the default is "Event updated". */
+      text?: string;
+    }
   | { op: "delete"; input: { target: EventRef }; item: CalendarItem }
   /** `item` is the new event, shown until the server has it. */
   | { op: "create"; input: EventPatch; item: CalendarItem }
-  | { op: "undo"; input: Undo; item: null }
+  /** `key` is the undone save's item, so the undo waits in that item's queue. */
+  | { op: "undo"; input: Undo; item: null; key: string }
 );
+
+/** The item a save writes to. */
+export const keyOf = (save: Save) => (save.op === "undo" ? save.key : save.item.key);
 
 export interface Saves {
   saves: Save[];
-  done: { id: number; text: string; undo: Undo } | null;
+  /** The last success's Undo; `key` is its item. */
+  done: { id: number; text: string; undo: Undo; key: string } | null;
+  /** The server's time when the newest days a view showed were read. */
+  asOf: number;
 }
 
 export type SaveEvent =
   | { type: "start"; save: Save }
-  | { type: "succeed"; id: number; done: Saves["done"] }
+  | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number }
+  /** A view shows server days read at `asOf`: saves written by then are in them. */
+  | { type: "refreshed"; asOf: number }
   | { type: "fail"; id: number }
   | { type: "dismiss" }
   | { type: "hide" };
@@ -37,21 +62,53 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       if (saves.some((s) => s.id === save.id)) {
         return { ...state, saves: saves.map((s) => (s.id === save.id ? save : s)) };
       }
-      return { ...state, saves: [...withoutCovered(saves, save), save] };
+      return {
+        ...state,
+        saves: [...withoutCovered(saves, save), save],
+        // A newer save of the item makes its Undo stale: undoing it would write over the newer one.
+        done: state.done?.key === keyOf(save) ? null : state.done,
+      };
     }
     case "succeed": {
-      const rest = saves.filter((s) => s.id !== event.id);
       // A success toast never replaces a failure toast.
-      const failing = rest.some((s) => s.failed);
-      return { saves: rest, done: failing ? state.done : (event.done ?? state.done) };
+      const failing = saves.some((s) => s.failed);
+      // Nor does an Undo that a newer save of the same item already made stale.
+      const stale =
+        event.done !== null && saves.some((s) => s.id > event.id && keyOf(s) === event.done?.key);
+      // Days already shown that were read after the write hold it: nothing left to show over them.
+      const shown = event.savedAt <= state.asOf;
+      return {
+        ...state,
+        saves: shown
+          ? saves.filter((s) => s.id !== event.id)
+          : saves.map((s) => (s.id === event.id ? { ...s, savedAt: event.savedAt } : s)),
+        done: failing || stale ? state.done : (event.done ?? state.done),
+      };
+    }
+    case "refreshed": {
+      if (event.asOf <= state.asOf) return state;
+      const { asOf } = event;
+      return {
+        ...state,
+        asOf,
+        saves: saves.flatMap((s) => {
+          if (s.savedAt === undefined) return [s];
+          if (s.savedAt <= asOf) return [];
+          // Two servers' clocks can disagree, so a save is never shown past the second refresh after
+          // it: only a read that began before the write can arrive between, and that rarely twice.
+          const refreshes = (s.refreshes ?? 0) + 1;
+          return refreshes < 2 ? [{ ...s, refreshes }] : [];
+        }),
+      };
     }
     case "fail":
       return {
+        ...state,
         saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),
         done: null,
       };
     case "dismiss":
-      return { saves: saves.filter((s) => !s.failed), done: null };
+      return { ...state, saves: saves.filter((s) => !s.failed), done: null };
     case "hide":
       return { ...state, done: null };
   }

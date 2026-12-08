@@ -29,6 +29,8 @@ export interface Draft {
   startMinute: number;
   endDate: LocalDate;
   endMinute: number;
+  /** The stored start, kept so an edit that leaves the start alone can't shift it (fall-back's repeated hour). */
+  startAt: Instant | null;
   lifeAreaId: LifeAreaId | null;
   /** The user chose the area, so the title rules no longer set it. */
   areaPicked: boolean;
@@ -40,6 +42,7 @@ export interface Draft {
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+const MIN_RANGE_MS = 15 * 60_000;
 const LAST_START = 23 * 60;
 // Times an all-day draft falls back to if "All day" is switched off.
 const ALL_DAY_START = 9 * 60;
@@ -70,6 +73,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
       startMinute: ALL_DAY_START,
       endDate: addDays(t.endDate, -1), // shown inclusive
       endMinute: ALL_DAY_START + 60,
+      startAt: null,
     };
   }
   const start = wallOf(t.start, zone);
@@ -81,6 +85,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
     startMinute: start.minute,
     endDate: end.date,
     endMinute: end.minute,
+    startAt: t.start,
   };
 }
 
@@ -93,6 +98,7 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
     startMinute: 0,
     endDate: date,
     endMinute: 60,
+    startAt: null,
     lifeAreaId: null,
     areaPicked: false,
     location: "",
@@ -103,11 +109,46 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
   return withStart(blank, date, Math.min(Math.floor(minute / 30) * 30, LAST_START), zone);
 }
 
+/**
+ * A new event from `startMinute` to `endMinute` of `date` (1440 is midnight after it). A start in
+ * spring-forward's gap moves forward by the gap; the range never ends before 15 minutes after it.
+ */
+export function rangeDraft(
+  date: LocalDate,
+  startMinute: number,
+  endMinute: number,
+  zone: TimeZoneId,
+): Draft {
+  const [endDate, endWall] = endMinute >= 1440 ? [addDays(date, 1), 0] : [date, endMinute];
+  const startMs = Date.parse(wallTimeToInstant(date, startMinute, zone));
+  const startAt = canonicalInstant(startMs);
+  const endMs = Math.max(
+    Date.parse(endInstant(endDate, endWall, zone, startAt)),
+    startMs + MIN_RANGE_MS,
+  );
+  const start = wallOf(startMs, zone);
+  const end = wallOf(endMs, zone);
+  return {
+    ...newDraft(date, startMinute, zone),
+    startDate: start.date,
+    startMinute: start.minute,
+    endDate: end.date,
+    endMinute: end.minute,
+    startAt,
+  };
+}
+
 /** Moves the start and keeps the duration (absolute time; whole days when all day). */
 export function withStart(draft: Draft, date: LocalDate, minute: number, zone: TimeZoneId): Draft {
   if (draft.allDay) {
     const days = Math.round((Date.parse(draft.endDate) - Date.parse(draft.startDate)) / DAY_MS);
-    return { ...draft, startDate: date, startMinute: minute, endDate: addDays(date, days) };
+    return {
+      ...draft,
+      startDate: date,
+      startMinute: minute,
+      endDate: addDays(date, days),
+      startAt: null,
+    };
   }
   const t = timingOf(draft, zone) as Extract<TimingInput, { kind: "timed" }>;
   const duration = Date.parse(t.end) - Date.parse(t.start);
@@ -120,6 +161,7 @@ export function withStart(draft: Draft, date: LocalDate, minute: number, zone: T
     startMinute: start.minute,
     endDate: end.date,
     endMinute: end.minute,
+    startAt: canonicalInstant(startMs),
   };
 }
 
@@ -127,13 +169,22 @@ export function timingOf(draft: Draft, zone: TimeZoneId): TimingInput {
   if (draft.allDay) {
     return { kind: "all_day", startDate: draft.startDate, endDate: addDays(draft.endDate, 1) };
   }
-  // shortcut: a start in fall-back's repeated hour reads as the first one; fine until drag (3c-2).
-  const start = wallTimeToInstant(draft.startDate, draft.startMinute, zone);
+  const kept = draft.startAt;
+  const unchanged = kept && wallOf(kept, zone);
+  const start =
+    unchanged && unchanged.date === draft.startDate && unchanged.minute === draft.startMinute
+      ? kept
+      : wallTimeToInstant(draft.startDate, draft.startMinute, zone);
   return { kind: "timed", start, end: endInstant(draft.endDate, draft.endMinute, zone, start) };
 }
 
 /** An end in fall-back's repeated hour is the second one when the first isn't after the start. */
-function endInstant(date: LocalDate, minute: number, zone: TimeZoneId, start: Instant): Instant {
+export function endInstant(
+  date: LocalDate,
+  minute: number,
+  zone: TimeZoneId,
+  start: Instant,
+): Instant {
   const first = Date.parse(wallTimeToInstant(date, minute, zone));
   if (first > Date.parse(start)) return canonicalInstant(first);
   const after = zoneOffsetMs(first + DAY_MS, zone);

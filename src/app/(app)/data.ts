@@ -118,9 +118,14 @@ export async function loadConnections() {
   return getConnectionsView(await getActor(), await deps());
 }
 
-/** Synced items on the local days `[from, to)`. Reads rows only, like loadConnections. */
+/**
+ * Synced items on the local days `[from, to)`. Reads rows only, like loadConnections. `asOf` is the
+ * server's time just before the read: every save with `savedAt` at or before it is in the days.
+ */
 export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, now: Instant) {
-  return getCalendar(await getActor(), range, now, await deps());
+  const [actor, d] = [await getActor(), await deps()];
+  const asOf = Date.now();
+  return { ...(await getCalendar(actor, range, now, d)), asOf };
 }
 
 export async function loadLifeAreas() {

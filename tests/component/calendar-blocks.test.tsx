@@ -58,6 +58,7 @@ function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
           areaName="School"
           timeFormat="12h"
           zone={ZONE}
+          day={"2026-12-08" as LocalDate}
         />
       </div>
     </EditorProvider>,

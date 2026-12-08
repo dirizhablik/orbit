@@ -3,7 +3,12 @@ import { connection } from "next/server";
 import { TodayView } from "@/components/calendar/today-view";
 import { addDays, parseDayParam } from "@/modules/events/domain";
 import { syncWindowNotes } from "@/modules/integrations/domain";
-import { InstantSchema, LocalDateSchema, localDateAt } from "@/modules/shared/domain";
+import {
+  InstantSchema,
+  LocalDateSchema,
+  localDateAt,
+  type LocalDate,
+} from "@/modules/shared/domain";
 import { loadCalendar, loadProfileOrSignIn } from "./data";
 
 export const metadata: Metadata = { title: "Today" };
@@ -30,7 +35,9 @@ export default async function TodayPage({
     { from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) },
     now,
   );
-  const day = view.days.find((d) => d.date === date) ?? { date, allDay: [], timed: [], due: [] };
+  const dayOf = (d: LocalDate) =>
+    view.days.find((v) => v.date === d) ?? { date: d, allDay: [], timed: [], due: [] };
+  const day = dayOf(date);
   const dueItems = view.days.flatMap((d) => d.due);
 
   return (
@@ -39,9 +46,11 @@ export default async function TodayPage({
       today={today}
       now={nowMs}
       day={day}
+      nextDay={dayOf(addDays(date, 1))}
       dueItems={dueItems}
       showDue={view.canvasConnected || dueItems.length > 0}
       areas={view.areas}
+      asOf={view.asOf}
       zone={zone}
       timeFormat={profile.preferences.timeFormat}
       // The note is about the shown day, not the 15 days loaded for the Due list.

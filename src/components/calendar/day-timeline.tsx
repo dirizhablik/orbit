@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
-import { DraftBlock, EventBlock } from "./event-block";
+import { createDragStore, DragGhost } from "./drag-ghost";
+import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
-import { useEmptyTimeClick } from "./slot";
+import { useEmptyTime } from "./slot";
+import { useFlip } from "./use-flip";
+import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 1;
 const SCROLL_MARGIN = 60;
@@ -15,6 +18,7 @@ const SCROLL_MARGIN = 60;
 /** One day's hours from `start` to midnight, with its timed blocks and the now line. */
 export function DayTimeline({
   day,
+  nextDay,
   start,
   isToday,
   zone,
@@ -23,6 +27,8 @@ export function DayTimeline({
   areaNames,
 }: {
   day: CalendarDay;
+  /** Searched for overlaps too, not shown. */
+  nextDay?: CalendarDay;
   start: number;
   isToday: boolean;
   zone: TimeZoneId;
@@ -35,10 +41,40 @@ export function DayTimeline({
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
   const firstBlock = blocks[0]?.startMinute;
   const scroller = useRef<HTMLDivElement>(null);
-  const emptyTime = useEmptyTimeClick(start, PX_PER_MINUTE);
+  // One gesture per timeline, so only one drag runs at a time.
+  const gesture = useDragGesture(scroller);
+  const [dragStore] = useState(createDragStore);
+  const scrolledFor = useRef<string | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useFlip(content, dragStore.drop, day, start * PX_PER_MINUTE);
+  // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
+  const shownStart = useRef(start);
+  useLayoutEffect(() => {
+    if (scroller.current)
+      scroller.current.scrollTop += (shownStart.current - start) * PX_PER_MINUTE;
+    shownStart.current = start;
+  }, [start]);
+  // After useFlip's effect: the drop's rect is for one commit only.
+  useLayoutEffect(() => {
+    dragStore.clearDrop();
+  });
+  const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
+  const drag = useBlockDrag(
+    start,
+    PX_PER_MINUTE,
+    gesture,
+    dragStore,
+    nextDay ? [day, nextDay] : [day],
+    zone,
+    timeFormat,
+  );
 
   // On open: now near the top today, else the first block. The clock is read once, not every minute.
+  // Once per date and zone: a block moved by a drop must not scroll the view away.
   useEffect(() => {
+    const key = `${day.date} ${zone}`;
+    if (scrolledFor.current === key) return;
+    scrolledFor.current = key;
     const target = isToday
       ? minuteOfDay(InstantSchema.parse(new Date().toISOString()), day.date, zone)
       : firstBlock;
@@ -63,7 +99,8 @@ export function DayTimeline({
         </p>
       )}
       <div
-        className="relative my-3.5 mr-3.5 ml-16"
+        ref={content}
+        className="relative my-3.5 mr-3.5 ml-16 select-none [-webkit-touch-callout:none]"
         style={{ height: `${(1440 - start) * PX_PER_MINUTE}px` }}
         {...emptyTime(day.date)}
       >
@@ -90,6 +127,9 @@ export function DayTimeline({
               areaName={(area && areaNames.get(area)) || null}
               timeFormat={timeFormat}
               zone={zone}
+              day={day.date}
+              drag={drag}
+              dragStore={dragStore}
             />
           );
         })}
@@ -98,6 +138,12 @@ export function DayTimeline({
           start={start}
           pxPerMinute={PX_PER_MINUTE}
           areaColors={areaColors}
+        />
+        <DragGhost
+          store={dragStore}
+          date={day.date}
+          timelineStart={start}
+          pxPerMinute={PX_PER_MINUTE}
         />
         <NowLine
           start={start}

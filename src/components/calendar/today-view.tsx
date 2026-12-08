@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   dayStats,
   timelineStart,
@@ -9,7 +10,7 @@ import {
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { EventCard } from "@/components/editor/event-card";
-import { useEditor, useEditorContext } from "@/components/editor/editor-provider";
+import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { AllDayRow } from "./all-day-row";
 import { CalendarHeader } from "./calendar-header";
 import { NowProvider } from "./use-now";
@@ -28,9 +29,11 @@ export function TodayView({
   today,
   now,
   day: serverDay,
+  nextDay: serverNext,
   dueItems,
   showDue,
   areas,
+  asOf,
   zone,
   timeFormat,
   windowNotes,
@@ -40,16 +43,24 @@ export function TodayView({
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
   day: CalendarDay;
+  /** The day after: a move past midnight can overlap its events. */
+  nextDay?: CalendarDay;
   dueItems: readonly CalendarItem[];
   showDue: boolean;
   areas: readonly LifeArea[];
+  /** When the server read `days` (loadCalendar): saves up to then are in them. */
+  asOf: number;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
-  const [day = serverDay] = useEditor().withPending([serverDay]);
+  const serverDays = useMemo(
+    () => (serverNext ? [serverDay, serverNext] : [serverDay]),
+    [serverDay, serverNext],
+  );
+  const [day = serverDay, nextDay] = usePendingDays(serverDays, asOf);
   const start = timelineStart([day], zone);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
@@ -80,6 +91,7 @@ export function TodayView({
           <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} />
           <DayTimeline
             day={day}
+            nextDay={nextDay}
             start={start}
             isToday={isToday}
             zone={zone}

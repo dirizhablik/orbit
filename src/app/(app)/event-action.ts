@@ -14,7 +14,11 @@ import type { Undo } from "@/modules/events/domain";
 import { DomainError, EventIdSchema, type EventId } from "@/modules/shared/domain";
 import { deps } from "./data";
 
-export type ActionResult<T> = ({ ok: true } & T) | { ok: false };
+/**
+ * `savedAt` is the server's time after the write: a calendar read at or after it (`asOf` from
+ * loadCalendar) has the change, so the client stops drawing it over the server's days.
+ */
+export type ActionResult<T> = ({ ok: true; savedAt: number } & T) | { ok: false };
 
 export async function createEventAction(
   input: unknown,
@@ -47,8 +51,9 @@ async function run<T extends object>(
   try {
     actor = await getActor();
     const result = await operation(actor, await deps());
+    const savedAt = Date.now();
     revalidatePath("/", "layout");
-    return { ok: true, ...result };
+    return { ok: true, savedAt, ...result };
   } catch (error) {
     const eventId = eventIdOf(input);
     logger().warn(`events.${op}_failed`, {
