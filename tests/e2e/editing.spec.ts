@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import setupSupabaseEnv from "../integration/global-setup";
 import { adminClient } from "../integration/helpers";
+import { calendarHydrated } from "./helpers/hydrated";
 import { signIn } from "./helpers/sign-in";
 
 // The profile zone (New York) differs from the browser's (Tokyo): the calendar must use the profile's.
@@ -179,6 +180,7 @@ test("delete one date of a weekly series, then Undo; the card has no axe violati
   // The card (the panel on a phone) on Monday's Today. Scoped to it: event blocks predate 3c-1
   // and have their own findings (time-text contrast, label-in-name), reported for a later stage.
   await page.goto(`/?date=${monday}`);
+  await calendarHydrated(page);
   await openEditor(page, "Weekly review", () => review.click());
   await expect(page.getByText("Weekly on Monday and Thursday")).toBeVisible();
   const axe = await new AxeBuilder({ page })
@@ -192,6 +194,7 @@ test("delete one date of a weekly series, then Undo; the card has no axe violati
   await page.keyboard.press("Escape"); // no change: no write
 
   await page.goto("/week");
+  await calendarHydrated(page);
   await expect(review).toHaveCount(2);
   await openEditor(page, "Weekly review", () => review.first().click()); // Monday's
   await page.getByRole("button", { name: "Delete" }).click();

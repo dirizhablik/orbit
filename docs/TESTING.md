@@ -13,8 +13,10 @@ or Google.
 | Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                      |
 | End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check |
 
-Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromium). Only Chromium
-is installed in CI, to keep it fast.
+Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromium, with touch). Only
+Chromium is installed in CI, to keep it fast. Calendar drags (`drag.spec.ts`) use the mouse on
+desktop and CDP touch events (`Input.dispatchTouchEvent`) on Pixel 7 for the hold and the swipe;
+the emulator isn't a phone, so a stage that changes touch gestures is also checked on a real iPhone.
 
 ## Commands
 
