@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -42,16 +42,17 @@ function fakeActions() {
   return {
     create: vi.fn(async () => ({
       ok: true as const,
+      savedAt: 0,
       id: ID_1 as never,
       undo: { kind: "delete" as const, eventId: ID_1 as never },
     })),
-    update: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    delete: vi.fn(async () => ({ ok: true as const, undo: UNDO as never })),
-    undo: vi.fn(async () => ({ ok: true as const })),
+    update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
   };
 }
 
-const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], zone: NY };
+const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], asOf: 0, zone: NY };
 const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
 
 function renderToday(items: CalendarItem[] = []) {
@@ -230,10 +231,14 @@ describe("Touch on empty time", () => {
     expect(actions.create).not.toHaveBeenCalled();
   });
 
-  it("a 500 ms hold released at 10:47 opens a card for 10:30–11:30", () => {
+  it("a 500 ms hold at 10:47 shows 10:30–11:30 and, released, opens a card for exactly that", () => {
     renderToday();
     down(timeline(), 167, "touch");
-    vi.advanceTimersByTime(500);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    // The lift shows what a release keeps, not a 15-minute range from the press point.
+    expect(ghost()).toHaveTextContent("10:30am to 11:30am");
     up(timeline(), 167);
     expect(ghost()).toBeNull();
     expect(within(card()).getByLabelText("Start time")).toHaveValue("10:30");

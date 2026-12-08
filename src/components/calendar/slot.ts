@@ -1,4 +1,5 @@
 import type { MouseEvent, PointerEvent } from "react";
+import { newDraft } from "@/components/editor/draft";
 import { useEditor } from "@/components/editor/editor-provider";
 import type { LocalDate } from "@/modules/shared/domain";
 import { createRange, minuteAtY } from "./drag-geometry";
@@ -27,7 +28,7 @@ export function useEmptyTime(
   store: DragStore,
   timeFormat: TimeFormat,
 ) {
-  const { open, createAt, close } = useEditor();
+  const { open, createAt, close, zone } = useEditor();
   return (date: LocalDate) => ({
     "data-day": date,
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -37,15 +38,25 @@ export function useEmptyTime(
         minuteAtY(at.clientY - column.getBoundingClientRect().top, timelineStart, pxPerMinute);
       const from = minuteOf(event);
       let range = createRange(from, from, timelineStart);
-      const show = (at: Point) => {
-        range = createRange(from, minuteOf(at), timelineStart);
+      const showRange = () => {
         const label = `${clockOfMinute(range.start, timeFormat)} to ${clockOfMinute(range.end, timeFormat)}`;
         store.set({ date, ...range, label });
       };
+      const show = (at: Point) => {
+        range = createRange(from, minuteOf(at), timelineStart);
+        showRange();
+      };
       gesture.begin(event, {
-        onStart(at) {
+        onStart(at, pointerType) {
           close();
-          show(at);
+          if (pointerType !== "touch") return show(at);
+          // A touch hold shows the 1-hour event a release in place makes (as a click would).
+          const draft = newDraft(date, from, zone);
+          range = {
+            start: draft.startMinute,
+            end: draft.endDate === date ? draft.endMinute : 1440,
+          };
+          showRange();
         },
         onMove: show,
         // The range the ghost last showed, not one re-read from the release point.
@@ -54,9 +65,10 @@ export function useEmptyTime(
           createAt(date, range.start, column, range.end);
         },
         onCancel: () => store.set(null),
-        onHoldRelease(at) {
+        // The range the hold showed, not one re-read from where the finger lifted.
+        onHoldRelease() {
           store.set(null);
-          createAt(date, minuteOf(at), column);
+          createAt(date, range.start, column, range.end);
         },
       });
     },
