@@ -98,7 +98,7 @@ function renderToday(
   return { actions, rerender: (next: CalendarItem[]) => rerender(tree(next)) };
 }
 
-function renderWeek(items: CalendarItem[]) {
+function renderWeek(items: CalendarItem[], on: LocalDate = DATE) {
   const actions = fakeActions();
   const tree = (timed: CalendarItem[], on: LocalDate) => (
     <EditorProvider actions={actions}>
@@ -114,7 +114,7 @@ function renderWeek(items: CalendarItem[]) {
       />
     </EditorProvider>
   );
-  const { rerender } = render(tree(items, DATE));
+  const { rerender } = render(tree(items, on));
   const scroller = screen.getByRole("region", { name: "Week timeline" });
   scroller.scrollTop = 0;
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
@@ -335,15 +335,44 @@ describe("What can be dragged", () => {
   // 10pm Tuesday to 1am Wednesday, New York.
   const late = event(`event:${ID_3}`, "Late", "2026-12-09T03:00:00Z", "2026-12-09T06:00:00Z");
 
-  it("an overnight event: the next day's segment resizes but doesn't move", () => {
+  // On Wednesday the timeline starts at midnight (Late's segment): 1 px a minute from 12am.
+  it("an overnight event: the next day's segment resizes, and moves the whole event", async () => {
     const { actions } = renderToday([late], "2026-12-09" as LocalDate);
     expect(handle("Late")).not.toBeNull();
+    down(block("Late"), 50);
+    move(20);
+    expect(ghost()).toHaveTextContent("9:30pm to 12:30am");
+    up(block("Late"), 20);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: late.ref,
+      patch: { timing: timed("2026-12-09T02:30:00Z", "2026-12-09T05:30:00Z") },
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Moved Late to 9:30pm");
+  });
+
+  it("an overnight event: moved later from its next day, it can start on that day", () => {
+    const { actions } = renderToday([late], "2026-12-09" as LocalDate);
     down(block("Late"), 20);
-    move(80);
-    expect(ghost()).toBeNull();
-    up(block("Late"), 80);
-    expect(actions.update).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    move(200); // 3 hours later: 1am to 4am Wednesday
+    up(block("Late"), 200);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: late.ref,
+      patch: { timing: timed("2026-12-09T06:00:00Z", "2026-12-09T09:00:00Z") },
+    });
+  });
+
+  it("an overnight event: moved up from its next day, 15 minutes of it stay on that day", () => {
+    const { actions } = renderToday([late], "2026-12-09" as LocalDate);
+    down(block("Late"), 50);
+    move(-900);
+    expect(ghost()).toHaveTextContent("9:15pm to 12:15am");
+    up(block("Late"), -900);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: late.ref,
+      patch: { timing: timed("2026-12-09T02:15:00Z", "2026-12-09T05:15:00Z") },
+    });
   });
 
   it("an overnight event: its first day has no handle", () => {
@@ -398,6 +427,21 @@ describe("Move on Week", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Moved Gym to Thu 2pm");
+  });
+
+  it("an overnight event's morning, dragged to the next column, moves the whole event a day", () => {
+    // 10pm Tuesday to 1am Wednesday, shown here by its Wednesday segment (the week starts at 12am).
+    const late = event(`event:${ID_3}`, "Late", "2026-12-09T03:00:00Z", "2026-12-09T06:00:00Z");
+    const { actions } = renderWeek([late], "2026-12-09" as LocalDate);
+    const y = 30 * 0.6; // 12:30am
+    down(block("Late"), y);
+    pointAt("Thursday, Dec 10");
+    move(y, 500);
+    up(block("Late"), y, 500);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: late.ref,
+      patch: { timing: timed("2026-12-10T03:00:00Z", "2026-12-10T06:00:00Z") },
+    });
   });
 
   it("server days that move Gym mid-drag keep its new block dimmed; the drop undims it", () => {

@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   addDays,
+  minuteOfDay,
   wallTimeToInstant,
   type CalendarDay,
   type PlacedBlock,
@@ -20,6 +21,7 @@ import { isMeetingLink } from "@/components/editor/draft";
 import { NO_AREA_COLOR } from "./color";
 import { dropText, firstOverlap } from "./drag-copy";
 import {
+  SNAP_MINUTES,
   minuteAtY,
   movedStart,
   movedTiming,
@@ -72,7 +74,7 @@ export function EventBlock({
   areaName: string | null;
   timeFormat: TimeFormat;
   zone: TimeZoneId;
-  /** The column's date: a segment continued from the day before can't move. */
+  /** The column's date: a segment continued from further back than the day before can't move. */
   day: LocalDate;
   drag?: BlockDrag;
   /** The timeline's drag: this block dims while its lifted copy is in flight. */
@@ -91,9 +93,11 @@ export function EventBlock({
   const timing = item.timing;
   // Only events the server has (a pending create has no ref yet).
   const draggable = drag && item.kind === "event" && item.ref !== null && timing.kind === "timed";
-  const movable = draggable && localDateAt(Date.parse(timing.start), zone) === day;
   const resizable =
     draggable && Date.parse(timing.end) <= Date.parse(wallTimeToInstant(addDays(day, 1), 0, zone));
+  const startDate = draggable && localDateAt(Date.parse(timing.start), zone);
+  // The morning of an overnight event (sleep) moves the whole event too.
+  const movable = draggable && (startDate === day || (resizable && startDate === addDays(day, -1)));
   const times =
     timing.kind === "timed"
       ? `${formatClock(timing.start, zone, timeFormat)} to ${formatClock(timing.end, zone, timeFormat)}`
@@ -231,6 +235,16 @@ export function useBlockDrag(
     const minuteIn = (column: HTMLElement, at: Point) =>
       minuteAtY(at.clientY - column.getBoundingClientRect().top, timelineStart, pxPerMinute);
     const press = minuteIn(from, event);
+    // The start in minutes from the pressed column's midnight: below 0 when it began the day before.
+    const fromDay = from.dataset.day as LocalDate;
+    const yesterday = localDateAt(Date.parse(timing.start), zone) !== fromDay;
+    const startRel = yesterday
+      ? minuteOfDay(timing.start, addDays(fromDay, -1), zone) - 1440
+      : block.startMinute;
+    // The earliest start: the timeline's top, or for one begun yesterday, where 15 minutes still show.
+    const earliest = yesterday
+      ? Math.min(startRel, timelineStart + SNAP_MINUTES - (block.endMinute - startRel))
+      : timelineStart;
     const minutes = (Date.parse(timing.end) - Date.parse(timing.start)) / 60_000;
     let column = from;
     let next = timing;
@@ -250,9 +264,16 @@ export function useBlockDrag(
           .elementFromPoint?.(at.clientX, at.clientY)
           ?.closest<HTMLElement>("[data-day]");
         if (hit && days.some((d) => d.date === hit.dataset.day)) column = hit;
-        start = movedStart(minuteIn(column, at), press, block.startMinute, timelineStart);
-        end = Math.min(1440, start + minutes);
-        next = movedTiming(timing, column.dataset.day as LocalDate, start, zone);
+        const rel = movedStart(minuteIn(column, at), press, startRel, earliest);
+        const back = rel < 0 ? 1 : 0; // starts the day before this column
+        start = Math.max(rel, timelineStart);
+        end = Math.min(1440, rel + minutes);
+        next = movedTiming(
+          timing,
+          addDays(column.dataset.day as LocalDate, -back),
+          rel + back * 1440,
+          zone,
+        );
       }
       const label = `${formatClock(next.start, zone, timeFormat)} to ${formatClock(next.end, zone, timeFormat)}`;
       store.set({

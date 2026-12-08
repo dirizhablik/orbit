@@ -33,17 +33,19 @@ export function createRange(from: number, to: number, timelineStart: number) {
 
 /**
  * The block's start moved by the pointer's distance from where it pressed, snapped: an off-grid
- * start keeps its offset, and a wiggle within the snap moves nothing.
+ * start keeps its offset, and a wiggle within the snap moves nothing. Minutes are from the column's
+ * midnight, so a start the day before is below 0; `earliest` is the timeline's top, or lower for
+ * such a block.
  */
 export const movedStart = (
   pointerMinute: number,
   pressMinute: number,
   blockStart: number,
-  timelineStart: number,
+  earliest: number,
 ) =>
   clamp(
     blockStart + snap(pointerMinute - pressMinute),
-    timelineStart,
+    earliest,
     Math.max(LAST_MOVE_START, blockStart),
   );
 

@@ -46,6 +46,12 @@ describe("minute math", () => {
     expect(movedStart(1440, 600, 600, 480)).toBe(1425);
   });
 
+  it("movedStart from yesterday (a negative start) stops at the earliest given", () => {
+    // 10:45pm yesterday is -75; the earliest that still shows 15 minutes of a 7:15am end is -495.
+    expect(movedStart(400, 430, -75, -495)).toBe(-105);
+    expect(movedStart(-2000, 430, -75, -495)).toBe(-495);
+  });
+
   it("movedStart keeps an off-grid start's offset; a wiggle moves nothing", () => {
     expect(movedStart(625, 622, 620, 480)).toBe(620); // 10:20 stays 10:20
     expect(movedStart(640, 622, 620, 480)).toBe(635); // 15 minutes later

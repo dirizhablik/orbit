@@ -97,8 +97,8 @@ This should work with a mouse and with a finger, because the developer moves and
   - Move recomputes the start from the dropped wall time and keeps the duration in absolute minutes.
 - **What can be dragged:**
   - Timed event blocks whose start is on the day being shown.
-  - A block continued from the previous day (clipped at the top) can't be moved; a press on it opens the card.
-  - The resize handle appears only on the segment that holds the end. For an overnight event that is the continued segment, which can be resized but not moved.
+  - A block continued from the previous day (clipped at the top), such as the morning of a sleep block, moves the whole event by the drag's distance. A block continued from further back can't be moved; a press on it opens the card. (Changed after testing: the morning is the part people grab.)
+  - The resize handle appears only on the segment that holds the end. For an overnight event that is the continued segment.
   - A block still being created (a pending create) can't be dragged.
 - **Editor interplay:** starting a drag closes and saves any open card or panel first, as opening another event does.
   - A drag-create opens the card when released.
@@ -118,7 +118,7 @@ This should work with a mouse and with a finger, because the developer moves and
 
 ### Settled after the builder check (designer's calls)
 
-- **Overnight events:** a move keeps the duration and lets the end pass midnight (start clamped to 23:45 at most). The continued segment on the next day can be resized but not moved.
+- **Overnight events:** a move keeps the duration and lets the end pass midnight (start clamped to 23:45 at most). The continued segment on the next day can be resized and moved; a move up stops while 15 minutes still show on that day.
 - **Touch hold then release:** on empty time, it creates the 1-hour event and opens the card. On a block, it does nothing.
 - **Overlap suffix:** on moves and resizes alike. Only timed, busy, not-cancelled events on the drop day count.
 - **Touch detection:** per gesture, by `pointerType`, so a laptop with a touchscreen still drags immediately with a mouse.
