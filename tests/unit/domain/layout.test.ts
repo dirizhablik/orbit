@@ -111,9 +111,9 @@ describe("layoutDay", () => {
   });
 
   it("events starting 40 minutes apart sit side by side, so the first one's title stays visible", () => {
-    // Fri: CS3200 9:50–11:30, Date 10:30–11:30.
+    // Fri: CS3200 9:50–11:30, Date 10:30–12:00.
     const cs = timed("CS3200", "2026-12-04T14:50:00Z", "2026-12-04T16:30:00Z");
-    const date = timed("Date", "2026-12-04T15:30:00Z", "2026-12-04T16:30:00Z");
+    const date = timed("Date", "2026-12-04T15:30:00Z", "2026-12-04T17:00:00Z");
     expect(box(layoutDay(day("2026-12-04", { timed: [date, cs] }), ny))).toEqual({
       CS3200: [0, 0.5],
       Date: [0.5, 0.5],
@@ -147,11 +147,11 @@ describe("layoutDay", () => {
   });
 
   it("a block grows right into lanes that are free for its whole time", () => {
-    // Y 9–10, X 9–9:20, W 9:05–9:15, Z 9:25–10: Z reuses X's lane and W's lane is free by then.
+    // Y 9–10, X 9–9:20, W 9–9:15, Z 9:25–10:30: Z reuses X's lane and W's lane is free by then.
     const y = timed("Y", "2026-11-04T14:00:00Z", "2026-11-04T15:00:00Z");
     const x = timed("X", "2026-11-04T14:00:00Z", "2026-11-04T14:20:00Z");
-    const w = timed("W", "2026-11-04T14:05:00Z", "2026-11-04T14:15:00Z");
-    const z = timed("Z", "2026-11-04T14:25:00Z", "2026-11-04T15:00:00Z");
+    const w = timed("W", "2026-11-04T14:00:00Z", "2026-11-04T14:15:00Z");
+    const z = timed("Z", "2026-11-04T14:25:00Z", "2026-11-04T15:30:00Z");
     expect(box(layoutDay(day("2026-11-04", { timed: [z, w, x, y] }), ny))).toEqual({
       Y: [0, 0.333],
       X: [0.333, 0.333],
@@ -160,12 +160,44 @@ describe("layoutDay", () => {
     });
   });
 
-  it("stops indenting after three levels so a block keeps most of the column", () => {
-    const chain = [0, 1, 2, 3, 4].map((k) =>
-      timed(`L${k}`, `2026-11-04T${14 + k}:00:00Z`, "2026-11-04T23:00:00Z"),
+  it("an event inside a longer one that started earlier sits on its right half; the longer keeps full width", () => {
+    // Tue: FRIENDSGIVING 6:25–10:30pm, Tkd practice 7–8:15pm.
+    const party = timed("Friendsgiving", "2026-11-24T23:25:00Z", "2026-11-25T03:30:00Z");
+    const tkd = timed("Tkd", "2026-11-25T00:00:00Z", "2026-11-25T01:15:00Z");
+    expect(box(layoutDay(day("2026-11-24", { timed: [tkd, party] }), ny))).toEqual({
+      Friendsgiving: [0, 1],
+      Tkd: [0.5, 0.5],
+    });
+  });
+
+  it("an event overlapping one on a right half steps right from that half", () => {
+    // Wed: Activate 5–10:30pm, Sparring 7–8:30pm, VSA 8:15–9:45pm.
+    const activate = timed("Activate", "2026-11-25T22:00:00Z", "2026-11-26T03:30:00Z");
+    const sparring = timed("Sparring", "2026-11-26T00:00:00Z", "2026-11-26T01:30:00Z");
+    const vsa = timed("VSA", "2026-11-26T01:15:00Z", "2026-11-26T02:45:00Z");
+    expect(box(layoutDay(day("2026-11-25", { timed: [vsa, sparring, activate] }), ny))).toEqual({
+      Activate: [0, 1],
+      Sparring: [0.5, 0.5],
+      VSA: [0.62, 0.38],
+    });
+  });
+
+  it("an event inside another but starting at the same time sits beside it", () => {
+    // Wed: Gym 2:50–5pm, NLP 2:50–4:30pm.
+    const gym = timed("Gym", "2026-11-25T19:50:00Z", "2026-11-25T22:00:00Z");
+    const nlp = timed("NLP", "2026-11-25T19:50:00Z", "2026-11-25T21:30:00Z");
+    expect(box(layoutDay(day("2026-11-25", { timed: [nlp, gym] }), ny))).toEqual({
+      Gym: [0, 0.5],
+      NLP: [0.5, 0.5],
+    });
+  });
+
+  it("stops stepping right at 0.62, so a block keeps over a third of the column", () => {
+    const chain = [0, 1, 2, 3, 4, 5, 6].map((k) =>
+      timed(`L${k}`, `2026-11-04T${12 + k}:00:00Z`, `2026-11-04T${17 + k}:00:00Z`),
     );
     const left = layoutDay(day("2026-11-04", { timed: chain }), ny).map((b) => +b.left.toFixed(2));
-    expect(left).toEqual([0, 0.12, 0.24, 0.36, 0.36]);
+    expect(left).toEqual([0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.62]);
   });
 });
 

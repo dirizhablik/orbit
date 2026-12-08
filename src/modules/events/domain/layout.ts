@@ -46,10 +46,10 @@ export interface PlacedBlock {
 }
 
 /** Events starting less than an hour apart sit side by side (on Week an hour is 36px, room for
- * the earlier block's time and title); a later start nests on top, indented. */
+ * the earlier block's time and title); a later start draws on top, stepped right. */
 const SIDE_BY_SIDE_MINUTES = 60;
-const INDENT = 0.12;
-const MAX_INDENT_LEVEL = 3;
+const STEP = 0.12;
+const MAX_INDENT = 0.62; // a block keeps over a third of the column
 
 /** Timed items of one day, clipped to the day, laid out in lanes per overlap cluster. */
 export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
@@ -66,35 +66,19 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
         ]
       : [],
   );
-  // Google Calendar's way: by start (longer first), blocks starting within an hour of a
-  // group's first block share its width in lanes; a later start begins a new group that is
-  // indented one level past every earlier group it overlaps, and draws on top (comes later).
+  // By start (longer first). Blocks starting within an hour of a group's first block share its
+  // width in lanes. A later start begins a new group drawn on top (it comes later): on the right
+  // half of a block it sits inside, else one step right of each group it overlaps.
   const sorted = [...blocks].sort(
     (a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute,
   );
   const overlaps = (a: PlacedBlock, b: PlacedBlock) =>
     a.startMinute < b.endMinute && b.startMinute < a.endMinute;
-  const groups: { level: number; first: number; members: PlacedBlock[]; lanes: PlacedBlock[][] }[] =
-    [];
-  for (const block of sorted) {
-    let group = groups.at(-1);
-    const joins =
-      group !== undefined &&
-      block.startMinute < group.first + SIDE_BY_SIDE_MINUTES &&
-      group.members.some((m) => overlaps(m, block));
-    if (!group || !joins) {
-      const below = groups.filter((g) => g.members.some((m) => overlaps(m, block)));
-      const level = Math.min(MAX_INDENT_LEVEL, Math.max(-1, ...below.map((g) => g.level)) + 1);
-      group = { level, first: block.startMinute, members: [], lanes: [] };
-      groups.push(group);
-    }
-    group.members.push(block);
-    const free = group.lanes.find((lane) => lane.every((m) => !overlaps(m, block)));
-    if (free) free.push(block);
-    else group.lanes.push([block]);
-  }
-  for (const { level, lanes } of groups) {
-    const indent = level * INDENT;
+  const inside = (inner: PlacedBlock, outer: PlacedBlock) =>
+    inner.startMinute > outer.startMinute && inner.endMinute <= outer.endMinute;
+  type Group = { indent: number; first: number; members: PlacedBlock[]; lanes: PlacedBlock[][] };
+  const groups: Group[] = [];
+  const place = ({ indent, lanes }: Group) => {
     const laneWidth = (1 - indent) / lanes.length;
     lanes.forEach((lane, index) => {
       for (const block of lane) {
@@ -105,7 +89,36 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
         block.width = span * laneWidth;
       }
     });
+  };
+  for (const block of sorted) {
+    let group = groups.at(-1);
+    const joins =
+      group !== undefined &&
+      block.startMinute < group.first + SIDE_BY_SIDE_MINUTES &&
+      group.members.some((m) => overlaps(m, block)) &&
+      !group.members.some((m) => inside(block, m));
+    if (!group || !joins) {
+      if (group) place(group);
+      const offsets = groups.flatMap((g) =>
+        g.members
+          .filter((m) => overlaps(m, block))
+          .map((m) => (inside(block, m) ? m.left + m.width / 2 : g.indent + STEP)),
+      );
+      group = {
+        indent: Math.min(MAX_INDENT, Math.max(0, ...offsets)),
+        first: block.startMinute,
+        members: [],
+        lanes: [],
+      };
+      groups.push(group);
+    }
+    group.members.push(block);
+    const free = group.lanes.find((lane) => lane.every((m) => !overlaps(m, block)));
+    if (free) free.push(block);
+    else group.lanes.push([block]);
   }
+  const last = groups.at(-1);
+  if (last) place(last);
   return sorted;
 }
 
