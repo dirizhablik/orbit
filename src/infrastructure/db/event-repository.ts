@@ -1,6 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type {
+  EventEditRepository,
+  OwnedEvent,
+  StoredFields,
+} from "@/modules/events/application/ports";
+import type { RestorableEvent } from "@/modules/events/domain/edit";
+import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type { EventRepository } from "@/modules/integrations/application/ports";
-import type { EventOrigin, StoredEvent } from "@/modules/events/domain/stored-event";
 import { ProviderSchema } from "@/modules/integrations/domain";
 import {
   CalendarSourceIdSchema,
@@ -17,7 +23,13 @@ import {
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
-import { eventFromRow, instant } from "./mappers";
+import {
+  eventFromRow,
+  instant,
+  newEventToJson,
+  restorableToJson,
+  storedFieldsToRow,
+} from "./mappers";
 import { chunks, readAll } from "./synced-item-repository";
 
 const DAY_MS = 86_400_000;
@@ -26,7 +38,18 @@ const addDays = (date: string, days: number) =>
 
 type EventRow = Database["public"]["Tables"]["events"]["Row"];
 
-export class SupabaseEventRepository implements EventRepository {
+/** Error text carries the table, operation and Postgres code only, never row content. */
+function failure(what: string, error: { code: string }) {
+  return error.code === "23505"
+    ? new DomainError("conflict", `${what} failed: ${error.code}`)
+    : new DomainError("storage_failed", `${what} failed: ${error.code}`);
+}
+const owned = (row: EventRow): OwnedEvent => ({
+  ...eventFromRow(row),
+  ownerId: row.owner_id as UserId,
+});
+
+export class SupabaseEventRepository implements EventRepository, EventEditRepository {
   constructor(private readonly db: SupabaseClient<Database>) {}
 
   newId(): EventId {
@@ -160,6 +183,80 @@ export class SupabaseEventRepository implements EventRepository {
         if (error) throw new DomainError("storage_failed", `events update failed: ${error.code}`);
       }
     }
+  }
+
+  /** No owner filter: RLS scopes the read to the signed-in user, and callers check ownerId. */
+  async get(id: EventId): Promise<OwnedEvent | null> {
+    const { data, error } = await this.db.from("events").select("*").eq("id", id).maybeSingle();
+    if (error) throw failure("events read", error);
+    return data && owned(data);
+  }
+
+  /** The column compares as timestamptz/date, so `…Z` and `…+00:00` match the same row. */
+  async findException(ownerId: UserId, seriesId: EventId, originalStart: Instant | LocalDate) {
+    const column = LocalDateSchema.safeParse(originalStart).success
+      ? "original_start_date"
+      : "original_start_at";
+    const { data, error } = await this.db
+      .from("events")
+      .select("*")
+      .eq("owner_id", ownerId)
+      .eq("recurring_event_id", seriesId)
+      .eq(column, originalStart)
+      .maybeSingle();
+    if (error) throw failure("events read", error);
+    return data && owned(data);
+  }
+
+  async insert(ownerId: UserId, event: NewEvent) {
+    const { error } = await this.db
+      .from("events")
+      .insert({ ...newEventToJson(event), owner_id: ownerId });
+    if (error) throw failure("events insert", error);
+  }
+
+  async update(ownerId: UserId, id: EventId, fields: StoredFields) {
+    const { data, error } = await this.db
+      .from("events")
+      .update(storedFieldsToRow(fields))
+      .eq("owner_id", ownerId)
+      .eq("id", id)
+      .select("id");
+    if (error) throw failure("events update", error);
+    if (data.length === 0) throw new DomainError("not_found", "Event not found");
+  }
+
+  async remove(ownerId: UserId, id: EventId) {
+    const { data, error } = await this.db
+      .from("events")
+      .delete()
+      .eq("owner_id", ownerId)
+      .eq("id", id)
+      .select("id");
+    if (error) throw failure("events delete", error);
+    if (data.length === 0) throw new DomainError("not_found", "Event not found");
+  }
+
+  async importIdOf(ownerId: UserId, eventId: EventId) {
+    const { data, error } = await this.db
+      .from("imports")
+      .select("id")
+      .eq("owner_id", ownerId)
+      .eq("event_id", eventId)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw failure("imports read", error);
+    return data?.id ?? null;
+  }
+
+  /** restore_event takes the owner from the session (auth.uid()), never from an argument. */
+  async restore(_ownerId: UserId, event: RestorableEvent, importId: string | null) {
+    const { error } = await this.db.rpc("restore_event", {
+      p_event: restorableToJson(event),
+      // Generated Args have no nulls; null skips the re-link.
+      p_import_id: importId as string,
+    });
+    if (error) throw failure("restore_event", error);
   }
 
   private async originsOf(eventIds: string[], ownerId: UserId): Promise<Map<string, EventOrigin>> {
