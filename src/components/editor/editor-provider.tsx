@@ -116,6 +116,7 @@ const SCOPE_TEXT: Record<"update" | "delete", Record<Scope, string>> = {
 interface Question {
   ask: ScopeAsk;
   choose(scope: Scope): void;
+  cancel?(): void;
 }
 
 interface EditorState {
@@ -340,15 +341,30 @@ export function EditorProvider({
       if (asking.current) return;
       const ref = item.ref;
       if (!ref) return;
-      const seriesOnly = timing.kind !== item.timing.kind;
-      withScope(item, { kind: "change", first: item.firstOfSeries, seriesOnly }, (scope) => {
-        const patch = { timing };
-        start({
-          op: "update",
-          input: scope ? { target: ref, patch, scope } : { target: ref, patch },
-          item,
-          text: text(scope ?? "this"),
-        });
+      const save = (scope?: Scope): NewSave => ({
+        op: "update",
+        input: scope
+          ? { target: ref, patch: { timing }, scope }
+          : { target: ref, patch: { timing } },
+        item,
+        text: text(scope ?? "this"),
+      });
+      if (item.repeat === null) return start(save());
+      // Drawn at its new place (FLIP slides to it) until the answer; Cancel slides it back.
+      const id = ++ids.current;
+      dispatch({ type: "hold", save: { ...save(), id, failed: false } });
+      setQuestion({
+        ask: {
+          kind: "change",
+          first: item.firstOfSeries,
+          seriesOnly: timing.kind !== item.timing.kind,
+        },
+        // Not withScope: no card closed, so focus stays put (the opener may be off-screen).
+        choose(scope) {
+          setQuestion(null);
+          void run({ ...save(scope), id, failed: false });
+        },
+        cancel: () => dispatch({ type: "unhold", id }),
       });
     },
     withPending,
@@ -404,7 +420,10 @@ export function EditorProvider({
       <ScopeDialog
         ask={question?.ask ?? null}
         onChoose={(scope) => question?.choose(scope)}
-        onCancel={() => setQuestion(null)}
+        onCancel={() => {
+          question?.cancel?.();
+          setQuestion(null);
+        }}
       />
     </EditorContext.Provider>
   );

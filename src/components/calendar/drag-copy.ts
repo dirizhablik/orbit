@@ -1,4 +1,4 @@
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import type { CalendarDay, CalendarItem, Scope } from "@/modules/events/domain";
 import { rangesOverlap, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
 import type { Timed } from "./drag-geometry";
 import { formatClock, type TimeFormat } from "./format";
@@ -34,17 +34,29 @@ export function dropText(
   },
   zone: TimeZoneId,
   timeFormat: TimeFormat,
+  scope: Scope = "this",
 ): string {
   const { kind, title, timing, newDay, overlap } = drop;
-  const note = overlap ? ` It overlaps ${overlap.title || "(No title)"}.` : "";
+  const note = overlap ? `. It overlaps ${overlap.title || "(No title)"}.` : "";
+  const events = title ? `${title} events` : "events";
   if (kind === "resize") {
     const end = formatClock(timing.end, zone, timeFormat);
-    return `${title ? `${title} now` : "It now"} ends at ${end}${note && "."}${note}`;
+    const who = {
+      this: title ? `${title} now ends` : "It now ends",
+      following: `This and following ${events} now end`,
+      all: `All ${events} now end`,
+    }[scope];
+    return `${who} at ${end}${note}`;
   }
   const day = newDay
     ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(
         Date.parse(newDay),
       ) + " "
     : "";
-  return `Moved ${title || "it"} to ${day}${formatClock(timing.start, zone, timeFormat)}${note && "."}${note}`;
+  const what = {
+    this: title || "it",
+    following: `this and following ${events}`,
+    all: `all ${events}`,
+  }[scope];
+  return `Moved ${what} to ${day}${formatClock(timing.start, zone, timeFormat)}${note}`;
 }
