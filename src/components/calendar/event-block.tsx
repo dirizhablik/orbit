@@ -318,7 +318,7 @@ export function useBlockDrag(
         );
         store.drop = dropped; // read by the next commit only (useFlip), then cleared
         const now = latest.current.flatMap((d) => d.timed).find((i) => i.key === item.key);
-        reschedule(now ?? item, next, text);
+        reschedule(now ?? item, next, () => text);
       },
       onCancel: putBack,
       onHoldRelease: putBack,

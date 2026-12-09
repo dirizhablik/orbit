@@ -23,7 +23,7 @@ import type {
   undoEventAction,
   updateEventAction,
 } from "@/app/(app)/event-action";
-import type { CalendarDay, CalendarItem, TimingInput } from "@/modules/events/domain";
+import type { CalendarDay, CalendarItem, Scope, TimingInput } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import {
@@ -37,6 +37,7 @@ import {
   type Draft,
 } from "./draft";
 import { applyPending, keyOf, pendingOf, savesReducer, withPatch, type Save } from "./pending";
+import { ScopeDialog, type ScopeAsk } from "./scope-dialog";
 import { Toast } from "./toast";
 
 export interface EditorActions {
@@ -67,8 +68,11 @@ export interface Editor {
   /** Saves and closes without returning focus: focusing the opener could scroll under a drag. */
   closeForDrag(): void;
   remove(): void;
-  /** Saves any open editor, then saves `timing` for `item`; `text` is the success toast. */
-  reschedule(item: CalendarItem, timing: TimingInput, text: string): void;
+  /**
+   * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats);
+   * `text(scope)` is the success toast.
+   */
+  reschedule(item: CalendarItem, timing: TimingInput, text: (scope: Scope) => string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
@@ -92,6 +96,24 @@ type NewSave = { [Op in Save["op"]]: Omit<Extract<Save, { op: Op }>, "id" | "fai
 const PHONE = "(max-width: 760px)";
 
 const DONE_TEXT = { create: "Event added", update: "Event updated", delete: "Event deleted" };
+const SCOPE_TEXT: Record<"update" | "delete", Record<Scope, string>> = {
+  update: {
+    this: "Event updated",
+    following: "This and following events updated",
+    all: "All events updated",
+  },
+  delete: {
+    this: "Event deleted",
+    following: "This and following events deleted",
+    all: "All events deleted",
+  },
+};
+
+/** The scope question on screen, and what a choice does. */
+interface Question {
+  ask: ScopeAsk;
+  choose(scope: Scope): void;
+}
 
 interface EditorState {
   open: Open | null;
@@ -121,6 +143,11 @@ export function EditorProvider({
   });
   // The current editor for handlers: a second close in the same tick must not save twice.
   const current = useRef<EditorState>(CLOSED);
+  // While a scope question is open, nothing else closes, saves or opens an editor.
+  const [question, setQuestionState] = useState<Question | null>(null);
+  const asking = useRef<Question | null>(null);
+  // A choice closes the card: focus goes to its opener once the dialog's focus trap is gone.
+  const refocus = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const ids = useRef(0);
   /** Per item key, its last save: the next one waits for it. */
@@ -144,6 +171,22 @@ export function EditorProvider({
     current.current = next;
     setEditorState(next);
   };
+  const setQuestion = (next: Question | null) => {
+    asking.current = next;
+    setQuestionState(next);
+  };
+  /** Runs `then(scope)` at once for a one-off; for a repeating item, once the user picks a scope. */
+  function withScope(item: CalendarItem, ask: ScopeAsk, then: (scope?: Scope) => void) {
+    if (item.repeat === null) return then();
+    setQuestion({
+      ask,
+      choose(scope) {
+        setQuestion(null);
+        refocus.current = true;
+        then(scope);
+      },
+    });
+  }
 
   async function run(save: Save) {
     dispatch({ type: "start", save });
@@ -163,7 +206,7 @@ export function EditorProvider({
       save.op !== "undo" && "undo" in result
         ? {
             id: save.id,
-            text: (save.op === "update" && save.text) || DONE_TEXT[save.op],
+            text: ("text" in save && save.text) || DONE_TEXT[save.op],
             undo: result.undo,
             // A created event's later saves use its server key (calendar.ts), not the overlay's.
             key: "id" in result ? `event:${result.id}` : key,
@@ -173,25 +216,41 @@ export function EditorProvider({
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
 
-  /** Takes the open editor (closing it) and saves its draft. */
-  function closeAndSave() {
+  /**
+   * Takes the open editor (closing it) and saves its draft. A changed repeating event stays open
+   * until the user picks a scope; `then` runs once it has closed.
+   */
+  function closeAndSave(then?: () => void) {
     const { open, draft, before } = current.current;
-    if (!open) return;
-    setEditor(CLOSED);
-    if (!draft || !before) return; // a due item: read-only
-    if (open.isNew) {
-      const input = newEventOf(draft, zone);
-      if (input) start({ op: "create", input, item: withPatch(open.item, input) });
+    if (!open || asking.current) return;
+    const ref = open.item.ref;
+    const patch = draft && before && !open.isNew ? patchOf(before, draft, zone) : null;
+    if (patch && ref) {
+      const { item } = open;
+      const seriesOnly = patch.timing !== undefined && patch.timing.kind !== item.timing.kind;
+      withScope(item, { kind: "change", first: item.firstOfSeries, seriesOnly }, (scope) => {
+        setEditor(CLOSED);
+        then?.();
+        start({
+          op: "update",
+          input: scope ? { target: ref, patch, scope } : { target: ref, patch },
+          item,
+          ...(scope && { text: SCOPE_TEXT.update[scope] }),
+        });
+      });
       return;
     }
-    const patch = patchOf(before, draft, zone);
-    if (patch && open.item.ref) {
-      start({ op: "update", input: { target: open.item.ref, patch }, item: open.item });
-    }
+    setEditor(CLOSED);
+    then?.();
+    if (!draft || !open.isNew) return; // unchanged, or a due item (read-only)
+    const input = newEventOf(draft, zone);
+    if (input) start({ op: "create", input, item: withPatch(open.item, input) });
   }
 
   function openEditor(item: CalendarItem, isNew: boolean, draft: Draft | null, from: HTMLElement) {
+    if (asking.current) return;
     closeAndSave();
+    if (asking.current) return; // the open card asks first; this one doesn't open
     opener.current = from;
     // No floating card on a phone: the panel (a bottom sheet) instead.
     const phone = window.matchMedia?.(PHONE).matches;
@@ -202,8 +261,7 @@ export function EditorProvider({
   const close = (which?: Open) => {
     const { open } = current.current;
     if (!open || (which && which !== open)) return;
-    closeAndSave();
-    opener.current?.focus();
+    closeAndSave(() => opener.current?.focus());
   };
 
   const editorValue: Editor = {
@@ -252,25 +310,57 @@ export function EditorProvider({
     close,
     remove() {
       const { open } = current.current;
-      if (!open) return;
-      setEditor(CLOSED);
-      opener.current?.focus();
-      if (!open.isNew && open.item.ref) {
-        start({ op: "delete", input: { target: open.item.ref }, item: open.item });
-      }
+      if (!open || asking.current) return;
+      const { item, isNew } = open;
+      const ref = isNew ? null : item.ref;
+      const ask: ScopeAsk = { kind: "delete", first: item.firstOfSeries, seriesOnly: false };
+      withScope(item, ask, (scope) => {
+        setEditor(CLOSED);
+        opener.current?.focus();
+        if (!ref) return;
+        start({
+          op: "delete",
+          input: scope ? { target: ref, scope } : { target: ref },
+          item,
+          ...(scope && { text: SCOPE_TEXT.delete[scope] }),
+        });
+      });
     },
     reschedule(item, timing, text) {
+      if (asking.current) return;
       closeAndSave();
-      if (!item.ref) return;
-      start({ op: "update", input: { target: item.ref, patch: { timing } }, item, text });
+      // shortcut: a changed repeating card asks first and this move is dropped; drags close the
+      // card when they start (closeForDrag), so it can't happen from the grid. Task 7 holds drags.
+      if (asking.current) return;
+      const ref = item.ref;
+      if (!ref) return;
+      const seriesOnly = timing.kind !== item.timing.kind;
+      withScope(item, { kind: "change", first: item.firstOfSeries, seriesOnly }, (scope) => {
+        const patch = { timing };
+        start({
+          op: "update",
+          input: scope ? { target: ref, patch, scope } : { target: ref, patch },
+          item,
+          text: text(scope ?? "this"),
+        });
+      });
     },
     withPending,
     refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
     zone,
     areas,
   };
+  const focusOpener = useEffectEvent(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    opener.current?.focus();
+  });
+  useEffect(() => {
+    if (!question) focusOpener();
+  }, [question]);
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === "Escape") close();
+    // Not an Escape a Radix layer already took (the scope dialog cancelling its question).
+    if (event.key === "Escape" && !event.defaultPrevented) close();
   });
   const isOpen = editor.open !== null;
   useEffect(() => {
@@ -304,6 +394,11 @@ export function EditorProvider({
         onHide={() => dispatch({ type: "hide" })}
         onRetry={() => void retry()}
         onDismiss={() => dispatch({ type: "dismiss" })}
+      />
+      <ScopeDialog
+        ask={question?.ask ?? null}
+        onChoose={(scope) => question?.choose(scope)}
+        onCancel={() => setQuestion(null)}
       />
     </EditorContext.Provider>
   );

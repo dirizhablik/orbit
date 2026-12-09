@@ -3,6 +3,7 @@ process.env.TZ = "Asia/Tokyo"; // nothing here may depend on the machine's zone
 import { describe, expect, it } from "vitest";
 import {
   applyPending,
+  keyOf,
   pendingOf,
   savesReducer,
   type Save,
@@ -243,5 +244,35 @@ describe("saves", () => {
       busy: false,
       location: "Lab",
     });
+  });
+
+  it("a held save shows in the overlay and unhold removes it", () => {
+    const held = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "hold", save: update(2, { title: "Y", busy: false }) },
+    );
+    expect(held.saves.map((s) => [s.id, s.held])).toEqual([
+      [1, undefined],
+      [2, true],
+    ]);
+    expect(pendingOf(held.saves).updated.get(a.key)).toEqual({ title: "Y", busy: false });
+    const back = savesReducer(held, { type: "unhold", id: 2 });
+    expect(back.saves.map((s) => s.id)).toEqual([1]);
+    expect(pendingOf(back.saves).updated.get(a.key)).toEqual({ title: "X" });
+  });
+
+  it("saves of two occurrences of one series share a key", () => {
+    const SERIES = "22222222-2222-4222-8222-222222222222";
+    const occurrence = (start: string) =>
+      item({
+        key: `event:${SERIES}:${start}`,
+        ref: { kind: "occurrence", seriesId: SERIES as never, originalStart: at(start) },
+        repeat: "Weekly on Tuesday",
+      });
+    const first = update(1, { title: "X" }, occurrence("2026-12-08T14:00:00Z"));
+    const second = update(2, { title: "Y" }, occurrence("2026-12-15T14:00:00Z"));
+    expect(keyOf(first)).toBe(`series:${SERIES}`);
+    expect(keyOf(second)).toBe(keyOf(first));
+    expect(keyOf(update(3, { title: "Z" }))).toBe(a.key); // a one-off keeps its own key
   });
 });
