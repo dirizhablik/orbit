@@ -1059,6 +1059,28 @@ describe("planSeriesEdit, This and following", () => {
     ]);
   });
 
+  it("a daily moved exception switched to all day, This and following, starts the new series where it was shown", () => {
+    // Daily 10-11am from Dec 9; Dec 16 was moved to Dec 17 and is now made all day there.
+    const everyDay = series(
+      "Standup",
+      timed("2026-12-09T15:00:00Z", "2026-12-09T16:00:00Z"),
+      daily,
+    );
+    const moved = exception(
+      everyDay,
+      "2026-12-16T15:00:00Z",
+      timed("2026-12-17T15:00:00Z", "2026-12-17T16:00:00Z"),
+    );
+    const writes = follow(everyDay, [moved], "2026-12-16T15:00:00Z", {
+      kind: "update",
+      fields: { timing: allDay("2026-12-17", "2026-12-18") },
+    });
+    const insert = writes.find((w) => w.op === "insert");
+    expect(insert?.op === "insert" && insert.row.timing).toEqual(
+      allDay("2026-12-17", "2026-12-18"),
+    );
+  });
+
   it("a merge into the next week starts the new series at its next date, losing none", () => {
     // Mon/Wed/Fri, Wed Dec 9 dragged to Mon Dec 14: Mon/Fri from Fri Dec 11.
     const writes = follow(klass, [], "2026-12-09T15:00:00Z", {

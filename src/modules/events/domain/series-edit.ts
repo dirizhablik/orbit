@@ -339,10 +339,10 @@ function reshape(
   let first = start;
   // A merged day falls back to the split's own date, snapped onto the rule below.
   if (split) first = moveDate(start) ?? (shapeChanged ? to : start);
-  // A weekly split moved later still starts at the chosen date, so the days between stay.
-  if (split && old.freq === "weekly" && !shapeChanged && first > start) first = start;
   else if (!given && old.freq === "daily") first = addDays(start, days);
   else if (!given && anchoredByDay && anchorChanged) first = reanchor(old.freq, start, was, to);
+  // A weekly split moved later still starts at the chosen date, so the days between stay.
+  if (split && old.freq === "weekly" && !shapeChanged && first > start) first = start;
   // The expander always shows the start, so it must be a date the rule produces.
   if (split || newPattern) first = firstRuleDate(rule, first, first) ?? first;
   const timing = placeAt(target, first, zone);
@@ -416,6 +416,8 @@ function placeAt(target: EventTiming, date: LocalDate, zone: TimeZoneId | null):
   const at = Date.parse(target.start);
   const wall = at + zoneOffsetMs(at, z);
   const minutes = Math.floor((((wall % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+  // shortcut: a split on the spring-forward day, from a series inside the skipped hour (2:30am), carries
+  // the pushed 3:30am on, because a stored start is an instant; upgrade if starts ever store a wall time.
   const start = wallTimeToInstant(date, minutes, z);
   return { kind: "timed", start, end: canonicalInstant(Date.parse(start) + length), timeZone: z };
 }
