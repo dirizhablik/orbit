@@ -5,7 +5,7 @@ import type { CalendarItem } from "@/modules/events/domain";
 import { useEditor } from "@/components/editor/editor-provider";
 import { whenText } from "@/components/tasks/format";
 import { TaskCard } from "@/components/tasks/task-card";
-import { Grip } from "@/components/tasks/task-row";
+import { Grip, onRowAction } from "@/components/tasks/task-row";
 import { schedulable, useListDrag } from "@/components/tasks/use-list-drag";
 import { cn } from "@/lib/utils";
 import type { LifeArea } from "@/modules/life-areas/domain";
@@ -79,7 +79,7 @@ export function DueList({
                 onClick={(e) => {
                   if (!(e.target as HTMLElement).closest("button")) openRow(e.currentTarget);
                 }}
-                onPointerDown={s ? (event) => drag(event, s, color) : undefined}
+                onPointerDown={s ? (e) => !onRowAction(e) && drag(e, s, color) : undefined}
                 className={cn(
                   "grid cursor-pointer grid-cols-[10px_18px_minmax(0,1fr)_auto] items-center gap-2.5 rounded border-b px-1.5 py-2.5 text-sm hover:bg-muted",
                   s && "select-none [-webkit-touch-callout:none]",
@@ -112,6 +112,7 @@ export function DueList({
                     />
                     <button
                       type="button"
+                      data-title
                       onClick={(e) => openRow(e.currentTarget)}
                       className="min-w-0 truncate rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >

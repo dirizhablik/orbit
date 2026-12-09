@@ -23,6 +23,10 @@ export function Grip({ label, className }: { label?: string; className?: string 
   );
 }
 
+/** A press on a row's check circle or Schedule: a click, never a drag. The title still drags. */
+export const onRowAction = (e: PointerEvent<HTMLElement>) =>
+  (e.target as HTMLElement).closest("button:not([data-title])") !== null;
+
 /**
  * One task in a list: check circle, area dot, title, length, due and missed notes, then `children`
  * (the list's own slot and buttons). A click anywhere but another button opens the task. Given
@@ -59,7 +63,7 @@ export function TaskRow({
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest("button")) onOpen(task, e.currentTarget);
       }}
-      onPointerDown={onDrag && ((e) => onDrag(e, color))}
+      onPointerDown={onDrag && ((e) => !onRowAction(e) && onDrag(e, color))}
       className={cn(
         "grid cursor-pointer items-center gap-2.5 rounded border-b px-1.5 py-[11px] hover:bg-muted",
         onDrag && "select-none [-webkit-touch-callout:none]",

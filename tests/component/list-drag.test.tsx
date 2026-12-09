@@ -71,7 +71,7 @@ const common = {
 const list = (needsTime: Task[]) => ({ needsTime, slots: {}, canvas: [], asOf: 0 });
 
 /** Today from 8am, 1 px a minute: the column spans y 0 to 960 and the pointer is in it at x < 300. */
-function renderToday(tasks: Task[], date = DATE) {
+function renderToday(tasks: Task[], date = DATE, slots: Record<string, Instant> = {}) {
   const actions = fakeActions();
   render(
     <EditorProvider actions={actions}>
@@ -80,7 +80,7 @@ function renderToday(tasks: Task[], date = DATE) {
         day={{ date, allDay: [], timed: [] as CalendarItem[], due: [] }}
         dueDays={[]}
         showDue={false}
-        tasks={list(tasks)}
+        tasks={{ ...list(tasks), slots }}
         {...common}
       />
     </EditorProvider>,
@@ -143,6 +143,20 @@ describe("Drag from Today's list", () => {
     });
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Scheduled: Buy groceries, Today 10:15am");
+  });
+
+  it("a press on the check circle or Schedule that moves doesn't drag; one on the title does", () => {
+    const actions = renderToday([groceries], DATE, { [tid(1)]: "2026-12-10T14:00:00Z" as Instant });
+    for (const name of ["Done: Buy groceries", "Schedule"]) {
+      down(within(row("Buy groceries")).getByRole("button", { name }));
+      move(yAt(620));
+      expect(ghost()).toBeNull();
+      up(yAt(620));
+    }
+    expect(actions.schedule).not.toHaveBeenCalled();
+    down(screen.getByRole("button", { name: "Buy groceries" }));
+    move(yAt(620));
+    expect(ghost()).not.toBeNull();
   });
 
   it("a missed task's drop moves its old block", () => {

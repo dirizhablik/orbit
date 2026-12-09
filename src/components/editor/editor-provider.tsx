@@ -276,6 +276,7 @@ export function EditorProvider({
   }
 
   async function run(save: Save) {
+    setNotice(null); // a newer save's toast covers it: it mustn't come back once that one goes
     dispatch({ type: "start", save });
     const send = (
       save.op === "undo"
@@ -311,6 +312,7 @@ export function EditorProvider({
             // A new event's (or block's) later saves use its server key (calendar.ts), not the
             // overlay's; an added task's, its id.
             key: !result.id ? key : save.op === "task" ? `task:${result.id}` : `event:${result.id}`,
+            ...(save.op === "schedule" && { taskKey: key }),
           }
         : null;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });

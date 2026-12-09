@@ -1032,6 +1032,7 @@ describe("EditorProvider", () => {
           >
             add task
           </button>
+          <button onClick={() => editor.notify("That runs past midnight.")}>notify</button>
         </div>
       );
     }
@@ -1160,6 +1161,49 @@ describe("EditorProvider", () => {
       await screen.findByText("Done: Buy groceries");
       click("Undo");
       expect(await screen.findByText("Couldn't undo")).toBeInTheDocument();
+    });
+
+    it("a later op on the task makes the schedule's Undo stale", async () => {
+      const actions = fakeActions();
+      actions.setTaskDone.mockReturnValueOnce(new Promise(() => {}));
+      schedule.mockImplementation((e) => e.schedule(groceries, T2.start, "Scheduled: groceries"));
+      renderTasks(actions);
+      click("schedule");
+      expect(await screen.findByText("Scheduled: groceries")).toBeInTheDocument();
+      click("done");
+      expect(screen.queryByText("Scheduled: groceries")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    });
+
+    it("a schedule that succeeds after a later op on the task started brings no Undo", async () => {
+      const actions = fakeActions();
+      const sent = deferred<Awaited<ReturnType<typeof actions.schedule>>>();
+      actions.schedule.mockReturnValueOnce(sent.promise);
+      actions.setTaskDone.mockReturnValueOnce(new Promise(() => {}));
+      schedule.mockImplementation((e) => e.schedule(groceries, T2.start, "Scheduled: groceries"));
+      renderTasks(actions);
+      click("schedule");
+      click("done");
+      await act(async () =>
+        sent.resolve({
+          ok: true,
+          savedAt: 0,
+          id: BLOCK_ID as never,
+          undo: { kind: "delete", eventId: BLOCK_ID as never },
+        }),
+      );
+      expect(screen.queryByText("Scheduled: groceries")).not.toBeInTheDocument();
+    });
+
+    it("a notice a success covered doesn't come back once that success is undone", async () => {
+      renderTasks();
+      click("notify");
+      expect(screen.getByText("That runs past midnight.")).toBeInTheDocument();
+      click("done");
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+      click("Undo");
+      await waitFor(() => expect(screen.queryByText("Done: Buy groceries")).toBeNull());
+      expect(screen.queryByText("That runs past midnight.")).not.toBeInTheDocument();
     });
 
     it("two ops on one task reach the server in order", async () => {

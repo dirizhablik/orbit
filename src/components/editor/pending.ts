@@ -96,8 +96,11 @@ export function keyOf(save: Save): string {
 
 export interface Saves {
   saves: Save[];
-  /** The last success's Undo; `key` is its item. */
-  done: { id: number; text: string; undo: Undo | TaskUndo; key: string } | null;
+  /**
+   * The last success's Undo; `key` is its item. A schedule's `taskKey` is its task: a later op on
+   * the task makes the Undo stale too.
+   */
+  done: { id: number; text: string; undo: Undo | TaskUndo; key: string; taskKey?: string } | null;
   /** An Undo failed: "Couldn't undo" shows until dismissed or a newer success. */
   undoFailed: boolean;
   /** The server's time when the newest days a view showed were read. */
@@ -136,7 +139,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         ...state,
         saves: [...withoutCovered(others, save), save],
         // A newer save of the item makes its Undo stale: undoing it would write over the newer one.
-        done: state.done?.key === keyOf(save) ? null : state.done,
+        done: state.done && isOf(state.done, keyOf(save)) ? null : state.done,
       };
     }
     case "hold":
@@ -147,9 +150,9 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       // A success toast never replaces a failure toast.
       const failing = saves.some((s) => s.failed);
       // Nor does an Undo that a newer save of the same item already made stale (a held one hasn't).
+      const { done } = event;
       const stale =
-        event.done !== null &&
-        saves.some((s) => !s.held && s.id > event.id && keyOf(s) === event.done?.key);
+        done !== null && saves.some((s) => !s.held && s.id > event.id && isOf(done, keyOf(s)));
       // Days already shown that were read after the write hold it: nothing left to show over them.
       const shown = event.savedAt <= state.asOf;
       return {
@@ -196,6 +199,9 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       return { ...state, done: null };
   }
 }
+
+const isOf = (done: NonNullable<Saves["done"]>, key: string) =>
+  done.key === key || done.taskKey === key;
 
 /**
  * Earlier updates of the same item lose the fields a newer save sets (all of them for a delete),
