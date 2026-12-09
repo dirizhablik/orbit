@@ -44,7 +44,7 @@ Stage 4 ships in two branches, as the developer chose:
 
 **A scheduled task.**
 - Scheduling creates a normal Orbit event linked to the task: title, area and length from the task, in the profile zone. From then on it's an event: it can be dragged, resized and edited with every Stage 3 tool. Editing the block's title doesn't rename the task.
-- Its card adds a **Done** check. Its Delete button reads **Unschedule**. Unscheduling deletes the block, the task returns to the list, and the toast reads "Back in your Inbox · Undo". The Repeats control is hidden: one task, one block.
+- Its card adds a **Done** check. Its Delete button reads **Unschedule**. Unscheduling deletes the block, the task returns to the list, and the toast reads "Back in your Inbox · Undo" ("Unscheduled · Undo" when the task is done). The Repeats and All day controls are hidden: one task, one timed block (the server refuses an all-day timing for a task's block too). Unchecking Done toasts "Not done: Buy groceries · Undo".
 - A done task's block stays on the calendar as a record, with a check and a muted title.
 - **Missed tasks:** a task whose block has ended without being checked off comes back to the list, with "Was planned Tue 3:00pm" under its title. Its old block stays where it was, as a record. Scheduling it again moves that block to the new time instead of making a second one. Designer's call, see §5.
 

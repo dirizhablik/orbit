@@ -66,14 +66,14 @@ describe("byUrgency", () => {
       id: id(4),
       due: { kind: "instant", at: instant("2026-12-08T00:00:00Z") },
     });
-    const sorted = [noDueOld, dueFri, overdue, noDueNew].sort(byUrgency(ny));
+    const sorted = [noDueOld, dueFri, overdue, noDueNew].sort(byUrgency);
     expect(sorted).toEqual([overdue, dueFri, noDueNew, noDueOld]);
   });
 
   it("ranks a date due as the end of that local day", () => {
     const at = (s: string) => makeTask({ id: id(5), due: { kind: "instant", at: instant(s) } });
     const d = makeTask({ id: id(6), due: dateDue("2026-12-11") });
-    const sorted = [at("2026-12-12T06:00:00Z"), d, at("2026-12-11T20:00:00Z")].sort(byUrgency(ny));
+    const sorted = [at("2026-12-12T06:00:00Z"), d, at("2026-12-11T20:00:00Z")].sort(byUrgency);
     expect(sorted[1]).toBe(d);
   });
 
@@ -88,7 +88,7 @@ describe("byUrgency", () => {
       due: { kind: "instant", at: instant("2026-11-02T05:30:00Z") },
     });
     // end of Nov 1 in New York is 2026-11-02T05:00Z (EST after fall-back)
-    expect([late, sun, early].sort(byUrgency(ny))).toEqual([early, sun, late]);
+    expect([late, sun, early].sort(byUrgency)).toEqual([early, sun, late]);
   });
 });
 

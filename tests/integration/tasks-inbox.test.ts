@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
+import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
+import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
+import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
+import { getCalendar } from "@/modules/integrations/application/views";
 import type { CalendarSource } from "@/modules/integrations/domain";
-import type { Instant, TimeZoneId, UserId } from "@/modules/shared/domain";
-import { adminClient, createTestUser } from "./helpers";
+import type { Instant, LocalDate, TaskId, TimeZoneId, UserId } from "@/modules/shared/domain";
+import { adminClient, anonClient, createTestUser } from "./helpers";
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -110,6 +114,107 @@ describe("event to task link", () => {
   });
 });
 
+/** A Canvas connection with one feed, through the repositories. */
+async function canvasSource(user: TestUser): Promise<CalendarSource> {
+  const ownerId = user.id as UserId;
+  const connection = await new SupabaseConnectionRepository(user.client).upsert(
+    ownerId,
+    "canvas",
+    "sam@example.com",
+    "2026-12-09T00:00:00Z" as Instant,
+  );
+  const sources = new SupabaseCalendarSourceRepository(user.client);
+  await sources.upsertMany(ownerId, connection.id, [
+    {
+      externalId: "c1",
+      name: "c1",
+      color: null,
+      timeZone: "UTC" as TimeZoneId,
+      included: true,
+      defaultLifeAreaId: null,
+    },
+  ]);
+  return (await sources.list(ownerId, connection.id))[0] as CalendarSource;
+}
+
+describe("upsert_synced_tasks", () => {
+  const row = (source: CalendarSource, extra: Record<string, unknown> = {}) => ({
+    calendar_source_id: source.id,
+    external_id: "t1",
+    title: "Problem set",
+    ...extra,
+  });
+
+  it("is closed to anon", async () => {
+    const a = await newUser("a");
+    const source = await canvasSource(a);
+    const res = await anonClient().rpc("upsert_synced_tasks", { p_rows: [row(source)] });
+    expect(res.error?.code).toBe("42501");
+  });
+
+  it("refuses another owner's calendar source", async () => {
+    const a = await newUser("a");
+    const b = await newUser("b");
+    const source = await canvasSource(a);
+    const res = await b.client.rpc("upsert_synced_tasks", { p_rows: [row(source)] });
+    expect(res.error?.code).toBe("23503");
+    expect((await adminClient().from("tasks").select("id").eq("owner_id", b.id)).data).toEqual([]);
+  });
+
+  it("ignores a payload owner_id: the owner is the caller", async () => {
+    const a = await newUser("a");
+    const b = await newUser("b");
+    const source = await canvasSource(a);
+    const res = await a.client.rpc("upsert_synced_tasks", {
+      p_rows: [row(source, { owner_id: b.id })],
+    });
+    expect(res.error).toBeNull();
+    const { data } = await adminClient().from("tasks").select("owner_id").eq("external_id", "t1");
+    expect(data).toEqual([{ owner_id: a.id }]);
+  });
+});
+
+describe("linked task loading", () => {
+  it("listByIds returns the owner's tasks only, even under the service role", async () => {
+    const a = await newUser("a");
+    const b = await newUser("b");
+    const mine = (await orbitTask(a)).data!;
+    const theirs = (await orbitTask(b)).data!;
+    const ids = [mine.id, theirs.id] as TaskId[];
+    for (const db of [a.client, adminClient()]) {
+      const found = await new SupabaseSyncedItemRepository(db).listByIds(a.id as UserId, ids);
+      expect(found.map((t) => t.id)).toEqual([mine.id]);
+    }
+  });
+
+  it("getCalendar links a block to its Orbit task", async () => {
+    const a = await newUser("a");
+    const task = (await orbitTask(a)).data!;
+    const ev = await a.client
+      .from("events")
+      .insert(eventRow(a.id, { task_id: task.id }))
+      .select("id")
+      .single();
+    expect(ev.error).toBeNull();
+    const db = a.client;
+    const view = await getCalendar(
+      { kind: "user", userId: a.id as UserId },
+      { from: "2026-12-11" as LocalDate, to: "2026-12-14" as LocalDate },
+      "2026-12-09T00:00:00Z" as Instant,
+      {
+        profiles: new SupabaseProfileRepository(db),
+        areas: new SupabaseLifeAreaRepository(db),
+        connections: new SupabaseConnectionRepository(db),
+        sources: new SupabaseCalendarSourceRepository(db),
+        items: new SupabaseSyncedItemRepository(db),
+        events: new SupabaseEventRepository(db),
+      },
+    );
+    const block = view.days.flatMap((d) => d.timed).find((i) => i.key === `event:${ev.data!.id}`);
+    expect(block?.task).toMatchObject({ id: task.id, done: false });
+  });
+});
+
 describe("task column grants", () => {
   it("refuses updating source or external_id, allows estimate_minutes and status", async () => {
     const a = await newUser("a");
@@ -128,24 +233,7 @@ describe("task column grants", () => {
   it("a Canvas upsert keeps estimate, status and area, and updates the title", async () => {
     const a = await newUser("a");
     const ownerId = a.id as UserId;
-    const connection = await new SupabaseConnectionRepository(a.client).upsert(
-      ownerId,
-      "canvas",
-      "sam@example.com",
-      "2026-12-09T00:00:00Z" as Instant,
-    );
-    const sources = new SupabaseCalendarSourceRepository(a.client);
-    await sources.upsertMany(ownerId, connection.id, [
-      {
-        externalId: "c1",
-        name: "c1",
-        color: null,
-        timeZone: "UTC" as TimeZoneId,
-        included: true,
-        defaultLifeAreaId: null,
-      },
-    ]);
-    const source = (await sources.list(ownerId, connection.id))[0] as CalendarSource;
+    const source = await canvasSource(a);
     const items = new SupabaseSyncedItemRepository(a.client);
     const now = "2026-12-09T00:00:00Z" as Instant;
     await items.upsertTasks(ownerId, source, [{ externalId: "t1", title: "Old", due: null }], now);

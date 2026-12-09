@@ -655,10 +655,10 @@ describe("Month", () => {
     });
 
     it("Done on a missed block checks the task off", async () => {
-      const missed = {
+      const missed: CalendarItem = {
         ...groceries,
-        task: { ...groceries.task!, blockStart: groceries.timing.start, missed: true },
-      } as CalendarItem;
+        task: { ...groceries.task!, blockStart: "2026-12-08T17:00:00Z" as Instant, missed: true },
+      };
       const { actions, user } = renderToday([missed]);
       await user.click(block("Buy groceries"));
       await user.click(field("Done"));

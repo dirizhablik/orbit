@@ -119,7 +119,7 @@ export async function getTaskList(
     deps.tasks.listOpen(userId),
     calendarDays(userId, { from, to: addDays(from, 15) }, now, zone, deps),
   ]);
-  const waiting = open.filter((t) => needsTime(t, now)).sort(byUrgency(zone));
+  const waiting = open.filter((t) => needsTime(t, now)).sort(byUrgency);
   const orbit = waiting.filter((t) => t.source === "orbit");
   const canvas = waiting.filter((t) => t.source === "canvas");
   const slots = assignSlots([...orbit, ...canvas], {

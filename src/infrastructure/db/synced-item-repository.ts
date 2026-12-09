@@ -134,12 +134,7 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
 
   async listAll(ownerId: UserId): Promise<{ tasks: Task[] }> {
     const tasks = await readAll("tasks read", (from, to) =>
-      this.db
-        .from("tasks")
-        .select(TASK_SELECT)
-        .eq("owner_id", ownerId)
-        .order("id")
-        .range(from, to),
+      this.db.from("tasks").select(TASK_SELECT).eq("owner_id", ownerId).order("id").range(from, to),
     );
     return { tasks: tasks.map(taskFromRow) };
   }

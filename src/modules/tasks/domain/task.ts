@@ -13,7 +13,6 @@ import {
   localMidnightInstant,
   type Instant,
   type LifeAreaId,
-  type TimeZoneId,
 } from "@/modules/shared/domain";
 
 export const TaskStatusSchema = z.enum(["todo", "in_progress", "blocked", "done", "cancelled"]);
@@ -88,20 +87,17 @@ function dueMs(due: TaskDeadline): number {
 }
 
 /** Due soonest first; tasks without a due after them, newest first; ties by id. */
-// `zone` is kept for callers that sort by the viewer's zone; dates carry their own zone.
-export function byUrgency(_zone: TimeZoneId): (a: Task, b: Task) => number {
-  return (a, b) => {
-    if (a.due && b.due) {
-      const diff = dueMs(a.due) - dueMs(b.due);
-      if (diff !== 0) return diff;
-    } else if (a.due || b.due) {
-      return a.due ? -1 : 1;
-    } else {
-      const diff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
-      if (diff !== 0) return diff;
-    }
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  };
+export function byUrgency(a: Task, b: Task): number {
+  if (a.due && b.due) {
+    const diff = dueMs(a.due) - dueMs(b.due);
+    if (diff !== 0) return diff;
+  } else if (a.due || b.due) {
+    return a.due ? -1 : 1;
+  } else {
+    const diff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    if (diff !== 0) return diff;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** Add-bar defaults: a capitalized title, an area from its keywords, 30 minutes for quick asks. */

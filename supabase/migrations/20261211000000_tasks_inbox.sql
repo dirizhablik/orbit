@@ -1,5 +1,6 @@
 -- Stage 4a: task length, the event -> task link, task column grants, restore_event carries the link.
--- Rollback: drop index public.events_task_id; alter table public.events drop column task_id;
+-- Rollback: drop function public.upsert_synced_tasks(jsonb); drop index public.events_task_id;
+--   alter table public.events drop column task_id;
 --   alter table public.tasks drop constraint tasks_owner_id_id_key, drop column estimate_minutes;
 --   grant update on public.tasks to authenticated; then re-create restore_event from
 --   20261209000001_restore_event.sql.
@@ -16,7 +17,7 @@ alter table public.events
 create unique index events_task_id on public.events (task_id) where task_id is not null;
 
 -- Only the columns the app edits: never source, external_id, calendar_source_id, owner_id.
--- Sync's upsert sets title and the due columns, which stay granted.
+-- Sync's upsert (upsert_synced_tasks, below) sets title and the due columns, which stay granted.
 revoke update on public.tasks from authenticated;
 grant update (title, life_area_id, estimate_minutes, due_at, due_date, due_time_zone, status,
   completed_at) on public.tasks to authenticated;
