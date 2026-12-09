@@ -37,8 +37,7 @@ title):
 - **Day:** "today", "tonight" (today; with no time, the search starts at 6pm), "tomorrow", a weekday
   ("sunday", "sun", "thurs"), "next sunday", a month and day ("dec 14", "december 14") and a numeric
   month/day ("12/14"). A bare weekday is its next occurrence: today if today is that day (unless a
-  time was given that has already passed, which means next week's), otherwise the coming one. "Next <weekday>" is the one in
-  the following week (Monday-start or Sunday-start per the profile's week start). A month and day
+  time was given that has already passed, which means next week's), otherwise the coming one. "Next <weekday>" is the plain weekday's date plus 7 days (on a Wednesday, "sunday" is in 4 days and "next sunday" in 11), whatever the week start. A month and day
   that has already passed this year means next year.
 - **Time:** "10am", "10:30pm", "at 7" (1–7 means pm, 8–11 means am, 12 means noon), "noon",
   "midnight" (refused, see below), and a range "7-9pm" / "7pm-9pm" / "from 7 to 9pm", which also sets
@@ -130,7 +129,7 @@ would be the strip only, as in the prototype.
 
 ## 4. Decided
 
-- **Reader:** a pure function in the tasks domain, `readAddText(text, { now, zone, weekStart, areas })
+- **Reader:** a pure function in the tasks domain, `readAddText(text, { now, zone, areas })
   → AddDraft`. It never reads the clock or the machine's zone. `AddDraft` (Zod schema, shared by
   browser and server):
   - `title`, `lifeAreaId | null`, `minutes` (15–480, step 15);
@@ -155,7 +154,7 @@ would be the strip only, as in the prototype.
   logs IDs and error codes only. The browser debounces it (about 250ms) and drops stale answers
   (only the answer for the latest text is shown).
 - **Enter action:** `addFromBarAction({ text, start? })`. The server reads the text again with the
-  same reader and the profile's zone, week start and areas (it never trusts a draft from the
+  same reader and the profile's zone and areas (it never trusts a draft from the
   browser). If the reading schedules something and `start` is given, it uses `start` as long as it
   falls on the read day in the profile zone and doesn't run past midnight; otherwise it plans again.
   It creates the task (with due, area and length) and, for a slot, the linked block through the 4a
@@ -186,7 +185,7 @@ would be the strip only, as in the prototype.
   when the answer comes.
 - **If creating the block fails** after the task was created (no transaction, no database change),
   the server deletes the new task and the save fails with the usual "Couldn't save" and Retry.
-- **The zone in the browser.** The add bar needs the profile zone, week start and areas on every
+- **The zone in the browser.** The add bar needs the profile zone, areas and time format on every
   page, including Settings and Me, which don't load the calendar. The layout passes them to the add
   bar; it never falls back to the browser's zone or UTC.
 - **"tonight 9"** means 9pm. "every <weekday>" stays in the title (repeats are a non-goal).
@@ -204,7 +203,7 @@ would be the strip only, as in the prototype.
 ## 6. Testing
 
 - **Reader (unit, table-driven):** every row of §2, including "gym on sunday" → Gym, Sunday;
-  "gym sunday 10am 1h"; "at 7" → 7pm; "7-9pm" → 2 hours; "next sunday" with both week starts;
+  "gym sunday 10am 1h"; "at 7" → 7pm; "7-9pm" → 2 hours; "next sunday" (plain date plus 7);
   "dec 14" after Dec 14 → next year; "12/14"; "tonight" → searchFrom 18:00; "essay due friday" → due
   date, no day; "study tomorrow 3pm due friday"; a time with no day before and after now; "call mom"
   → 30 minutes, Inbox; questions; a title that is only cut words ("tomorrow 3pm") keeps a sensible
