@@ -10,7 +10,12 @@ vi.mock("next/navigation", () => ({
 import { MonthView } from "@/components/calendar/month-grid";
 import { TodayView } from "@/components/calendar/today-view";
 import { EditorProvider } from "@/components/editor/editor-provider";
-import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import {
+  addDays,
+  type CalendarDay,
+  type CalendarItem,
+  type RepeatRule,
+} from "@/modules/events/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { makeArea } from "../unit/fixtures";
 
@@ -143,7 +148,7 @@ describe("EventCard", () => {
       "aria-pressed",
       "false",
     );
-    expect(within(card()).queryByText("Repeats")).toBeNull();
+    expect(field("Repeats")).toHaveDisplayValue("Does not repeat");
     const buttons = within(card())
       .getAllByRole("button")
       .map((b) => b.textContent);
@@ -317,6 +322,108 @@ describe("EventCard", () => {
     await user.click(block("Lecture"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("region", { name: "Event details" })).toBeInTheDocument();
+  });
+});
+
+describe("Repeats", () => {
+  const options = () =>
+    within(field("Repeats"))
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+  const weeklyTue: RepeatRule = {
+    freq: "weekly",
+    interval: 1,
+    days: ["TU"],
+    weekStart: "MO",
+    end: { kind: "never" },
+  };
+  // Standup is on Tuesday Dec 8, 3pm in New York.
+  const weeklySeries = { ...standup, repeat: "Weekly on Tuesday", rule: weeklyTue };
+  const biweekly = {
+    ...standup,
+    repeat: "Every 2 weeks on Tuesday",
+    rule: { ...weeklyTue, interval: 2 },
+  };
+
+  it("a new event's Repeats lists Google's presets for its start", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-08T15:20:00Z"));
+    try {
+      const { user } = renderToday();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      screen.getByRole("button", { name: "New event" }).focus();
+      await user.keyboard("{Enter}");
+      expect(field("Repeats").tagName).toBe("SELECT");
+      expect(field("Repeats")).toHaveDisplayValue("Does not repeat");
+      expect(options()).toEqual([
+        "Does not repeat",
+        "Daily",
+        "Weekly on Tuesday",
+        "Monthly on the second Tuesday",
+        "Monthly on day 8",
+        "Annually on December 8",
+        "Every weekday (Monday to Friday)",
+        "Custom…",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a one-off made Daily in the card saves the rule; the toast reads Event now repeats", async () => {
+    const { actions, user } = renderToday();
+    await user.click(block("Lecture"));
+    await user.selectOptions(field("Repeats"), "Daily");
+    await user.keyboard("{Escape}");
+    expect(actions.update).toHaveBeenCalledWith({
+      target: lecture.ref,
+      patch: { rule: { freq: "daily", interval: 1, end: { kind: "never" } } },
+    });
+    expect(await screen.findByText("Event now repeats")).toBeInTheDocument();
+  });
+
+  it("a weekly series shows Weekly on Tuesday selected", async () => {
+    const { user } = renderToday([weeklySeries]);
+    await user.click(block("Standup"));
+    expect(field("Repeats")).toHaveDisplayValue("Weekly on Tuesday");
+    expect(options().at(-1)).toBe("Custom…");
+  });
+
+  it("an every-2-weeks series shows its describeRule text selected above Custom…", async () => {
+    const { user } = renderToday([biweekly]);
+    await user.click(block("Standup"));
+    expect(field("Repeats")).toHaveDisplayValue("Every 2 weeks on Tuesday");
+    expect(options().slice(-2)).toEqual(["Every 2 weeks on Tuesday", "Custom…"]);
+  });
+
+  it("an occurrence whose series isn't loaded shows read-only text", async () => {
+    const { user } = renderToday([standup]);
+    await user.click(block("Standup"));
+    expect(within(card()).queryByRole("combobox", { name: "Repeats" })).toBeNull();
+    expect(within(card()).getByText("Weekly on Monday")).toBeInTheDocument();
+  });
+
+  it("changing the start date relabels the presets; a picked preset follows, a custom rule stays", async () => {
+    const { user } = renderToday([lecture, biweekly]);
+    await user.click(block("Lecture"));
+    await user.selectOptions(field("Repeats"), "Weekly on Tuesday");
+    fireEvent.change(field("Starts"), { target: { value: "2026-12-09" } });
+    expect(field("Repeats")).toHaveDisplayValue("Weekly on Wednesday");
+    expect(options()).toContain("Monthly on day 9");
+    await user.keyboard("{Escape}");
+
+    await user.click(block("Standup"));
+    fireEvent.change(field("Starts"), { target: { value: "2026-12-09" } });
+    expect(field("Repeats")).toHaveDisplayValue("Every 2 weeks on Tuesday");
+  });
+
+  it("Custom… keeps the current choice (its dialog comes next) and saves nothing", async () => {
+    const { actions, user } = renderToday();
+    await user.click(block("Lecture"));
+    await user.selectOptions(field("Repeats"), "Custom…");
+    expect(field("Repeats")).toHaveDisplayValue("Does not repeat");
+    await user.keyboard("{Escape}");
+    expect(actions.update).not.toHaveBeenCalled();
   });
 });
 

@@ -3,6 +3,7 @@ process.env.TZ = "Asia/Tokyo"; // nothing here may depend on the machine's zone
 import { describe, expect, it } from "vitest";
 import {
   draftFrom,
+  followStart,
   invalidFields,
   newDraft,
   newEventOf,
@@ -12,7 +13,12 @@ import {
   withStart,
   type Draft,
 } from "@/components/editor/draft";
-import { EventPatchSchema, NewEventInputSchema, type CalendarItem } from "@/modules/events/domain";
+import {
+  EventPatchSchema,
+  NewEventInputSchema,
+  type CalendarItem,
+  type RepeatRule,
+} from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -285,5 +291,71 @@ describe("newEventOf", () => {
       timing: { kind: "timed", start: "2026-12-08T15:00:00Z", end: "2026-12-08T16:00:00Z" },
       meetingLink: null,
     });
+  });
+});
+
+describe("the draft's repeat rule", () => {
+  const never = { kind: "never" } as const;
+  const weekly = (
+    days: Extract<RepeatRule, { freq: "weekly" }>["days"],
+    end: RepeatRule["end"] = never,
+  ) => ({ freq: "weekly", interval: 1, days, weekStart: "MO", end }) as RepeatRule;
+  const daily: RepeatRule = { freq: "daily", interval: 1, end: never };
+  // Dec 31 at 23:59:59 in New York: a stored timed UNTIL.
+  const stored = weekly(["TU", "TH"], { kind: "until", until: at("2027-01-01T04:59:59Z") });
+  const series = item({ rule: stored, repeat: "Weekly on Tuesday and Thursday" });
+
+  it("a stored until is shown as the local date it falls on; a one-off has no rule", () => {
+    expect(draftFrom(series, NY).rule).toEqual(
+      weekly(["TU", "TH"], { kind: "until", until: d("2026-12-31") }),
+    );
+    expect(draftFrom(item(), NY).rule).toBeNull();
+    expect(newDraft(d("2026-12-08"), 600, NY).rule).toBeNull();
+  });
+
+  it("an unchanged rule isn't sent, whatever the order of its days or its until's form", () => {
+    const before = draftFrom(series, NY);
+    expect(patchOf(before, { ...before }, NY)).toBeNull();
+    const reordered = weekly(["TH", "TU"], { kind: "until", until: d("2026-12-31") });
+    expect(patchOf(before, { ...before, rule: reordered }, NY)).toBeNull();
+  });
+
+  it("a changed rule is sent; Does not repeat is null; the patch passes the schema", () => {
+    const before = draftFrom(series, NY);
+    expect(patchOf(before, { ...before, rule: daily }, NY)).toEqual({ rule: daily });
+    expect(patchOf(before, { ...before, rule: null }, NY)).toEqual({ rule: null });
+    const oneOff = draftFrom(item(), NY);
+    const made = patchOf(oneOff, { ...oneOff, rule: weekly(["TU"]) }, NY);
+    expect(made).toEqual({ rule: weekly(["TU"]) });
+    expect(EventPatchSchema.safeParse(made).success).toBe(true);
+  });
+
+  it("a new event sends its rule, or none", () => {
+    const draft = { ...newDraft(d("2026-12-08"), 600, NY), title: "Gym" };
+    const created = newEventOf({ ...draft, rule: daily }, NY);
+    expect(created).toMatchObject({ rule: daily });
+    expect(NewEventInputSchema.safeParse(created).success).toBe(true);
+    expect(newEventOf(draft, NY)).not.toHaveProperty("rule");
+  });
+
+  it("a picked preset follows a new start; the event's own rule and a custom rule stay", () => {
+    const tue = d("2026-12-08");
+    const wed = d("2026-12-09");
+    expect(followStart(weekly(["TU"]), null, tue, wed)).toEqual(weekly(["WE"]));
+    const monthly: RepeatRule = {
+      freq: "monthly",
+      interval: 1,
+      on: { kind: "weekday", nth: 2, day: "TU" },
+      end: never,
+    };
+    expect(followStart(monthly, null, tue, wed)).toEqual({
+      ...monthly,
+      on: { kind: "weekday", nth: 2, day: "WE" },
+    });
+    // Moving one date of a weekly series doesn't change the series.
+    expect(followStart(weekly(["TU"]), weekly(["TU"]), tue, wed)).toEqual(weekly(["TU"]));
+    const custom = { ...weekly(["TU"]), interval: 2 };
+    expect(followStart(custom, null, tue, wed)).toBe(custom);
+    expect(followStart(null, null, tue, wed)).toBeNull();
   });
 });

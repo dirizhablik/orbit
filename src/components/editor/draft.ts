@@ -3,15 +3,21 @@ import {
   LOCATION_MAX,
   MeetingLinkSchema,
   NOTES_MAX,
+  WEEKDAYS,
   addDays,
+  formatRule,
   minuteOfDay,
+  presetOf,
+  repeatPresets,
   wallTimeToInstant,
   type CalendarItem,
   type EventPatch,
+  type RepeatRule,
   type TimingInput,
 } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
+  LocalDateSchema,
   canonicalInstant,
   localDateAt,
   zoneOffsetMs,
@@ -38,6 +44,8 @@ export interface Draft {
   meetingLink: string;
   notes: string;
   busy: boolean;
+  /** The repeat rule, its `until` as a local date (what the user picks); null: does not repeat. */
+  rule: RepeatRule | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -64,6 +72,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
     meetingLink: item.meetingLink ?? "",
     notes: item.notes ?? "",
     busy: item.busy,
+    rule: item.rule && localUntil(item.rule, zone),
   };
   if (t.kind === "all_day") {
     return {
@@ -105,6 +114,7 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
     meetingLink: "",
     notes: "",
     busy: true,
+    rule: null,
   };
   return withStart(blank, date, Math.min(Math.floor(minute / 30) * 30, LAST_START), zone);
 }
@@ -136,6 +146,46 @@ export function rangeDraft(
     endMinute: end.minute,
     startAt,
   };
+}
+
+/**
+ * A stored timed `until` as the local date it falls on.
+ * shortcut: the card knows only the profile zone, not the event's; they differ only for an event
+ * authored in another zone, and then only when its until is changed (Custom, Task 6).
+ */
+function localUntil(rule: RepeatRule, zone: TimeZoneId): RepeatRule {
+  const { end } = rule;
+  if (end.kind !== "until" || LocalDateSchema.safeParse(end.until).success) return rule;
+  return {
+    ...rule,
+    end: { kind: "until", until: localDateAt(Date.parse(end.until), zone) as LocalDate },
+  };
+}
+
+/** Rules compare as RRULEs with weekly days as a set. */
+const ruleKey = (rule: RepeatRule | null) =>
+  rule &&
+  formatRule(
+    rule.freq === "weekly"
+      ? { ...rule, days: WEEKDAYS.filter((d) => rule.days.includes(d)) }
+      : rule,
+  );
+
+/**
+ * The rule once the start date moves from `from` to `to`: a preset the user picked follows the new
+ * start ("Weekly on Tuesday" → "Weekly on Wednesday"). The event's own rule (`own`) stays, so
+ * moving one date of a series doesn't change the series; so does a custom rule.
+ */
+export function followStart(
+  rule: RepeatRule | null,
+  own: RepeatRule | null,
+  from: LocalDate,
+  to: LocalDate,
+): RepeatRule | null {
+  if (!rule || from === to || ruleKey(rule) === ruleKey(own)) return rule;
+  const id = presetOf(rule, from);
+  const weekStart = rule.freq === "weekly" ? rule.weekStart : "MO";
+  return repeatPresets(to, weekStart).find((p) => p.id === id)?.rule ?? rule;
 }
 
 /** Moves the start and keeps the duration (absolute time; whole days when all day). */
@@ -226,6 +276,7 @@ export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPat
     patch[key] = text(after[key]);
   }
   if (after.busy !== before.busy) patch.busy = after.busy;
+  if (ruleKey(after.rule) !== ruleKey(before.rule)) patch.rule = after.rule;
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
@@ -248,6 +299,7 @@ export function newEventOf(draft: Draft, zone: TimeZoneId) {
     meetingLink: invalid.meetingLink ? null : text(draft.meetingLink),
     notes: text(draft.notes),
     busy: draft.busy,
+    ...(draft.rule && { rule: draft.rule }),
   };
 }
 

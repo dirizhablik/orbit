@@ -7,7 +7,7 @@ import { FirstRun } from "@/components/layout/first-run";
 import { SyncOnOpen } from "@/components/layout/sync-on-open";
 import { TopBar } from "@/components/layout/top-bar";
 import { DomainError } from "@/modules/shared/domain";
-import { isSignedIn, loadProfile } from "./data";
+import { isSignedIn, loadProfile, loadProfileOrSignIn } from "./data";
 import {
   createEventAction,
   deleteEventAction,
@@ -45,6 +45,7 @@ async function Chrome() {
 export default async function AppLayout({ children }: { children: ReactNode }) {
   await connection(); // auth reads the clock
   if (!(await isSignedIn())) redirect("/sign-in");
+  const { weekStartsOn } = (await loadProfileOrSignIn()).preferences;
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col">
       <a
@@ -56,7 +57,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <Suspense fallback={<TopBar displayName="" />}>
         <Chrome />
       </Suspense>
-      <EditorProvider actions={editorActions}>
+      <EditorProvider actions={editorActions} weekStartsOn={weekStartsOn}>
         <main
           id="main"
           tabIndex={-1}
