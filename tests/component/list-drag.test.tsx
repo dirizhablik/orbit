@@ -212,6 +212,27 @@ describe("Drag from Today's list", () => {
     });
   });
 
+  it("a row below the timeline doesn't scroll it until the pointer is over the column", () => {
+    renderToday([groceries]);
+    const scroller = screen.getByRole("region", { name: "Timeline" });
+    // A 400 px tall scroller; the row sits below it, as on a phone or low in the side column.
+    vi.mocked(scroller.getBoundingClientRect).mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 400 }),
+    );
+    scroller.scrollTop = 0;
+    down(row("Buy groceries"));
+    move(420, 500); // started, below the scroller and over no column
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(scroller.scrollTop).toBe(0);
+    move(390); // over the column, near the bottom edge: now it scrolls
+    act(() => {
+      vi.advanceTimersByTime(16);
+    });
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+  });
+
   it("on fall-back day, 10:15am is after the repeated hour (EST)", () => {
     const actions = renderToday([groceries], "2026-11-01" as LocalDate);
     down(row("Buy groceries"));
@@ -257,5 +278,35 @@ describe("Drag from Week's tray", () => {
       taskId: tid(1),
       start: "2026-12-09T15:15:00Z",
     });
+  });
+
+  it("the tray above the grid doesn't scroll it up until the pointer is over a day", () => {
+    render(
+      <EditorProvider actions={fakeActions()}>
+        <WeekView
+          start={MONDAY}
+          days={Array.from({ length: 7 }, (_, i) => ({
+            date: addDays(MONDAY, i),
+            allDay: [],
+            timed: [],
+            due: [],
+          }))}
+          tasks={{ needsTime: [groceries], asOf: 0 }}
+          {...common}
+        />
+      </EditorProvider>,
+    );
+    const scroller = screen.getByRole("region", { name: "Week timeline" });
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 700, height: 400 }),
+    );
+    scroller.scrollTop = 200;
+    pointerOver(() => screen.getByRole("group", { name: "Wednesday, Dec 9" }));
+    down(screen.getByRole("button", { name: "Buy groceries, 30 min" }));
+    move(-20, 500); // in the tray, above the grid
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(scroller.scrollTop).toBe(200);
   });
 });

@@ -103,6 +103,8 @@ export function useListDrag(now: Instant, timeFormat: TimeFormat) {
       },
       onCancel: putBack,
       onHoldRelease: putBack,
+      // Rows and chips sit outside the scroller: no scrolling until the pointer reaches a column.
+      canAutoScroll: () => at !== null,
     });
   };
 }

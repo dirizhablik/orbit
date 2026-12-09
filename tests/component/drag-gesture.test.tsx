@@ -336,6 +336,23 @@ describe("while dragging", () => {
     ]);
   });
 
+  it("holds auto-scroll back while canAutoScroll says no, and scrolls once it says yes", () => {
+    const scroller = screen.getByTestId("scroller");
+    let over = false;
+    handlers.canAutoScroll = () => over;
+    try {
+      down("mouse", 100, 380);
+      move(100, 420); // below the scroller, as a list row is
+      vi.advanceTimersToNextFrame();
+      expect(scroller.scrollTop).toBe(0);
+      over = true;
+      vi.advanceTimersToNextFrame();
+      expect(scroller.scrollTop).toBe(12);
+    } finally {
+      delete handlers.canAutoScroll;
+    }
+  });
+
   it("does not auto-scroll away from the edges", () => {
     const scroller = screen.getByTestId("scroller");
     down("mouse");
