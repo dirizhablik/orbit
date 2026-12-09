@@ -427,13 +427,15 @@ export function EditorProvider({
         setEditor(CLOSED);
         opener.current?.focus();
         if (!ref) return;
+        // shortcut: an open Canvas task's block also says "Back in your Inbox" (the item has no
+        // task source), until CalendarItem.task carries one.
         start({
           op: "delete",
           input: scope ? { target: ref, scope } : { target: ref },
           item,
           ...(scope
             ? { text: SCOPE_TEXT.delete[scope] }
-            : item.task && { text: "Back in your Inbox" }),
+            : item.task && { text: item.task.done ? "Unscheduled" : "Back in your Inbox" }),
         });
       });
     },

@@ -111,6 +111,10 @@ export async function updateEvent(
   if (row.recurringEventId !== null && patch.timing && patch.timing.kind !== row.timing.kind) {
     throw invalid("An exception keeps its series' timing kind");
   }
+  // A task's block is timed: an all-day one would leave the task with no block.
+  if (row.taskId !== null && patch.timing && patch.timing.kind !== "timed") {
+    throw invalid("A task's block stays timed");
+  }
   await checkArea(owner.userId, patch.lifeAreaId, deps);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
   if (Object.keys(fields).length === 0) throw invalid("Nothing to change");

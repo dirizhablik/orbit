@@ -633,6 +633,8 @@ describe("Month", () => {
       expect(within(card()).getByRole("button", { name: "Unschedule" })).toBeInTheDocument();
       expect(within(card()).queryByRole("button", { name: "Delete" })).toBeNull();
       expect(within(card()).queryByLabelText("Repeats")).toBeNull();
+      // All day would leave the task with no block (a block is timed).
+      expect(within(card()).queryByLabelText("All day")).toBeNull();
     });
 
     it("Done sends setTaskDone and toasts Done: <title>", async () => {
@@ -641,6 +643,36 @@ describe("Month", () => {
       await user.click(field("Done"));
       expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: true });
       expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("unchecking Done sends done: false and toasts Not done: <title>", async () => {
+      const done = { ...groceries, task: { ...groceries.task!, done: true } };
+      const { actions, user } = renderToday([done]);
+      await user.click(block("Buy groceries"));
+      await user.click(field("Done"));
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: false });
+      expect(await screen.findByText("Not done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("Done on a missed block checks the task off", async () => {
+      const missed = {
+        ...groceries,
+        task: { ...groceries.task!, blockStart: groceries.timing.start, missed: true },
+      } as CalendarItem;
+      const { actions, user } = renderToday([missed]);
+      await user.click(block("Buy groceries"));
+      await user.click(field("Done"));
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: true });
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("Unschedule on a done task's block toasts Unscheduled", async () => {
+      const done = { ...groceries, task: { ...groceries.task!, done: true } };
+      const { actions, user } = renderToday([done]);
+      await user.click(block("Buy groceries"));
+      await user.click(within(card()).getByRole("button", { name: "Unschedule" }));
+      expect(actions.delete).toHaveBeenCalledWith({ target: groceries.ref });
+      expect(await screen.findByText("Unscheduled")).toBeInTheDocument();
     });
 
     it("Unschedule deletes the block and toasts Back in your Inbox", async () => {

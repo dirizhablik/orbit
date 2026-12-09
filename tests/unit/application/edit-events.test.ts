@@ -180,6 +180,17 @@ describe("updateEvent", () => {
     expect(events.rows[0]!.title).toBe("Lunch");
   });
 
+  it("refuses making a task's block all-day: a task's block is timed", async () => {
+    const taskId = TaskIdSchema.parse("3d4e5f6a-7b8c-4d9e-8f0a-2b3c4d5e6f7a");
+    events.rows = [oneOff({ taskId })];
+    const allDay = { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" };
+    await expectCode(
+      updateEvent(actor, { target: byId(ONE_OFF), patch: { timing: allDay } }, deps),
+      "validation_failed",
+    );
+    expect(events.rows[0]!.timing).toEqual(oneOff().timing);
+  });
+
   it("refuses to edit a series row (series edits are 3d)", async () => {
     events.rows = [series()];
     await expectCode(

@@ -99,18 +99,21 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         className="-mx-1 rounded-md px-1 py-0.5 text-[19px] font-semibold tracking-[-0.01em] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
       />
 
-      <div className="flex items-center text-sm">
-        <label className="flex items-center gap-2.5">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={draft.allDay}
-            onChange={(e) => change({ allDay: e.target.checked })}
-            className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          />
-          All day
-        </label>
-      </div>
+      {/* A task's block is timed: all-day would leave the task with no block. */}
+      {!item.task && (
+        <div className="flex items-center text-sm">
+          <label className="flex items-center gap-2.5">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.allDay}
+              onChange={(e) => change({ allDay: e.target.checked })}
+              className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+            All day
+          </label>
+        </div>
+      )}
 
       <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
         <label htmlFor={ids.starts} className={LABEL}>
@@ -348,12 +351,14 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
             checked={item.task.done}
             onChange={(e) => {
               if (!item.task) return;
+              const done = e.target.checked;
               taskOp(
                 "setTaskDone",
-                { taskId: item.task.id, done: e.target.checked },
+                { taskId: item.task.id, done },
                 item.task.id,
-                `Done: ${item.title}`,
+                `${done ? "Done" : "Not done"}: ${item.title}`,
               );
+              // Closing saves the draft as any close does: two saves, in separate queues.
               close();
             }}
           />
