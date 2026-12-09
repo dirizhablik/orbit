@@ -470,11 +470,13 @@ describe("integration repositories", () => {
     const { tasks } = await ctx.items.listRange(ctx.ownerId, range);
 
     expect(tasks.map((t) => t.externalId).sort()).toEqual(["due-inside", "due-on-day"]);
-    expect(tasks.find((t) => t.externalId === "due-on-day")).toEqual({
+    expect(tasks.find((t) => t.externalId === "due-on-day")).toMatchObject({
       ...task("due-on-day", dueOn("2026-11-01")),
       id: expect.any(String),
       calendarSourceId: source.id,
       status: "todo",
+      source: "canvas",
+      block: null,
     });
   });
 

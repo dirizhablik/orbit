@@ -1,10 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SyncedItemRepository } from "@/modules/integrations/application/ports";
-import {
-  type CalendarSource,
-  type StoredTask,
-  type SyncedTaskDraft,
-} from "@/modules/integrations/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { type CalendarSource, type SyncedTaskDraft } from "@/modules/integrations/domain";
 import {
   DomainError,
   type CalendarSourceId,
@@ -13,13 +10,15 @@ import {
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
-import { storedTaskFromRow, taskToRow } from "./mappers";
+import { taskFromRow, taskToRow } from "./mappers";
 
 /** Rows asked for per page; a server max_rows below this only means more pages. */
 const PAGE = 1000;
 /** Ids per `in.(…)` filter, keeping the request URL well under proxy limits. */
 const CHUNK = 100;
 const DAY_MS = 86_400_000;
+/** A task with the event that holds its time (at most one, by the unique index on events.task_id). */
+const TASK_SELECT = "*, events!events_owner_id_task_id_fkey(id, start_at, end_at)";
 
 type Result<T> = { data: T[] | null; error: { code: string } | null };
 
@@ -97,12 +96,12 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
   }
 
   /** Date-only rows use the range's UTC dates widened a day each side; buildCalendar trims. */
-  async listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: StoredTask[] }> {
+  async listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: Task[] }> {
     const [lo, hi] = [addDays(range.start, -1), addDays(range.end, 1)];
     const tasks = await readAll("tasks read", (from, to) =>
       this.db
         .from("tasks")
-        .select("*")
+        .select(TASK_SELECT)
         .eq("owner_id", ownerId)
         .neq("source", "orbit")
         .or(
@@ -112,20 +111,20 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
         .order("id")
         .range(from, to),
     );
-    return { tasks: tasks.map(storedTaskFromRow) };
+    return { tasks: tasks.map(taskFromRow) };
   }
 
-  async listAll(ownerId: UserId): Promise<{ tasks: StoredTask[] }> {
+  async listAll(ownerId: UserId): Promise<{ tasks: Task[] }> {
     const tasks = await readAll("tasks read", (from, to) =>
       this.db
         .from("tasks")
-        .select("*")
+        .select(TASK_SELECT)
         .eq("owner_id", ownerId)
         .neq("source", "orbit")
         .order("id")
         .range(from, to),
     );
-    return { tasks: tasks.map(storedTaskFromRow) };
+    return { tasks: tasks.map(taskFromRow) };
   }
 
   /**

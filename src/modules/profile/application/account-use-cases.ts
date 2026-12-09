@@ -3,12 +3,8 @@ import {
   type RevokeDeps,
 } from "@/modules/integrations/application/disconnect";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
-import type {
-  CalendarSource,
-  Connection,
-  ListedImport,
-  StoredTask,
-} from "@/modules/integrations/domain";
+import type { CalendarSource, Connection, ListedImport } from "@/modules/integrations/domain";
+import type { Task } from "@/modules/tasks/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { LifeArea } from "@/modules/life-areas/domain";
@@ -30,7 +26,7 @@ export interface AccountExport {
   events: StoredEvent[];
   /** Ids and calendar names only: where each event came from. */
   imports: ListedImport[];
-  tasks: StoredTask[];
+  tasks: Task[];
 }
 
 export async function exportAccountData(

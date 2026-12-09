@@ -1,17 +1,19 @@
 import { z } from "zod";
+import { resolveAreaId } from "@/modules/integrations/domain/areas";
+import type { CalendarSource } from "@/modules/integrations/domain/calendar-connection";
+import type { LifeArea } from "@/modules/life-areas/domain";
 import {
-  DomainError,
-  DurationMinutesSchema,
+  CalendarSourceIdSchema,
+  EventIdSchema,
   InstantSchema,
   LifeAreaIdSchema,
   LocalDateSchema,
-  NotesSchema,
-  OwnedEntityFields,
-  PrioritySchema,
   TaskIdSchema,
-  TitleSchema,
   TimeZoneIdSchema,
+  localMidnightInstant,
   type Instant,
+  type LifeAreaId,
+  type TimeZoneId,
 } from "@/modules/shared/domain";
 
 export const TaskStatusSchema = z.enum(["todo", "in_progress", "blocked", "done", "cancelled"]);
@@ -28,76 +30,151 @@ export const TaskDeadlineSchema = z.discriminatedUnion("kind", [
 ]);
 export type TaskDeadline = z.infer<typeof TaskDeadlineSchema>;
 
-export const TaskSchema = z
-  .object({
-    id: TaskIdSchema,
-    ...OwnedEntityFields,
-    title: TitleSchema,
-    notes: NotesSchema.nullable(),
-    status: TaskStatusSchema,
-    priority: PrioritySchema,
-    deadline: TaskDeadlineSchema.nullable(),
-    estimatedMinutes: DurationMinutesSchema.nullable(),
-    /** Effort already spent; remaining effort is derived, never stored. */
-    spentMinutes: DurationMinutesSchema,
-    lifeAreaId: LifeAreaIdSchema.nullable(),
-    /**
-     * Parent task for a subtask. A task can't be its own parent (checked below).
-     * Keeping subtasks one level deep needs the parent record, so the
-     * create/update use case must enforce it when it exists (planned, M2).
-     */
-    parentTaskId: TaskIdSchema.nullable(),
-    completedAt: InstantSchema.nullable(),
-  })
-  .refine((t) => (t.status === "done") === (t.completedAt !== null), {
-    message: "completedAt must be set exactly when status is done",
-    path: ["completedAt"],
-  })
-  .refine((t) => t.parentTaskId !== t.id, {
-    message: "A task cannot be its own parent",
-    path: ["parentTaskId"],
-  });
+/** The event that holds the task's time on the calendar (`events.task_id`). */
+export const TaskBlockSchema = z.object({
+  eventId: EventIdSchema,
+  start: InstantSchema,
+  end: InstantSchema,
+});
+export type TaskBlock = z.infer<typeof TaskBlockSchema>;
+
+const EstimateSchema = z.number().int().min(15).max(480).multipleOf(15);
+
+export const TaskSchema = z.object({
+  id: TaskIdSchema,
+  title: z.string(),
+  lifeAreaId: LifeAreaIdSchema.nullable(),
+  estimateMinutes: EstimateSchema.nullable(),
+  due: TaskDeadlineSchema.nullable(),
+  status: TaskStatusSchema,
+  completedAt: InstantSchema.nullable(),
+  source: z.enum(["orbit", "canvas"]),
+  calendarSourceId: CalendarSourceIdSchema.nullable(),
+  externalId: z.string().nullable(),
+  block: TaskBlockSchema.nullable(),
+  createdAt: InstantSchema,
+});
 export type Task = z.infer<typeof TaskSchema>;
 
-const ALLOWED_TRANSITIONS: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
-  todo: ["in_progress", "blocked", "done", "cancelled"],
-  in_progress: ["todo", "blocked", "done", "cancelled"],
-  blocked: ["todo", "in_progress", "cancelled"],
-  done: ["todo"],
-  cancelled: ["todo"],
-};
+export const DEFAULT_TASK_MINUTES = 60;
 
-export function canTransitionTask(from: TaskStatus, to: TaskStatus): boolean {
-  return ALLOWED_TRANSITIONS[from].includes(to);
-}
-
-/**
- * Pure state transition. Keeps `completedAt` consistent with `status`:
- * set when entering `done`, cleared when leaving it.
- */
-export function transitionTask(task: Task, to: TaskStatus, now: Instant): Task {
-  if (!canTransitionTask(task.status, to)) {
-    throw new DomainError(
-      "invalid_transition",
-      `Task cannot move from "${task.status}" to "${to}"`,
-    );
-  }
-  return {
-    ...task,
-    status: to,
-    completedAt: to === "done" ? now : null,
-    updatedAt: now,
-  };
-}
-
-/** Remaining estimated effort in minutes, or null when the task has no estimate. */
-export function remainingMinutes(
-  task: Pick<Task, "estimatedMinutes" | "spentMinutes">,
-): number | null {
-  if (task.estimatedMinutes === null) return null;
-  return Math.max(0, task.estimatedMinutes - task.spentMinutes);
+export function taskLength(task: Pick<Task, "estimateMinutes">): number {
+  return task.estimateMinutes ?? DEFAULT_TASK_MINUTES;
 }
 
 export function isOpenTask(task: Pick<Task, "status">): boolean {
   return task.status !== "done" && task.status !== "cancelled";
 }
+
+/** The block's start when the task is open and its block has already ended. */
+export function missedStart(task: Task, now: Instant): Instant | null {
+  const { block } = task;
+  if (!isOpenTask(task) || block === null) return null;
+  return Date.parse(block.end) <= Date.parse(now) ? block.start : null;
+}
+
+export function needsTime(task: Task, now: Instant): boolean {
+  return isOpenTask(task) && (task.block === null || missedStart(task, now) !== null);
+}
+
+/** A date due counts as the end of that local day: the start of the next one in its zone. */
+function dueMs(due: TaskDeadline): number {
+  if (due.kind === "instant") return Date.parse(due.at);
+  const next = new Date(`${due.date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return Date.parse(localMidnightInstant(next.toISOString().slice(0, 10), due.timeZone));
+}
+
+/** Due soonest first; tasks without a due after them, newest first; ties by id. */
+// `zone` is kept for callers that sort by the viewer's zone; dates carry their own zone.
+export function byUrgency(_zone: TimeZoneId): (a: Task, b: Task) => number {
+  return (a, b) => {
+    if (a.due && b.due) {
+      const diff = dueMs(a.due) - dueMs(b.due);
+      if (diff !== 0) return diff;
+    } else if (a.due || b.due) {
+      return a.due ? -1 : 1;
+    } else {
+      const diff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      if (diff !== 0) return diff;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+}
+
+/** Add-bar defaults: a capitalized title, an area from its keywords, 30 minutes for quick asks. */
+export function taskFromText(
+  text: string,
+  areas: readonly LifeArea[],
+): { title: string; lifeAreaId: LifeAreaId | null; estimateMinutes: 30 | 60 } {
+  const trimmed = text.trim();
+  const title = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return {
+    title,
+    lifeAreaId: resolveAreaId(title, { defaultLifeAreaId: null }, areas),
+    estimateMinutes: /\b(call|email|text|reply)\b/i.test(title) ? 30 : 60,
+  };
+}
+
+/** The stored area while it is still active, else the one the title and calendar suggest. */
+export function taskAreaId(
+  task: Task,
+  source: Pick<CalendarSource, "defaultLifeAreaId"> | null,
+  areas: readonly LifeArea[],
+): LifeAreaId | null {
+  const stored = areas.find((a) => a.id === task.lifeAreaId && a.archivedAt === null);
+  if (stored) return stored.id;
+  return resolveAreaId(task.title, source ?? { defaultLifeAreaId: null }, areas);
+}
+
+const DuePatchSchema = z.object({
+  kind: z.literal("date"),
+  date: LocalDateSchema,
+  timeZone: TimeZoneIdSchema,
+});
+
+export const TaskPatchSchema = z
+  .strictObject({
+    title: z.string().trim().min(1).max(500),
+    lifeAreaId: LifeAreaIdSchema.nullable(),
+    estimateMinutes: EstimateSchema,
+    due: DuePatchSchema.nullable(),
+  })
+  .partial()
+  .refine((p) => Object.keys(p).length > 0, { message: "Nothing to change" });
+export type TaskPatch = z.infer<typeof TaskPatchSchema>;
+
+/** The stored shape of the patchable fields (what an Undo puts back). */
+export const TaskFieldsSchema = z.strictObject({
+  title: z.string(),
+  lifeAreaId: LifeAreaIdSchema.nullable(),
+  estimateMinutes: EstimateSchema.nullable(),
+  due: TaskDeadlineSchema.nullable(),
+});
+export type TaskFields = z.infer<typeof TaskFieldsSchema>;
+
+/** An Orbit task's own columns, enough to bring a deleted task back. */
+export const RestorableTaskSchema = z.strictObject({
+  id: TaskIdSchema,
+  title: z.string(),
+  lifeAreaId: LifeAreaIdSchema.nullable(),
+  estimateMinutes: EstimateSchema.nullable(),
+  due: TaskDeadlineSchema.nullable(),
+  status: TaskStatusSchema,
+  completedAt: InstantSchema.nullable(),
+  createdAt: InstantSchema,
+});
+export type RestorableTask = z.infer<typeof RestorableTaskSchema>;
+
+export const TaskUndoSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("task_status"),
+    taskId: TaskIdSchema,
+    status: z.enum(["todo", "done"]),
+    completedAt: InstantSchema.nullable(),
+  }),
+  z.strictObject({ kind: z.literal("task_patch"), taskId: TaskIdSchema, fields: TaskFieldsSchema }),
+  z.strictObject({ kind: z.literal("task_delete"), taskId: TaskIdSchema }),
+  z.strictObject({ kind: z.literal("task_restore"), task: RestorableTaskSchema }),
+]);
+export type TaskUndo = z.infer<typeof TaskUndoSchema>;

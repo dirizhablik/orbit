@@ -21,7 +21,6 @@ import type {
   CanvasIcalItem,
   Connection,
   Provider,
-  StoredTask,
   SyncedTaskDraft,
 } from "@/modules/integrations/domain";
 import type {
@@ -45,6 +44,8 @@ import {
   type TimeZoneId,
   type UserId,
 } from "@/modules/shared/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { makeTask } from "../fixtures";
 import { FakeLifeAreaRepository, FakeProfileRepository, NOW } from "./fakes";
 
 const uuid = <T>() => crypto.randomUUID() as T;
@@ -181,7 +182,7 @@ function upcoming(due: SyncedTaskDraft["due"], now: Instant) {
 }
 
 export class FakeSyncedItemRepository implements SyncedItemRepository {
-  tasks: Owned<StoredTask>[] = [];
+  tasks: Owned<Task>[] = [];
 
   async upsertTasks(
     ownerId: UserId,
@@ -199,11 +200,13 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
       if (existing) Object.assign(existing, draft);
       else
         this.tasks.push({
-          ...draft,
-          id: uuid<TaskId>(),
+          ...makeTask({
+            ...draft,
+            id: uuid<TaskId>(),
+            source: "canvas",
+            calendarSourceId: source.id,
+          }),
           ownerId,
-          calendarSourceId: source.id,
-          status: "todo",
         });
     }
     return drafts.length;
@@ -221,7 +224,7 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
         !(
           t.ownerId === ownerId &&
           t.calendarSourceId === sourceId &&
-          !keepExternalIds.includes(t.externalId) &&
+          !keepExternalIds.includes(t.externalId ?? "") &&
           upcoming(t.due, now)
         ),
     );

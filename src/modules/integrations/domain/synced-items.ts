@@ -1,6 +1,5 @@
 import type { EventTiming } from "@/modules/events/domain/event";
-import type { CalendarSourceId, TaskId } from "@/modules/shared/domain";
-import type { TaskDeadline, TaskStatus } from "@/modules/tasks/domain";
+import type { TaskDeadline } from "@/modules/tasks/domain";
 
 /** A Google or Canvas event mapped to Orbit's shape; ids and sync bookkeeping live beside it. */
 export interface ImportedEventDraft {
@@ -18,9 +17,3 @@ export interface SyncedTaskDraft {
   title: string;
   due: TaskDeadline | null;
 }
-
-export type StoredTask = SyncedTaskDraft & {
-  id: TaskId;
-  calendarSourceId: CalendarSourceId;
-  status: TaskStatus;
-};

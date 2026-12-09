@@ -7,7 +7,7 @@ const alice: Actor = { kind: "user", userId: ALICE };
 const bob: Actor = { kind: "user", userId: BOB };
 
 describe("object-level authorization", () => {
-  const alicesTask = makeTask({ ownerId: ALICE });
+  const alicesTask = { ...makeTask(), ownerId: ALICE };
 
   it("allows the owner", () => {
     expect(canAccess(alice, alicesTask)).toBe(true);

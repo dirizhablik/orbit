@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
 import type { EventOrigin, StoredEvent } from "@/modules/events/domain/stored-event";
-import type { StoredTask } from "@/modules/integrations/domain";
+import type { Task } from "@/modules/tasks/domain";
 import {
   CalendarSourceIdSchema,
   EventIdSchema,
@@ -10,7 +10,7 @@ import {
   TaskIdSchema,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import { instant, makeArea, makeSource, zone } from "../fixtures";
+import { instant, makeArea, makeSource, makeTask, zone } from "../fixtures";
 
 const chicago = zone("America/Chicago");
 const newYork = zone("America/New_York");
@@ -64,24 +64,24 @@ function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>)
     ...extra,
   };
 }
-function task(title: string, due: StoredTask["due"], extra: Partial<StoredTask> = {}): StoredTask {
+function task(title: string, due: Task["due"], extra: Partial<Task> = {}): Task {
   next += 1;
-  return {
+  return makeTask({
     id: TaskIdSchema.parse(uuid(next)),
+    source: "canvas",
     calendarSourceId: personal.id,
     externalId: `event-assignment-${next}`,
     title,
     due,
-    status: "todo",
     ...extra,
-  };
+  });
 }
 
 function calendar(input: {
   events?: Ev[];
   series?: Ev[];
   exceptionKeys?: { recurringEventId: string; originalStart: string }[];
-  tasks?: StoredTask[];
+  tasks?: Task[];
   from: string;
   to: string;
   zone: TimeZoneId;

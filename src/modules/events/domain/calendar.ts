@@ -1,6 +1,5 @@
 import { resolveAreaId } from "@/modules/integrations/domain/areas";
 import type { CalendarSource } from "@/modules/integrations/domain/calendar-connection";
-import type { StoredTask } from "@/modules/integrations/domain/synced-items";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   LocalDateSchema,
@@ -12,7 +11,7 @@ import {
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import { isOpenTask } from "@/modules/tasks/domain";
+import { isOpenTask, type Task } from "@/modules/tasks/domain";
 import { eventInstantRange, type EventTiming } from "./event";
 import { addDays } from "./navigation";
 import type { EventRef } from "./edit";
@@ -76,7 +75,7 @@ export function buildCalendar(input: {
   events: readonly EventWithOrigin[];
   series: readonly EventWithOrigin[];
   exceptionKeys: readonly { recurringEventId: string; originalStart: string }[];
-  tasks: readonly StoredTask[];
+  tasks: readonly Task[];
   sources: readonly CalendarSource[];
   areas: readonly LifeArea[];
   from: LocalDate;
@@ -198,7 +197,7 @@ export function buildCalendar(input: {
   }
 
   for (const task of input.tasks) {
-    const found = included.get(task.calendarSourceId);
+    const found = task.calendarSourceId ? included.get(task.calendarSourceId) : undefined;
     const due = task.due;
     if (!found || due === null || !isOpenTask(task)) continue;
     const at = due.kind === "instant" ? due.at : null;

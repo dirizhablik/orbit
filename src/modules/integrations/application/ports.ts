@@ -1,6 +1,7 @@
 import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
+import type { Task } from "@/modules/tasks/domain";
 import type {
   CalendarConnectionId,
   CalendarSourceId,
@@ -18,7 +19,6 @@ import type {
   Connection,
   ConnectionStatus,
   Provider,
-  StoredTask,
   SyncedTaskDraft,
 } from "../domain";
 import type { ImportKey, ImportRecord, ListedImport } from "../domain/imports";
@@ -115,9 +115,9 @@ export interface SyncedItemRepository {
     now: Instant,
   ): Promise<number>;
   deleteBySource(ownerId: UserId, sourceId: CalendarSourceId): Promise<void>;
-  listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: StoredTask[] }>;
+  listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: Task[] }>;
   /** Every synced task of the owner, whatever its dates (for the export). */
-  listAll(ownerId: UserId): Promise<{ tasks: StoredTask[] }>;
+  listAll(ownerId: UserId): Promise<{ tasks: Task[] }>;
 }
 
 type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };

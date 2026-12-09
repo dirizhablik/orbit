@@ -11,23 +11,20 @@ import {
   ConnectionSchema,
   type CalendarSource,
   type Connection,
-  type StoredTask,
   type SyncedTaskDraft,
 } from "@/modules/integrations/domain";
 import { LifeAreaSchema, type LifeArea } from "@/modules/life-areas/domain";
 import { UserProfileSchema, type UserProfile } from "@/modules/profile/domain";
 import {
-  CalendarSourceIdSchema,
   DomainError,
   canonicalInstant,
   EventIdSchema,
   InstantSchema,
   LifeAreaIdSchema,
   LocalDateSchema,
-  TaskIdSchema,
   type UserId,
 } from "@/modules/shared/domain";
-import { TaskDeadlineSchema, TaskStatusSchema } from "@/modules/tasks/domain";
+import { TaskSchema, type Task } from "@/modules/tasks/domain";
 import type { Database } from "./database.types";
 
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
@@ -277,31 +274,37 @@ const StoredEventSchema = z.object({
   updatedAt: InstantSchema,
 });
 
-const StoredTaskSchema = z.object({
-  id: TaskIdSchema,
-  calendarSourceId: CalendarSourceIdSchema,
-  externalId: z.string(),
-  title: z.string(),
-  due: TaskDeadlineSchema.nullable(),
-  status: TaskStatusSchema,
-});
+export type TaskRowWithBlock = TaskRow & {
+  events?: { id: string; start_at: string | null; end_at: string | null }[] | null;
+};
 
-export function storedTaskFromRow(row: TaskRow): StoredTask {
+export function taskFromRow(row: TaskRowWithBlock): Task {
   const due =
     row.due_at !== null
       ? { kind: "instant", at: instant(row.due_at) }
       : row.due_date !== null
         ? { kind: "date", date: row.due_date, timeZone: row.due_time_zone }
         : null;
+  // At most one event per task (unique index on events.task_id).
+  const ev = row.events?.[0];
   return parseRow(
     "tasks",
-    StoredTaskSchema.safeParse({
+    TaskSchema.safeParse({
       id: row.id,
-      calendarSourceId: row.calendar_source_id,
-      externalId: row.external_id,
       title: row.title,
+      lifeAreaId: row.life_area_id,
+      estimateMinutes: row.estimate_minutes,
       due,
       status: row.status,
+      completedAt: row.completed_at === null ? null : instant(row.completed_at),
+      source: row.source,
+      calendarSourceId: row.calendar_source_id,
+      externalId: row.external_id,
+      block:
+        ev?.start_at && ev.end_at
+          ? { eventId: ev.id, start: instant(ev.start_at), end: instant(ev.end_at) }
+          : null,
+      createdAt: instant(row.created_at),
     }),
   );
 }
