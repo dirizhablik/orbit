@@ -32,6 +32,7 @@ async function expectGyms(page: Page, days: [string, number][]) {
   for (const [day, count] of days) {
     await page.goto(`/?date=${day}`);
     await expect(page.locator(`[data-day="${day}"]`)).toBeVisible();
+    await calendarHydrated(page); // so a day with none can't pass before its blocks render
     await expect(gymOn(page, day)).toHaveCount(count);
   }
 }
@@ -118,6 +119,7 @@ test("Change a series to daily with All events: every day this week has it", asy
   await page.keyboard.press("Escape");
   const ask = page.getByRole("alertdialog", { name: "Change repeating event" });
   // The first occurrence: only All events (a rule change never offers This event).
+  await expect(ask.getByRole("button", { name: "All events" })).toBeVisible();
   await expect(ask.getByRole("button", { name: "This event" })).toHaveCount(0);
   await expect(ask.getByRole("button", { name: "This and following events" })).toHaveCount(0);
   await ask.getByRole("button", { name: "All events" }).click();
@@ -142,6 +144,7 @@ test("Custom… opens on Enter, not on arrowing onto it", async ({ page, isMobil
   await repeats.focus();
   await page.keyboard.press(process.platform === "darwin" ? "c" : "End");
   await expect(repeats).toHaveValue("custom");
+  await expect(repeats).toBeFocused(); // an opened dialog would have taken focus
   const dialog = page.getByRole("dialog", { name: "Custom recurrence" });
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press("Enter");

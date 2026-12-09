@@ -23,9 +23,8 @@ editor (`repeat-editor.spec.ts`) makes a one-off weekly from the card, sets a Cu
 weeks on Monday and Wednesday), stops a series with "Does not repeat" and changes a series to daily
 with All events, then reloads the weeks that should and shouldn't have it. Custom… must open on Enter,
 not when the arrow keys step onto it (desktop only; macOS's closed select ignores arrows, so there the
-test types a letter instead). Shared
-helpers (sign-in in New York, seeding with the service role, drags) live in
-`tests/e2e/helpers/calendar.ts`.
+test types a letter instead). Shared helpers (sign-in in New York, seeding with the service role,
+drags) live in `tests/e2e/helpers/calendar.ts`.
 
 ## Commands
 
