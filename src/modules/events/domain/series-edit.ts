@@ -324,10 +324,14 @@ function reshape(
   else if (old.freq === "daily") moveDate = (date) => addDays(date, days);
   else if (old.freq === "weekly" && dayMove && weekdayOf(was) !== weekdayOf(to)) {
     const merged = old.days.includes(weekdayOf(to));
-    // To the new weekday within the same rule week, where the new rule generates it.
+    // Every week is generated: by the days dragged (from the rule date), whatever the week start.
+    // Every nth week: to the new weekday within the same rule week, where the new rule generates it.
     const sinceWeekStart = (d: LocalDate) =>
       (WEEKDAYS.indexOf(weekdayOf(d)) - WEEKDAYS.indexOf(old.weekStart) + 7) % 7;
-    const shift = sinceWeekStart(to) - sinceWeekStart(was);
+    const shift =
+      old.interval === 1
+        ? (Date.parse(to) - Date.parse(was)) / DAY_MS
+        : sinceWeekStart(to) - sinceWeekStart(was);
     moveDate = (date) =>
       weekdayOf(date) !== weekdayOf(was) ? date : merged ? null : addDays(date, shift);
   }
@@ -335,6 +339,8 @@ function reshape(
   let first = start;
   // A merged day falls back to the split's own date, snapped onto the rule below.
   if (split) first = moveDate(start) ?? (shapeChanged ? to : start);
+  // A weekly split moved later still starts at the chosen date, so the days between stay.
+  if (split && old.freq === "weekly" && !shapeChanged && first > start) first = start;
   else if (!given && old.freq === "daily") first = addDays(start, days);
   else if (!given && anchoredByDay && anchorChanged) first = reanchor(old.freq, start, was, to);
   // The expander always shows the start, so it must be a date the rule produces.
