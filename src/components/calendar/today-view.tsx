@@ -89,7 +89,7 @@ export function TodayView({
 
   return (
     <NowProvider now={now}>
-      <div className="grid gap-8 lg:h-full lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
+      <div className="grid gap-8 lg:h-full lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)] lg:pb-4">
         <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
           <CalendarHeader
             title={formatDayTitle(date)}
