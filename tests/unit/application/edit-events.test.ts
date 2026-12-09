@@ -9,7 +9,7 @@ import {
 import { occurrences } from "@/modules/events/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { Actor } from "@/modules/shared/application";
-import { DomainError, type EventId, type UserId } from "@/modules/shared/domain";
+import { DomainError, LocalDateSchema, type EventId, type UserId } from "@/modules/shared/domain";
 import { BOB, instant, makeArea, makeSource, zone } from "../fixtures";
 import { FakeLifeAreaRepository, FakeProfileRepository, newProfile, NOW, USER_ID } from "./fakes";
 import { makeIntegrationDeps, seedImported, type FakeEventRepository } from "./integrations-fakes";
@@ -850,6 +850,26 @@ describe("repeats", () => {
       expect(events.rows[0]!.rule!.end).toEqual(until("2026-10-06T03:59:59Z"));
       expect(shown(events.rows[0]!)).toEqual([OCT_5]);
     });
+  });
+
+  it("an all-day rule's end must be a date", async () => {
+    const day = {
+      kind: "all_day" as const,
+      startDate: LocalDateSchema.parse("2026-12-08"),
+      endDate: LocalDateSchema.parse("2026-12-09"),
+    };
+    events.rows = [oneOff({ timing: day })];
+    const before = stored(events.rows);
+    const rule = { ...weeklyOn("TU"), end: { kind: "until", until: "2027-01-01T04:59:59Z" } };
+    await expectCode(
+      updateEvent(actor, { target: byId(ONE_OFF), patch: { rule } }, deps),
+      "validation_failed",
+    );
+    await expectCode(
+      createEvent(actor, { ...create, timing: day, rule }, deps),
+      "validation_failed",
+    );
+    expect(stored(events.rows)).toEqual(before);
   });
 
   it("Does not repeat on an occurrence stops the series; Undo brings it back", async () => {
