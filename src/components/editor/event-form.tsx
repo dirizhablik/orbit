@@ -69,10 +69,15 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
   const presets = repeatPresets(draft.startDate, weekStart);
   const preset = presetOf(draft.rule, draft.startDate);
   const t = timingOf(draft, zone);
-  const customText =
+  // The draft's custom rule; once a preset replaces it, the event's own custom rule stays pickable.
+  const customRule =
     draft.rule && preset === "custom"
-      ? describeRule(draft.rule, t.kind === "timed" ? { ...t, timeZone: zone } : t, zone)
-      : null;
+      ? draft.rule
+      : item.rule && presetOf(item.rule, draft.startDate) === "custom"
+        ? item.rule
+        : null;
+  const customText =
+    customRule && describeRule(customRule, t.kind === "timed" ? { ...t, timeZone: zone } : t, zone);
   const endProps = {
     "aria-invalid": invalid.end || undefined,
     "aria-describedby": invalid.end ? ids.endError : undefined,
@@ -183,7 +188,13 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
             </label>
             <select
               id={ids.repeats}
-              value={customPending ? "custom" : customText ? "custom-current" : preset}
+              value={
+                customPending
+                  ? "custom"
+                  : customRule && customRule === draft.rule
+                    ? "custom-current"
+                    : preset
+              }
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   if (!customPending) return;
@@ -205,6 +216,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
                   if (!stepping.current) setCustomOpen(true);
                   return;
                 }
+                if (value === "custom-current") return change({ rule: customRule });
                 const picked = presets.find((p) => p.id === value);
                 if (picked) change({ rule: picked.rule });
               }}
