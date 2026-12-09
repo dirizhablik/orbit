@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createEvent,
   deleteEvent,
@@ -680,6 +680,7 @@ describe("scopes", () => {
     events.rows = [series(), oneOff({ ownerId: BOB })];
     const before = structuredClone(events.rows);
     const rename = { op: "update", id: SERIES, fields: { title: "X" } };
+    const apply = vi.spyOn(events, "applySeriesWrites");
     for (const foreign of [
       { op: "delete", id: ONE_OFF },
       { op: "update", id: ONE_OFF, fields: { title: "Mine" } },
@@ -689,6 +690,7 @@ describe("scopes", () => {
         "not_found",
       );
     }
+    expect(apply).not.toHaveBeenCalled();
     expect(events.rows).toEqual(before);
   });
 });
