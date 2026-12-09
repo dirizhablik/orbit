@@ -8,8 +8,8 @@ export interface Point {
 }
 
 export interface DragHandlers {
-  /** Mouse: moved 5 px. Touch: the hold completed (before any move). */
-  onStart(at: Point, pointerType: string): void;
+  /** Mouse: moved 5 px. Touch: the hold completed (before any move). `false` abandons the gesture. */
+  onStart(at: Point, pointerType: string): void | false;
   /** Every pointer move after start, and again after each auto-scroll step with the last point. */
   onMove(at: Point): void;
   onDrop(at: Point): void;
@@ -99,12 +99,13 @@ export function useDragGesture(scroller: RefObject<HTMLElement | null>) {
     const moving = () => !touch || wandered;
 
     function start() {
+      // Abandoned before anything shows: no drag, no drop, and the click goes through as usual.
+      if (handlers.onStart(last, event.pointerType) === false) return finish();
       started = true;
       dragging.current = true;
       document.body.classList.add("caldrag");
       document.addEventListener("touchmove", prevent, { passive: false });
       document.addEventListener("contextmenu", prevent);
-      handlers.onStart(last, event.pointerType);
       frame = requestAnimationFrame(autoScroll);
     }
 

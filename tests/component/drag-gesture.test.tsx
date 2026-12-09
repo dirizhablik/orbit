@@ -4,8 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type DragHandlers, useDragGesture } from "@/components/calendar/use-drag-gesture";
 
 let calls: unknown[][] = [];
+let refuseStart = false;
 const handlers: DragHandlers = {
-  onStart: (at, type) => calls.push(["start", at.clientX, at.clientY, type]),
+  onStart: (at, type) => {
+    calls.push(["start", at.clientX, at.clientY, type]);
+    return refuseStart ? false : undefined;
+  },
   onMove: (at) => calls.push(["move", at.clientX, at.clientY]),
   onDrop: (at) => calls.push(["drop", at.clientX, at.clientY]),
   onCancel: () => calls.push(["cancel"]),
@@ -44,6 +48,7 @@ const touchmovePrevented = (on: EventTarget = document) => prevented("touchmove"
 
 beforeEach(() => {
   calls = [];
+  refuseStart = false;
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
   });
@@ -83,6 +88,24 @@ describe("mouse", () => {
     down("mouse");
     move(103, 204);
     expect(calls).toEqual([["start", 103, 204, "mouse"]]);
+  });
+
+  it("an onStart that returns false abandons the gesture: no move, no drop, the click goes through", () => {
+    refuseStart = true;
+    down("mouse");
+    move(103, 204);
+    move(150, 260);
+    up(150, 260);
+    fireEvent.click(target());
+    expect(calls).toEqual([
+      ["start", 103, 204, "mouse"],
+      ["click", "mouse"],
+    ]);
+    expect(document.body).not.toHaveClass("caldrag");
+    refuseStart = false;
+    down("mouse"); // the next press works
+    move(103, 204);
+    expect(calls.at(-1)).toEqual(["start", 103, 204, "mouse"]);
   });
 
   it("starts at 5 px, moves, drops, and swallows the click that follows", () => {
