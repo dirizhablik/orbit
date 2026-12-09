@@ -4,7 +4,15 @@ import { revalidatePath } from "next/cache";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { logger } from "@/infrastructure/logging/server-logger";
 import type { Actor } from "@/modules/shared/application";
-import { DomainError, TaskIdSchema, canonicalInstant, type TaskId } from "@/modules/shared/domain";
+import {
+  DomainError,
+  TaskIdSchema,
+  canonicalInstant,
+  type EventId,
+  type TaskId,
+} from "@/modules/shared/domain";
+import { scheduleTask } from "@/modules/tasks/application/schedule";
+import type { Undo } from "@/modules/events/domain";
 import {
   addTask,
   deleteTask,
@@ -36,6 +44,14 @@ export async function setTaskDoneAction(input: unknown): Promise<ActionResult<{ 
 
 export async function deleteTaskAction(input: unknown): Promise<ActionResult<{ undo: TaskUndo }>> {
   return run("delete", input, (actor, d) => deleteTask(actor, input, d));
+}
+
+export async function scheduleTaskAction(
+  input: unknown,
+): Promise<ActionResult<{ id: EventId; undo: Undo }>> {
+  return run("schedule", input, (actor, d) =>
+    scheduleTask(actor, input, d, canonicalInstant(Date.now())),
+  );
 }
 
 export async function undoTaskAction(input: unknown): Promise<ActionResult<object>> {
