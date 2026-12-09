@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { assignSlots, findFreeSlot } from "@/modules/planning/domain";
+import { canonicalInstant, type InstantRange, type TimeZoneId } from "@/modules/shared/domain";
+
+const NY = "America/New_York" as TimeZoneId;
+const TOKYO = "Asia/Tokyo" as TimeZoneId;
+const at = (iso: string) => canonicalInstant(iso);
+const range = (start: string, end: string): InstantRange => ({ start: at(start), end: at(end) });
+// 2026-12-10 is EST (UTC-5): local 09:00 = 14:00Z.
+const find = (now: string, minutes: number, busy: InstantRange[] = [], zone = NY) =>
+  findFreeSlot({ busy, minutes, now: at(now), zone });
+
+describe("findFreeSlot", () => {
+  it("starts at 09:00 before the window", () => {
+    expect(find("2026-12-10T13:10:00Z", 60)).toBe("2026-12-10T14:00:00Z");
+  });
+
+  it("rounds now up to the next half hour, and keeps an exact half hour", () => {
+    expect(find("2026-12-10T15:05:00Z", 60)).toBe("2026-12-10T15:30:00Z");
+    expect(find("2026-12-10T15:30:00Z", 60)).toBe("2026-12-10T15:30:00Z");
+  });
+
+  it("skips busy ranges on the half-hour grid", () => {
+    const now = "2026-12-10T13:10:00Z";
+    expect(find(now, 60, [range("2026-12-10T14:00:00Z", "2026-12-10T15:00:00Z")])).toBe(
+      "2026-12-10T15:00:00Z",
+    );
+    expect(find(now, 30, [range("2026-12-10T14:15:00Z", "2026-12-10T14:45:00Z")])).toBe(
+      "2026-12-10T15:00:00Z",
+    );
+  });
+
+  it("moves to tomorrow when the task would pass 22:00", () => {
+    const now = "2026-12-11T02:20:00Z"; // 21:20 EST on the 10th
+    expect(find(now, 60)).toBe("2026-12-11T14:00:00Z");
+    expect(find(now, 30)).toBe("2026-12-11T02:30:00Z");
+  });
+
+  it("returns null when 14 days are full, and never day 15", () => {
+    const all = [range("2026-12-10T00:00:00Z", "2026-12-24T05:00:00Z")];
+    expect(find("2026-12-10T13:10:00Z", 60, all)).toBeNull();
+    const first14 = [range("2026-12-10T00:00:00Z", "2026-12-24T04:59:00Z")];
+    expect(find("2026-12-10T13:10:00Z", 60, first14)).toBeNull();
+  });
+
+  it("handles the fall-back day", () => {
+    expect(find("2026-11-01T05:00:00Z", 60)).toBe("2026-11-01T14:00:00Z");
+  });
+
+  it("handles the spring-forward day", () => {
+    expect(find("2026-03-08T05:00:00Z", 60)).toBe("2026-03-08T13:00:00Z");
+  });
+
+  it("uses the viewer zone, not the process zone", () => {
+    expect(find("2026-12-10T00:00:00Z", 60, [], TOKYO)).toBe("2026-12-10T00:00:00Z");
+  });
+});
+
+describe("assignSlots", () => {
+  const now = at("2026-12-10T13:10:00Z");
+  const base = { busy: [], now, zone: NY, minutesOf: (n: number) => n };
+
+  it("gives each item the next free slot", () => {
+    const slots = assignSlots([{ m: 60 }, { m: 60 }, { m: 60 }], {
+      ...base,
+      minutesOf: (i) => i.m,
+    });
+    expect([...slots.values()]).toEqual([
+      "2026-12-10T14:00:00Z",
+      "2026-12-10T15:00:00Z",
+      "2026-12-10T16:00:00Z",
+    ]);
+  });
+
+  it("gives null to an item that fits nowhere and still assigns later ones", () => {
+    const busy = [range("2026-12-10T14:00:00Z", "2026-12-24T05:00:00Z")];
+    const slots = assignSlots([900, 30], { ...base, busy });
+    expect(slots.get(900)).toBeNull();
+    expect(slots.get(30)).toBeNull(); // everything busy
+    const small = assignSlots([900, 30], base);
+    expect(small.get(900)).toBeNull();
+    expect(small.get(30)).toBe("2026-12-10T14:00:00Z");
+  });
+});
