@@ -86,6 +86,11 @@ function dueMs(due: TaskDeadline): number {
   return Date.parse(localMidnightInstant(next.toISOString().slice(0, 10), due.timeZone));
 }
 
+/** Whether the task's due has passed: a date due lasts its whole local day. */
+export function pastDue(task: Pick<Task, "due">, now: Instant): boolean {
+  return task.due !== null && dueMs(task.due) <= Date.parse(now);
+}
+
 /** Due soonest first; tasks without a due after them, newest first; ties by id. */
 export function byUrgency(a: Task, b: Task): number {
   if (a.due && b.due) {

@@ -208,7 +208,7 @@ describe("getTaskList", () => {
     expect(starts[1]).toBe("2026-12-09T18:00:00Z");
   });
 
-  it("gives a Canvas task a slot after the Orbit ones, outside the Inbox", async () => {
+  it("orders slots by due across Orbit and Canvas, with Canvas outside the Inbox", async () => {
     seed({ id: T1 });
     seed({
       id: T2,
@@ -218,7 +218,27 @@ describe("getTaskList", () => {
     const list = await getTaskList(actor, NOW, deps);
     expect(list.needsTime.map((t) => t.id)).toEqual([T1]);
     expect(list.canvas.map((t) => t.id)).toEqual([T2]);
-    expect(Date.parse(list.slots[T2]!)).toBeGreaterThan(Date.parse(list.slots[T1]!));
+    // The Canvas task is due tomorrow, so it gets the first free time before the undated task.
+    expect(list.slots[T2]).toBe("2026-12-09T15:00:00Z");
+    expect(Date.parse(list.slots[T1]!)).toBeGreaterThan(Date.parse(list.slots[T2]!));
+  });
+
+  it("gives a past-due Canvas task no slot, so it takes no time from the rest", async () => {
+    // The feed can't say what was submitted: November's assignments stay open but past due.
+    seed({
+      id: T1,
+      source: "canvas",
+      due: { kind: "date", date: "2026-11-09" as never, timeZone: NY },
+    });
+    seed({
+      id: T2,
+      source: "canvas",
+      due: { kind: "date", date: "2026-12-10" as never, timeZone: NY },
+    });
+    const list = await getTaskList(actor, NOW, deps);
+    expect(list.canvas.map((t) => t.id).sort()).toEqual([T1, T2].sort());
+    expect(list.slots[T1]).toBeUndefined();
+    expect(list.slots[T2]).toBe("2026-12-09T15:00:00Z"); // 10:00 EST, now
   });
 });
 

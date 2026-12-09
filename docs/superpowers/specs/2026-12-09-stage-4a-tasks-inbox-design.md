@@ -35,6 +35,7 @@ Stage 4 ships in two branches, as the developer chose:
 - A slot is the first start, from now (rounded up to the next half hour), on a half hour between 9:00am and 10:00pm local time, where the task's length fits without overlapping a busy timed event. The search covers 14 days, today included.
 - Only timed, busy, not-cancelled events block a slot. Series are expanded first. All-day events and events marked free don't block.
 - On the Inbox tab, slots are assigned in list order, and each assigned slot counts as busy for the rows below it, so two rows never suggest the same time.
+- Amended after review: slots go to Orbit and Canvas tasks in one urgency order (soonest due first, undated last), so a Canvas task due tomorrow gets time before an undated task. A Canvas task already past due gets no slot: the feed can't say whether it was submitted, no list shows it, and it would otherwise take the first free hours.
 - "Schedule" (Today) and "Schedule then" (Inbox) place the task at the slot the row showed. Toast: "Scheduled: Buy groceries, Thu 9:00am · Undo". Undo removes the block and the task is back in the list.
 
 **Drag from the list.**

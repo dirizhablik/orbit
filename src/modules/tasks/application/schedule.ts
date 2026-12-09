@@ -24,6 +24,7 @@ import {
   isOpenTask,
   missedStart,
   needsTime,
+  pastDue,
   taskAreaId,
   taskLength,
   type Task,
@@ -99,7 +100,8 @@ function busyRanges(days: readonly CalendarDay[]): InstantRange[] {
 }
 
 /**
- * The Inbox: Orbit tasks that need a time, and a suggested slot for them and for Canvas tasks;
+ * The Inbox: Orbit tasks that need a time, and a suggested slot for them and for Canvas tasks
+ * (one urgency order; none for a past-due Canvas task);
  * `canvas` is every open Canvas task, for the Due rows' cards and Schedule.
  */
 export async function getTaskList(
@@ -121,8 +123,10 @@ export async function getTaskList(
   ]);
   const waiting = open.filter((t) => needsTime(t, now)).sort(byUrgency);
   const orbit = waiting.filter((t) => t.source === "orbit");
-  const canvas = waiting.filter((t) => t.source === "canvas");
-  const slots = assignSlots([...orbit, ...canvas], {
+  // One urgency order across sources, so a dated Canvas task beats an undated one of yours. A
+  // past-due Canvas task gets no slot: the feed can't say it was submitted, and no list shows it.
+  const slotted = waiting.filter((t) => t.source === "orbit" || !pastDue(t, now));
+  const slots = assignSlots(slotted, {
     busy: busyRanges(days),
     now,
     zone,

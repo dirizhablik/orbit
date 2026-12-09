@@ -6,6 +6,7 @@ import {
   isOpenTask,
   missedStart,
   needsTime,
+  pastDue,
   taskAreaId,
   taskFromText,
   taskLength,
@@ -49,6 +50,24 @@ describe("missedStart / needsTime", () => {
   it("keeps isOpenTask", () => {
     expect(isOpenTask({ status: "blocked" })).toBe(true);
     expect(isOpenTask({ status: "cancelled" })).toBe(false);
+  });
+});
+
+describe("pastDue", () => {
+  const ny = zone("America/New_York");
+  const now = instant("2026-12-10T15:00:00Z"); // 10:00 EST, Thursday
+  it("counts a date due as the whole local day", () => {
+    const on = (date: string) =>
+      pastDue(makeTask({ due: { kind: "date", date: date as never, timeZone: ny } }), now);
+    expect(on("2026-12-10")).toBe(false);
+    expect(on("2026-12-09")).toBe(true);
+  });
+  it("is past from an instant due's exact time, and never without a due", () => {
+    const at = (iso: string) =>
+      pastDue(makeTask({ due: { kind: "instant", at: instant(iso) } }), now);
+    expect(at("2026-12-10T15:00:00Z")).toBe(true);
+    expect(at("2026-12-10T15:01:00Z")).toBe(false);
+    expect(pastDue(makeTask({ due: null }), now)).toBe(false);
   });
 });
 
