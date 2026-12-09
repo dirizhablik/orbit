@@ -25,9 +25,9 @@ describe("task copy", () => {
     expect(dayLabel(instant("2026-12-08T01:00:00Z"), NOW, TOKYO)).toBe("Today");
   });
 
-  it("times show their minutes in 12h, and 24h stays as it is", () => {
+  it("times use the app clock: 9am, 9:30am, 09:00", () => {
     const at = instant("2026-12-10T14:00:00Z");
-    expect(whenText(at, NOW, NY, "12h")).toBe("Thu 9:00am");
+    expect(whenText(at, NOW, NY, "12h")).toBe("Thu 9am");
     expect(whenText(instant("2026-12-10T14:30:00Z"), NOW, NY, "12h")).toBe("Thu 9:30am");
     expect(whenText(at, NOW, NY, "24h")).toBe("Thu 09:00");
   });

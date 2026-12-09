@@ -29,10 +29,9 @@ export function dayLabel(at: Instant, now: Instant, zone: TimeZoneId): string {
   return dateLabel(localDateAt(Date.parse(at), zone), localDateAt(Date.parse(now), zone));
 }
 
-/** "Thu 9:00am": the task copy always shows the minutes ("9:00am", not "9am"). */
+/** "Thu 9am", "Thu 9:30am" or "Thu 09:00": the day label and the app's clock. */
 export function whenText(at: Instant, now: Instant, zone: TimeZoneId, timeFormat: TimeFormat) {
-  const clock = formatClock(at, zone, timeFormat).replace(/^(\d+)(am|pm)$/, "$1:00$2");
-  return `${dayLabel(at, now, zone)} ${clock}`;
+  return `${dayLabel(at, now, zone)} ${formatClock(at, zone, timeFormat)}`;
 }
 
 /** "Due Fri", or "Overdue" once the due day (or instant) has passed; null without a due. */

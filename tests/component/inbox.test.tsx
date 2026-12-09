@@ -33,12 +33,12 @@ const call = makeTask({
   estimateMinutes: 45,
   block: {
     eventId: EV,
-    start: instant("2026-12-01T20:00:00Z"), // Tue Dec 1, 3:00pm
+    start: instant("2026-12-01T20:00:00Z"), // Tue Dec 1, 3pm
     end: instant("2026-12-01T21:00:00Z"),
   },
 });
 const SLOTS: Record<TaskId, ReturnType<typeof instant> | null> = {
-  [id(1)]: instant("2026-12-10T14:00:00Z"), // Thu 9:00am
+  [id(1)]: instant("2026-12-10T14:00:00Z"), // Thu 9am
   [id(2)]: null,
   [id(3)]: instant("2026-12-10T15:00:00Z"),
   [id(4)]: instant("2026-12-10T16:00:00Z"),
@@ -78,7 +78,7 @@ describe("InboxList", () => {
       "Call mom",
     ]);
 
-    expect(within(row("Buy groceries")).getByText("Free Thu 9:00am")).toBeInTheDocument();
+    expect(within(row("Buy groceries")).getByText("Free Thu 9am")).toBeInTheDocument();
     expect(within(row("Buy groceries")).getByText("30 min")).toBeInTheDocument();
 
     const essayRow = row("Write essay");
@@ -88,7 +88,7 @@ describe("InboxList", () => {
     expect(within(essayRow).getByText("2h")).toBeInTheDocument();
 
     expect(within(row("Return books")).getByText("Overdue")).toHaveClass("text-destructive");
-    expect(within(row("Call mom")).getByText("Was planned Tue 3:00pm")).toBeInTheDocument();
+    expect(within(row("Call mom")).getByText("Was planned Tue 3pm")).toBeInTheDocument();
   });
 
   it("Schedule then puts the task in the row's slot", async () => {
@@ -99,7 +99,7 @@ describe("InboxList", () => {
     expect(editor.schedule).toHaveBeenCalledWith(
       { id: id(1), title: "Buy groceries", lifeAreaId: null, minutes: 30 },
       "2026-12-10T14:00:00Z",
-      "Scheduled: Buy groceries, Thu 9:00am",
+      "Scheduled: Buy groceries, Thu 9am",
       undefined,
     );
   });
@@ -110,7 +110,7 @@ describe("InboxList", () => {
     expect(editor.schedule).toHaveBeenCalledWith(
       { id: id(4), title: "Call mom", lifeAreaId: null, minutes: 45 },
       "2026-12-10T16:00:00Z",
-      "Scheduled: Call mom, Thu 11:00am",
+      "Scheduled: Call mom, Thu 11am",
       `event:${EV}`,
     );
   });
