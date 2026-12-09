@@ -1357,6 +1357,24 @@ describe("EditorProvider", () => {
       expect(titles()).toEqual(["Lecture"]);
     });
 
+    it("a bar add the server places at another start drops the block drawn at the sent one", async () => {
+      const actions = fakeActions();
+      actions.addFromBar.mockResolvedValueOnce({
+        ok: true,
+        savedAt: 5, // after the days shown: the block at the old start would stay until a refresh
+        id: TASK_ID,
+        title: "Gym",
+        start: T1.start, // sent T2's start; the server re-planned
+        eventId: BLOCK_ID as never,
+        undo: { kind: "task_add_scheduled", taskId: TASK_ID, eventId: BLOCK_ID } as never,
+      });
+      renderTasks(actions);
+      click("add from bar at");
+      expect(titles()).toEqual(["Lecture", "Gym"]);
+      expect(await screen.findByText(`Scheduled: Gym, ${T1.start}`)).toBeInTheDocument();
+      expect(titles()).toEqual(["Lecture"]);
+    });
+
     it("a failed bar add says Couldn't save; Dismiss removes its block", async () => {
       const actions = fakeActions();
       actions.addFromBar.mockResolvedValueOnce({ ok: false } as never);

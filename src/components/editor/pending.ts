@@ -122,7 +122,7 @@ export type SaveEvent =
    */
   | { type: "hold"; save: Save }
   | { type: "unhold"; id: number }
-  /** `unplaced`: a bar add the server filed in the Inbox, so its block has nothing to show. */
+  /** `unplaced`: a bar add the server filed in the Inbox or at another start, so its block is wrong. */
   | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number; unplaced?: boolean }
   /** A view shows server days read at `asOf`: saves written by then are in them. */
   | { type: "refreshed"; asOf: number }

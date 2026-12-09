@@ -356,7 +356,11 @@ export function EditorProvider({
             ...(taskKey && { taskKey }),
           }
         : null;
-    const unplaced = save.op === "task" && save.item !== null && !result.start;
+    // Filed in the Inbox, or re-planned to another slot: the block drawn at the sent start is wrong.
+    const unplaced =
+      save.op === "task" &&
+      save.item !== null &&
+      result.start !== (save.input as TaskInputs["addFromBar"]).start;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt, unplaced });
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
