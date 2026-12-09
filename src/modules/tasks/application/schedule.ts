@@ -87,7 +87,7 @@ export async function scheduleTask(
 }
 
 /** Every timed, busy event on the 15 local days from today; the extra day covers a late slot. */
-function busyRanges(days: readonly CalendarDay[]): InstantRange[] {
+export function busyRanges(days: readonly CalendarDay[]): InstantRange[] {
   const seen = new Map<string, InstantRange>();
   for (const { timed } of days) {
     for (const item of timed) {

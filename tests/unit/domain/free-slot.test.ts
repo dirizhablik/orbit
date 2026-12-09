@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assignSlots, findFreeSlot } from "@/modules/planning/domain";
-import { canonicalInstant, type InstantRange, type TimeZoneId } from "@/modules/shared/domain";
+import { assignSlots, findFreeSlot, findSlotOnDay } from "@/modules/planning/domain";
+import {
+  canonicalInstant,
+  type InstantRange,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
 const TOKYO = "Asia/Tokyo" as TimeZoneId;
@@ -80,5 +85,56 @@ describe("assignSlots", () => {
     const small = assignSlots([900, 30], base);
     expect(small.get(900)).toBeNull();
     expect(small.get(30)).toBe("2026-12-10T14:00:00Z");
+  });
+});
+
+describe("findSlotOnDay", () => {
+  const on = (
+    date: string,
+    o: {
+      now?: string;
+      minutes?: number;
+      from?: number;
+      busy?: InstantRange[];
+      zone?: TimeZoneId;
+    } = {},
+  ) =>
+    findSlotOnDay({
+      busy: o.busy ?? [],
+      minutes: o.minutes ?? 30,
+      date: date as LocalDate,
+      fromMinute: o.from ?? 0,
+      now: at(o.now ?? "2026-12-09T20:00:00Z"),
+      zone: o.zone ?? NY,
+    });
+
+  it("takes the first free half hour on a future day", () => {
+    expect(on("2026-12-12")).toBe("2026-12-12T14:00:00Z");
+    expect(
+      on("2026-12-12", { busy: [range("2026-12-12T14:00:00Z", "2026-12-12T14:30:00Z")] }),
+    ).toBe("2026-12-12T14:30:00Z");
+  });
+
+  it("starts today from now rounded up", () => {
+    expect(on("2026-12-09", { now: "2026-12-09T20:05:00Z" })).toBe("2026-12-09T20:30:00Z");
+  });
+
+  it("starts at fromMinute (6pm)", () => {
+    expect(on("2026-12-12", { from: 1080 })).toBe("2026-12-12T23:00:00Z");
+  });
+
+  it("never ends after 22:00", () => {
+    expect(on("2026-12-12", { minutes: 60, from: 1260 })).toBe("2026-12-13T02:00:00Z");
+    expect(on("2026-12-12", { minutes: 60, from: 1290 })).toBeNull();
+  });
+
+  it("is null on a full day", () => {
+    expect(
+      on("2026-12-12", { busy: [range("2026-12-12T00:00:00Z", "2026-12-13T12:00:00Z")] }),
+    ).toBeNull();
+  });
+
+  it("puts 09:00 on 2026-03-08 New York at 13:00Z (EDT)", () => {
+    expect(on("2026-03-08", { now: "2026-03-01T00:00:00Z" })).toBe("2026-03-08T13:00:00Z");
   });
 });
