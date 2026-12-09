@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  countBefore,
   describeRule,
+  firstRuleDate,
   formatRule,
   occurrences,
   parseDateList,
@@ -9,6 +11,7 @@ import {
   wallTimeToInstant,
   type EventTiming,
   type RepeatRule,
+  type Weekday,
 } from "@/modules/events/domain";
 import { LocalDateSchema, type InstantRange } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
@@ -562,5 +565,61 @@ describe("describeRule", () => {
         allDayStart,
       ),
     ).toBe("Every 2 years on December 8, until Jan 5, 2030");
+  });
+});
+
+const d = (date: string) => LocalDateSchema.parse(date);
+
+describe("firstRuleDate", () => {
+  const weekly = (days: Weekday[]): Extract<RepeatRule, { freq: "weekly" }> => ({
+    freq: "weekly",
+    interval: 1,
+    days,
+    weekStart: "MO",
+    end: never,
+  });
+  it("skips a start the rule doesn't produce", () => {
+    // Tuesday 2026-12-08; the rule became Wednesdays.
+    expect(firstRuleDate(weekly(["WE"]), d("2026-12-08"), d("2026-12-08"))).toBe("2026-12-09");
+  });
+  it("keeps a start the rule produces", () => {
+    expect(firstRuleDate(weekly(["TU"]), d("2026-12-08"), d("2026-12-08"))).toBe("2026-12-08");
+  });
+  it("keeps the phase of an every-2-weeks rule", () => {
+    const rule = { ...weekly(["TU"]), interval: 2 };
+    expect(firstRuleDate(rule, d("2026-12-08"), d("2026-12-09"))).toBe("2026-12-22");
+  });
+  it("monthly on the 31st skips months without one", () => {
+    const rule: RepeatRule = { freq: "monthly", interval: 1, on: { kind: "day" }, end: never };
+    expect(firstRuleDate(rule, d("2026-01-31"), d("2026-02-01"))).toBe("2026-03-31");
+  });
+});
+
+describe("countBefore", () => {
+  const dailyCount = (count: number): RepeatRule => ({
+    freq: "daily",
+    interval: 1,
+    end: { kind: "count", count },
+  });
+  // Takes UTC instants; 14:00Z is 09:00 in New York in December.
+  const timedNY = (start: string, end: string): EventTiming => ({
+    kind: "timed",
+    start: instant(`${start}:00Z`),
+    end: instant(`${end}:00Z`),
+    timeZone: ny,
+  });
+  it("counts the start and generated dates before the cut", () => {
+    const series = {
+      timing: timedNY("2026-12-07T14:00", "2026-12-07T15:00"),
+      rule: dailyCount(10),
+    };
+    expect(countBefore(series, d("2026-12-10"))).toBe(3); // Dec 7, 8, 9
+  });
+  it("never counts past the rule's COUNT", () => {
+    const series = {
+      timing: timedNY("2026-12-07T14:00", "2026-12-07T15:00"),
+      rule: dailyCount(2),
+    };
+    expect(countBefore(series, d("2026-12-20"))).toBe(2);
   });
 });

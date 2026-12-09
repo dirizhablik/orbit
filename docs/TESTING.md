@@ -6,17 +6,21 @@ or Google.
 
 ## Layout
 
-| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                |
-| ----------- | -------------------- | ------------------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions        |
-| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state; accessibility and interactions         |
-| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                      |
-| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check |
+| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                                  |
+| ----------- | -------------------- | ------------------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions                          |
+| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state; accessibility and interactions                           |
+| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                                        |
+| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check, repeating events |
 
 Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromium, with touch). Only
 Chromium is installed in CI, to keep it fast. Calendar drags (`drag.spec.ts`) use the mouse on
 desktop and CDP touch events (`Input.dispatchTouchEvent`) on Pixel 7 for the hold and the swipe;
 the emulator isn't a phone, so a stage that changes touch gestures is also checked on a real iPhone.
+Repeating events (`repeats.spec.ts`) drag and delete with each scope in the "This event / This and
+following events / All events" dialog; Cancel must slide the block back and send nothing. Shared
+helpers (sign-in in New York, seeding with the service role, drags) live in
+`tests/e2e/helpers/calendar.ts`.
 
 ## Commands
 

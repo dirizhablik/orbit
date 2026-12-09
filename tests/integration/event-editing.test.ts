@@ -348,4 +348,217 @@ describe("event edit repository", () => {
       });
     });
   });
+
+  describe("applySeriesWrites", () => {
+    const daily = { freq: "daily", interval: 1, end: { kind: "never" } } as const;
+    const at = (day: number, hour = 15) =>
+      `2026-12-${String(day).padStart(2, "0")}T${hour}:00:00Z` as Instant;
+    const timing = (day: number, hour = 15) =>
+      ({
+        kind: "timed",
+        start: at(day, hour),
+        end: at(day, hour + 1),
+        timeZone: "America/New_York" as never,
+      }) as const;
+    const exceptionOf = (id: EventId, seriesId: EventId, slot: number, day = slot) =>
+      oneOff(id, {
+        timing: timing(day),
+        recurringEventId: seriesId,
+        originalStart: at(slot),
+      });
+    const db = (user: TestUser) => ({ r: repo(user), id: owner(user) });
+
+    async function seriesWith(user: TestUser, slots: number[]) {
+      const { r, id } = db(user);
+      const seriesId = await insertOneOff(user, { timing: timing(8), rule: daily });
+      const ids = new Map<number, EventId>();
+      for (const slot of slots) {
+        const e = r.newId();
+        ids.set(slot, e);
+        await r.insert(id, exceptionOf(e, seriesId, slot));
+      }
+      return { r, seriesId, ids };
+    }
+
+    it("applies an insert, update and delete list in one transaction", async () => {
+      const a = await newUser("a");
+      const { r, seriesId, ids } = await seriesWith(a, [9, 10]);
+      const fresh = r.newId();
+      await r.applySeriesWrites(owner(a), [
+        { op: "insert", row: oneOff(fresh, { title: "New", timing: timing(20), rule: daily }) },
+        {
+          op: "update",
+          id: seriesId,
+          fields: { title: "Renamed", rule: { ...daily, end: { kind: "count", count: 3 } } },
+        },
+        { op: "delete", id: ids.get(9)! },
+      ]);
+      expect(await rawRow(fresh)).toMatchObject({
+        title: "New",
+        owner_id: a.id,
+        recurrence: "RRULE:FREQ=DAILY",
+      });
+      expect(await rawRow(seriesId)).toMatchObject({
+        title: "Renamed",
+        recurrence: "RRULE:FREQ=DAILY;COUNT=3",
+        notes: null,
+        start_at: "2026-12-08T15:00:00+00:00",
+      });
+      expect(await rawRow(ids.get(9)!)).toBeNull();
+      expect(await rawRow(ids.get(10)!)).not.toBeNull();
+    });
+
+    it("a list with one failing write changes nothing", async () => {
+      const a = await newUser("a");
+      const { r, seriesId, ids } = await seriesWith(a, [9]);
+      const before = await rawRow(seriesId);
+      const fresh = r.newId();
+      await expect(
+        r.applySeriesWrites(owner(a), [
+          { op: "insert", row: oneOff(fresh) },
+          { op: "update", id: seriesId, fields: { title: "Changed" } },
+          { op: "delete", id: ids.get(9)! },
+          { op: "update", id: r.newId(), fields: { title: "x" } },
+        ]),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(await rawRow(fresh)).toBeNull();
+      expect(await rawRow(seriesId)).toEqual(before);
+      expect(await rawRow(ids.get(9)!)).not.toBeNull();
+    });
+
+    it("B's list can't update or delete A's rows, and an owner_id in a row is ignored", async () => {
+      const [a, b] = [await newUser("a"), await newUser("b")];
+      const { seriesId } = await seriesWith(a, []);
+      const before = await rawRow(seriesId);
+      const rb = repo(b);
+      for (const write of [
+        { op: "update", id: seriesId, fields: { title: "Hijacked" } },
+        { op: "delete", id: seriesId },
+      ] as const) {
+        await expect(rb.applySeriesWrites(owner(b), [write])).rejects.toMatchObject({
+          code: "not_found",
+        });
+      }
+      expect(await rawRow(seriesId)).toEqual(before);
+
+      const mine = randomUUID();
+      const res = await b.client.rpc("apply_series_edit", {
+        p_writes: [
+          {
+            op: "insert",
+            row: {
+              ...eventJson(mine),
+              owner_id: a.id,
+              busy: true,
+              cancelled: false,
+              area_set_by_user: false,
+            },
+          },
+        ],
+      } as never);
+      expect(res.error).toBeNull();
+      expect((await rawRow(mine))!.owner_id).toBe(b.id);
+    });
+
+    it("re-keying exceptions onto each other's slots saves", async () => {
+      const a = await newUser("a");
+      const { r, seriesId, ids } = await seriesWith(a, [9, 10, 12, 13]);
+      const rekey = (slot: number, to: number) => ({
+        op: "update" as const,
+        id: ids.get(slot)!,
+        fields: { originalStart: at(to), timing: timing(to) },
+      });
+      await r.applySeriesWrites(owner(a), [
+        // (a) daily +1 day: Dec 9 -> 10 while Dec 10 -> 11
+        rekey(9, 10),
+        rekey(10, 11),
+        // (b) into a slot whose current row is deleted later in the same list
+        rekey(12, 13),
+        { op: "delete", id: ids.get(13)! },
+      ]);
+      const slots = (await r.seriesExceptions(owner(a), seriesId))
+        .map((e) => e.originalStart)
+        .sort();
+      expect(slots).toEqual([at(10), at(11), at(13)]);
+      expect((await rawRow(ids.get(9)!))!.original_start_at).toBe("2026-12-10T15:00:00+00:00");
+
+      // A genuine collision at the end still fails and changes nothing.
+      await expect(r.applySeriesWrites(owner(a), [rekey(9, 11)])).rejects.toMatchObject({
+        code: "conflict",
+      });
+    });
+
+    it("undo of a deleted imported series restores rows, ids, createdAt and the imports link, and import_events neither duplicates nor replaces them", async () => {
+      const a = await newUser("a");
+      const r = repo(a);
+      const id = randomUUID();
+      const res = await a.client.rpc(
+        "import_events",
+        importArgs(
+          a.id,
+          [{ ...eventJson(id, "Gym"), recurrence: "RRULE:FREQ=DAILY" }],
+          [importJson(id, "google", "g-series")],
+        ),
+      );
+      expect(res.error).toBeNull();
+      const importId = (await r.importIdsOf(owner(a), [id as EventId])).get(id as EventId)![0]!;
+      const exId = r.newId();
+      await r.insert(owner(a), exceptionOf(exId, id as EventId, 9));
+      const series = (await r.get(id as EventId))!;
+      const exception = (await r.get(exId))!;
+      const createdAt = series.createdAt;
+      const importIds = [importId];
+
+      await r.applySeriesWrites(owner(a), [
+        { op: "delete", id: exId },
+        { op: "delete", id: series.id },
+      ]);
+      expect(await rawRow(id)).toBeNull();
+      expect((await importRowOf(importId)).event_id).toBeNull();
+
+      const strip = ({ createdAt: c, updatedAt: _u, ...rest }: typeof series) => ({
+        ...rest,
+        createdAt: c,
+      });
+      await r.applySeriesWrites(owner(a), [
+        { op: "insert", row: strip(series), importIds },
+        { op: "insert", row: strip(exception) },
+      ]);
+      const back = (await rawRow(id))!;
+      // Compared as instants: PostgREST drops trailing zeros (".46", not ".460").
+      expect(Date.parse(back.created_at)).toBe(Date.parse(createdAt));
+      expect(back.updated_at > back.created_at).toBe(true);
+      expect((await rawRow(exId))!.updated_at > (await rawRow(exId))!.created_at).toBe(true);
+      expect((await importRowOf(importId)).event_id).toBe(id);
+
+      // The same sync again: the imports key is seen, so nothing is duplicated or replaced.
+      const twin = randomUUID();
+      const again = await a.client.rpc(
+        "import_events",
+        importArgs(
+          a.id,
+          [{ ...eventJson(twin, "Gym"), recurrence: "RRULE:FREQ=DAILY" }],
+          [importJson(twin, "google", "g-series")],
+          [id],
+        ),
+      );
+      expect(again.error).toBeNull();
+      const rows = await admin.from("events").select("id").eq("owner_id", a.id);
+      expect(rows.data!.map((x) => x.id).sort()).toEqual([id, exId].sort());
+    });
+
+    it("inserted and updated rows count as edited", async () => {
+      const a = await newUser("a");
+      const { r, seriesId } = await seriesWith(a, []);
+      const fresh = r.newId();
+      await r.applySeriesWrites(owner(a), [
+        { op: "insert", row: oneOff(fresh) },
+        { op: "update", id: seriesId, fields: { notes: "n" } },
+      ]);
+      for (const id of [fresh, seriesId]) {
+        const row = (await rawRow(id))!;
+        expect(row.updated_at > row.created_at).toBe(true);
+      }
+    });
+  });
 });

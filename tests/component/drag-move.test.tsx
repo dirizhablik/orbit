@@ -37,6 +37,7 @@ const event = (key: string, title: string, start: string, end: string): Calendar
   busy: true,
   ref: { kind: "event", id: key.slice(6) as never },
   repeat: null,
+  firstOfSeries: false,
   overdue: false,
 });
 
@@ -127,8 +128,22 @@ function renderWeek(items: CalendarItem[], on: LocalDate = DATE) {
   };
 }
 
+/** `e` as an occurrence of a weekly series. */
+const occurrence = (e: CalendarItem): CalendarItem => {
+  const start = (e.timing as { start: Instant }).start;
+  return {
+    ...e,
+    key: `event:${ID_1}:${start}`,
+    ref: { kind: "occurrence", seriesId: ID_1 as never, originalStart: start },
+    repeat: "Weekly on Tuesday",
+  };
+};
+
 const timeline = () => screen.getByRole("region", { name: "Timeline" }).lastElementChild!;
 const block = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title},`) });
+/** A block under the open scope dialog (aria-hidden by it). */
+const under = (title: string) =>
+  screen.getByRole("button", { name: new RegExp(`^${title},`), hidden: true });
 const wrapper = (title: string) => block(title).closest("[data-flip-key]")!;
 const handle = (title: string) => block(title).querySelector("[data-resize-handle]");
 const ghost = () => document.querySelector("[data-drag-ghost]");
@@ -280,6 +295,143 @@ describe("Move on Today (mouse)", () => {
       target: gym.ref,
       patch: { timing: timed("2026-12-08T19:45:00Z", "2026-12-08T20:45:00Z") },
     });
+  });
+});
+
+describe("A card that asks", () => {
+  it("a changed occurrence's card asks when a drag starts: the drag doesn't start, nothing moves or saves", async () => {
+    const start = "2026-12-08T15:00:00Z";
+    const standup: CalendarItem = {
+      ...event(`event:${ID_3}:${start}`, "Standup", start, "2026-12-08T15:30:00Z"), // 10–10:30am
+      ref: { kind: "occurrence", seriesId: ID_3 as never, originalStart: start as Instant },
+      repeat: "Weekly on Tuesday",
+    };
+    const { actions } = renderToday([standup, gym]);
+    const gymBlock = block("Gym"); // aria-hidden once the dialog is up
+    down(block("Standup"), 130);
+    up(block("Standup"), 130);
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Title"), {
+      target: { value: "Sync" },
+    });
+
+    down(gymBlock, 370);
+    move(445);
+    expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
+    expect(ghost()).toBeNull();
+    expect(gymBlock.closest("[data-flip-key]")).not.toHaveClass("opacity-40");
+    up(gymBlock, 445);
+    await settle();
+    expect(actions.update).not.toHaveBeenCalled();
+
+    // The answer saves the card's change only; the move is for the user to repeat.
+    fireEvent.click(screen.getByRole("button", { name: "This event" }));
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: standup.ref,
+      patch: { title: "Sync" },
+      scope: "this",
+    });
+  });
+});
+
+describe("Repeating events ask", () => {
+  it("dropping an occurrence asks; the block stays at its new place until a choice", async () => {
+    const weekly = occurrence(gym);
+    const { actions } = renderToday([weekly, databases]);
+    down(block("Gym"), 370);
+    move(445);
+    up(block("Gym"), 445);
+    expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(under("Gym")).toHaveAccessibleName(/3:15pm to 4:15pm/);
+
+    // While it asks, another drag doesn't start.
+    down(under("Databases"), 490);
+    move(540);
+    expect(ghost()).toBeNull();
+    up(under("Databases"), 540);
+    await settle();
+    expect(actions.update).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "This event" }));
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: weekly.ref,
+      patch: { timing: timed("2026-12-08T20:15:00Z", "2026-12-08T21:15:00Z") },
+      scope: "this",
+    });
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Moved Gym to 3:15pm. It overlaps Databases.",
+    );
+  });
+
+  it("Cancel slides the block back and sends nothing; a later drag of it saves", async () => {
+    const animate = vi.fn();
+    Element.prototype.animate = animate as never;
+    const weekly = occurrence(gym);
+    const { actions } = renderToday([weekly]);
+    layOutByStyle();
+    down(block("Gym"), 370);
+    move(445);
+    up(block("Gym"), 445);
+    expect(animate).toHaveBeenCalledTimes(1); // from the ghost to its held place
+    animate.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(block("Gym")).toHaveAccessibleName(/2pm to 3pm/);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.calls[0]![0][0].transform).toBe("translate(0px, 75px)");
+    await settle();
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    down(block("Gym"), 370);
+    move(400);
+    up(block("Gym"), 400);
+    fireEvent.click(screen.getByRole("button", { name: "This event" }));
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: weekly.ref,
+      patch: { timing: timed("2026-12-08T19:30:00Z", "2026-12-08T20:30:00Z") },
+      scope: "this",
+    });
+  });
+
+  it("resizing an occurrence asks; This and following sends scope following", async () => {
+    const weekly = occurrence(databases);
+    const { actions } = renderToday([weekly]);
+    const edge = handle("Databases")!;
+    down(edge, 478);
+    move(508);
+    up(edge, 508);
+    expect(actions.update).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "This and following events" }));
+    expect(actions.update).toHaveBeenCalledWith({
+      target: weekly.ref,
+      patch: { timing: timed("2026-12-08T20:00:00Z", "2026-12-08T21:30:00Z") },
+      scope: "following",
+    });
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This and following Databases events now end at 4:30pm",
+    );
+  });
+
+  it("a choice leaves focus alone: it doesn't jump to the last card's opener", () => {
+    renderToday([occurrence(gym), databases]);
+    down(block("Databases"), 490);
+    up(block("Databases"), 490);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(block("Databases")).toHaveFocus(); // the card's close returns focus to its opener
+    (document.activeElement as HTMLElement).blur();
+
+    down(block("Gym"), 370);
+    move(445);
+    up(block("Gym"), 445);
+    fireEvent.click(screen.getByRole("button", { name: "This event" }));
+    expect(block("Databases")).not.toHaveFocus();
   });
 });
 
@@ -459,28 +611,24 @@ describe("Move on Week", () => {
     expect(wrapper("Gym")).not.toHaveClass("opacity-40");
   });
 
-  it("an occurrence moved to Thursday targets its occurrence, not the series", () => {
-    const ref = {
-      kind: "occurrence",
-      seriesId: ID_1,
-      originalStart: "2026-12-08T19:00:00Z",
-    } as const;
-    const weekly: CalendarItem = {
-      ...gym,
-      key: `event:${ID_1}:2026-12-08T19:00:00Z`,
-      ref: ref as never,
-      repeat: "Weekly on Tuesday",
-    };
+  it("All events sends scope all and the toast Moved all Gym events to Thu 2pm", async () => {
+    const weekly = occurrence(gym);
     const { actions } = renderWeek([weekly]);
     const y = 360 * 0.6 + 6;
     down(block("Gym"), y);
-    pointAt("Thursday, Dec 10");
+    const thursday = pointAt("Thursday, Dec 10");
     move(y, 400);
-    up(block("Gym"), y, 400);
+    // The held save draws Gym in Thursday's column at once: the browser's click goes there.
+    up(thursday, y, 400);
+    expect(actions.update).not.toHaveBeenCalled(); // a repeating event asks the scope first
+    fireEvent.click(screen.getByRole("button", { name: "All events" }));
     expect(actions.update).toHaveBeenCalledWith({
-      target: ref,
+      target: weekly.ref, // the occurrence, not the series
       patch: { timing: timed("2026-12-10T19:00:00Z", "2026-12-10T20:00:00Z") },
+      scope: "all",
     });
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Moved all Gym events to Thu 2pm");
   });
 });
 

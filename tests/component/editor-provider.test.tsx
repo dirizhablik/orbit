@@ -43,7 +43,26 @@ const lecture: CalendarItem = {
   busy: true,
   ref: { kind: "event", id: EVENT_ID as never },
   repeat: null,
+  firstOfSeries: false,
   overdue: false,
+};
+const SERIES_ID = "22222222-2222-4222-8222-222222222222";
+/** An occurrence of a weekly series (not in DAYS: the list of titles stays the lecture's). */
+const gym: CalendarItem = {
+  ...lecture,
+  key: `event:${SERIES_ID}:2026-12-08T20:00:00Z`,
+  title: "Gym",
+  timing: {
+    kind: "timed",
+    start: "2026-12-08T20:00:00Z" as Instant,
+    end: "2026-12-08T21:00:00Z" as Instant,
+  },
+  ref: {
+    kind: "occurrence",
+    seriesId: SERIES_ID as never,
+    originalStart: "2026-12-08T20:00:00Z" as Instant,
+  },
+  repeat: "Weekly on Tuesday",
 };
 const due: CalendarItem = {
   ...lecture,
@@ -92,7 +111,7 @@ function View() {
           editor.reschedule(
             { ...lecture, ref: null },
             { kind: "timed", start: T1.start, end: T1.end },
-            "x",
+            () => "x",
           )
         }
       >
@@ -102,6 +121,8 @@ function View() {
       <p data-testid="draft">{editor.draft === null ? "no draft" : editor.draft.title}</p>
       <button onClick={(e) => editor.select(lecture, e.currentTarget)}>open lecture</button>
       <button onClick={(e) => editor.select(due, e.currentTarget)}>open due</button>
+      <button onClick={(e) => editor.select(gym, e.currentTarget)}>open gym</button>
+      <button onClick={() => editor.change({ allDay: true })}>all day</button>
       <button onClick={(e) => editor.createAt("2026-12-08" as LocalDate, 600, e.currentTarget)}>
         new
       </button>
@@ -113,14 +134,22 @@ function View() {
       <button onClick={() => editor.remove()}>delete</button>
       <button
         onClick={() =>
-          editor.reschedule(lecture, { kind: "timed", start: T1.start, end: T1.end }, "Moved A")
+          editor.reschedule(
+            lecture,
+            { kind: "timed", start: T1.start, end: T1.end },
+            () => "Moved A",
+          )
         }
       >
         reschedule 1
       </button>
       <button
         onClick={() =>
-          editor.reschedule(lecture, { kind: "timed", start: T2.start, end: T2.end }, "Moved B")
+          editor.reschedule(
+            lecture,
+            { kind: "timed", start: T2.start, end: T2.end },
+            () => "Moved B",
+          )
         }
       >
         reschedule 2
@@ -147,7 +176,11 @@ function ServerView({ days, asOf }: { days: CalendarDay[]; asOf: number }) {
       </p>
       <button
         onClick={() =>
-          editor.reschedule(lecture, { kind: "timed", start: T1.start, end: T1.end }, "Moved A")
+          editor.reschedule(
+            lecture,
+            { kind: "timed", start: T1.start, end: T1.end },
+            () => "Moved A",
+          )
         }
       >
         reschedule 1
@@ -300,7 +333,9 @@ describe("EditorProvider", () => {
       const editor = useEditor();
       seen.push(usePendingDays(days, 0));
       const move = { kind: "timed", start: T1.start, end: T1.end } as const;
-      return <button onClick={() => editor.reschedule(lecture, move, "Moved A")}>move</button>;
+      return (
+        <button onClick={() => editor.reschedule(lecture, move, () => "Moved A")}>move</button>
+      );
     }
     const ui = () => (
       <EditorProvider actions={actions}>
@@ -561,6 +596,124 @@ describe("EditorProvider", () => {
     expect(titles()).toEqual([]);
     await act(async () => pending.resolve({ ok: true, savedAt: 0, undo: UNDO as never }));
     expect(screen.getByText("Event deleted")).toBeInTheDocument();
+  });
+
+  describe("repeating events ask a scope", () => {
+    const dialog = () => screen.queryByRole("alertdialog");
+
+    it("closing a changed occurrence's card asks; This and following sends scope following with the toast This and following events updated", async () => {
+      const { actions } = setup();
+      click("open gym");
+      click("rename");
+      click("close");
+      expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
+      expect(actions.update).not.toHaveBeenCalled();
+      expect(screen.getByTestId("open")).toHaveTextContent("card Gym"); // open until a choice
+      expect(screen.getByRole("button", { name: "This event" })).toHaveFocus();
+
+      click("This and following events");
+      expect(dialog()).toBeNull();
+      expect(screen.getByTestId("open")).toHaveTextContent("");
+      expect(actions.update).toHaveBeenCalledWith({
+        target: gym.ref,
+        patch: { title: "Seminar" },
+        scope: "following",
+      });
+      expect(screen.getByRole("button", { name: "open gym" })).toHaveFocus();
+      expect(await screen.findByText("This and following events updated")).toBeInTheDocument();
+    });
+
+    it("Cancel keeps the card open with its changes and sends nothing", async () => {
+      const { actions } = setup();
+      click("open gym");
+      click("rename");
+      click("close");
+      click("Cancel");
+      expect(dialog()).toBeNull();
+      expect(screen.getByTestId("open")).toHaveTextContent("card Gym");
+      expect(screen.getByTestId("draft")).toHaveTextContent("Seminar");
+      await act(async () => {});
+      expect(actions.update).not.toHaveBeenCalled();
+
+      click("close"); // asks again, and This event saves just this one
+      click("This event");
+      expect(actions.update).toHaveBeenCalledWith({
+        target: gym.ref,
+        patch: { title: "Seminar" },
+        scope: "this",
+      });
+      expect(await screen.findByText("Event updated")).toBeInTheDocument();
+    });
+
+    it("a one-off's card saves without asking", () => {
+      const { actions } = setup();
+      click("open lecture");
+      click("rename");
+      click("close");
+      expect(dialog()).toBeNull();
+      expect(actions.update).toHaveBeenCalledWith({
+        target: lecture.ref,
+        patch: { title: "Seminar" },
+      });
+    });
+
+    it("an occurrence's card with no change closes without asking", () => {
+      const { actions } = setup();
+      click("open gym");
+      click("close");
+      expect(dialog()).toBeNull();
+      expect(screen.getByTestId("open")).toHaveTextContent("");
+      expect(actions.update).not.toHaveBeenCalled();
+    });
+
+    it("Delete on an occurrence asks Delete repeating event; All events sends scope all; the toast reads All events deleted", async () => {
+      const { actions } = setup();
+      click("open gym");
+      click("delete");
+      expect(screen.getByRole("alertdialog", { name: "Delete repeating event" })).toBeVisible();
+      expect(actions.delete).not.toHaveBeenCalled();
+      click("All events");
+      expect(actions.delete).toHaveBeenCalledWith({ target: gym.ref, scope: "all" });
+      expect(screen.getByTestId("open")).toHaveTextContent("");
+      expect(await screen.findByText("All events deleted")).toBeInTheDocument();
+    });
+
+    it("while the dialog is open, Escape on the card, a route change or opening another event asks nothing more and saves nothing", async () => {
+      const { actions, rerenderView } = setup();
+      click("open gym");
+      click("rename");
+      click("close");
+
+      search = "date=2026-12-09";
+      rerenderView(true);
+      fireEvent.click(screen.getByText("open lecture")); // aria-hidden behind the modal dialog
+      expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+      expect(screen.getByTestId("open")).toHaveTextContent("card Gym");
+
+      // Escape goes to the dialog (it has focus): it cancels the question, not the card.
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(dialog()).toBeNull();
+      expect(screen.getByTestId("open")).toHaveTextContent("card Gym");
+      expect(screen.getByTestId("draft")).toHaveTextContent("Seminar");
+      await act(async () => {});
+      expect(actions.update).not.toHaveBeenCalled();
+    });
+
+    it("All day on an occurrence offers only This and following and All events", () => {
+      const { actions } = setup();
+      click("open gym");
+      click("all day");
+      click("close");
+      expect(screen.queryByRole("button", { name: "This event" })).toBeNull();
+      expect(screen.getByRole("button", { name: "This and following events" })).toHaveFocus();
+      click("All events");
+      expect(actions.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: "all",
+          patch: { timing: expect.objectContaining({ kind: "all_day" }) },
+        }),
+      );
+    });
   });
 
   describe("reschedule", () => {

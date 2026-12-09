@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Sealed } from "@/infrastructure/crypto/secret-box";
 import type { StoredFields } from "@/modules/events/application/ports";
 import type { RestorableEvent } from "@/modules/events/domain/edit";
+import type { SeriesFields, SeriesWrite } from "@/modules/events/domain/series-edit";
 import { EventTimingSchema, type EventTiming } from "@/modules/events/domain/event";
 import { formatRule, parseRule, RepeatRuleSchema } from "@/modules/events/domain/recurrence";
 import type { NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
@@ -223,6 +224,38 @@ export function restorableToJson(event: RestorableEvent) {
   return {
     ...newEventToJson({ ...rest, rule: null, recurringEventId: null, originalStart: null }),
     created_at: createdAt,
+  };
+}
+
+/** Only the keys present (null included) change in apply_series_edit; undefined drops out in JSON. */
+function seriesFieldsToRow(fields: SeriesFields) {
+  const { rule, recurringEventId, originalStart } = fields;
+  const isDate =
+    originalStart !== undefined &&
+    originalStart !== null &&
+    LocalDateSchema.safeParse(originalStart).success;
+  return {
+    ...storedFieldsToRow(fields),
+    recurrence: rule === undefined ? undefined : rule && formatRule(rule),
+    recurring_event_id: recurringEventId,
+    ...(originalStart !== undefined && {
+      original_start_at: originalStart !== null && !isDate ? originalStart : null,
+      original_start_date: isDate ? originalStart : null,
+    }),
+  };
+}
+
+/** What apply_series_edit reads: `row` is newEventToJson (+ created_at); the server sets the owner. */
+export function seriesWriteToJson(write: SeriesWrite) {
+  if (write.op === "delete") return write;
+  if (write.op === "update") {
+    return { op: "update", id: write.id, fields: seriesFieldsToRow(write.fields) };
+  }
+  const { createdAt, ...event } = write.row;
+  return {
+    op: "insert",
+    row: { ...newEventToJson(event), created_at: createdAt },
+    importIds: write.importIds,
   };
 }
 

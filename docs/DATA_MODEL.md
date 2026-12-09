@@ -165,7 +165,9 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   `life_area_id`. `recurrence` is one stored RRULE line (series), expanded at read time. An
   exception to a series has `recurring_event_id` (composite FK `(owner_id, recurring_event_id)`,
   cascade) and its original start (`original_start_at` or `original_start_date`, matching its own
-  timing); a row is a series or an exception, never both; one exception per original start.
+  timing); a row is a series or an exception, never both; one exception per original start (the
+  keys `events_exception_at_key` / `events_exception_date_key` are `deferrable initially immediate`;
+  `apply_series_edit` defers them so a write list can re-key exceptions onto each other's slots).
   `area_set_by_user` marks a user-chosen area. `meeting_link` (Google's `hangoutLink` on import, or
   set in the card) has the check `events_meeting_link_shape`: `^https?://\S+$`, case-insensitive,
   ≤ 2,048 characters. A trigger (`events_set_updated_at`) keeps an automatic `life_area_id` write
@@ -189,6 +191,15 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   replaces it. Re-links its `imports` row when that row's `event_id` is still null. Security
   invoker, `authenticated` only. Deleting a series date never deletes a row: its exception gets
   `cancelled = true`.
+- `apply_series_edit(p_writes)`: applies an ordered list of `insert` / `update` / `delete` writes to a
+  repeating series and its exceptions in one transaction (any failure changes nothing). Owner is
+  `auth.uid()`: the JSON's `owner_id` is ignored, an update or delete of a row that isn't the
+  caller's raises `P0002`. An update changes only the keys present. Inserted and updated rows count
+  as edited; an insert keeps its `created_at` (Undo) and re-links its `importIds` imports rows
+  (the owner's, `event_id` null only). Security invoker, `authenticated` only.
+  Design decision: a series Undo sends back writes the client holds, so the function trusts a
+  write list only within the caller's own data: the owner filter, the composite foreign keys
+  (`owner_id` with the series and the life area) and the check constraints bound what it can do.
 - `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
   instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
   `completed_at`, `life_area_id`, and the same source consistency rule as `events`.

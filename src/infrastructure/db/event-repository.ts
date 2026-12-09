@@ -5,6 +5,7 @@ import type {
   StoredFields,
 } from "@/modules/events/application/ports";
 import type { RestorableEvent } from "@/modules/events/domain/edit";
+import type { SeriesWrite } from "@/modules/events/domain/series-edit";
 import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type { EventRepository } from "@/modules/integrations/application/ports";
 import { ProviderSchema } from "@/modules/integrations/domain";
@@ -28,6 +29,7 @@ import {
   instant,
   newEventToJson,
   restorableToJson,
+  seriesWriteToJson,
   storedFieldsToRow,
 } from "./mappers";
 import { chunks, readAll } from "./synced-item-repository";
@@ -257,6 +259,50 @@ export class SupabaseEventRepository implements EventRepository, EventEditReposi
       p_import_id: importId as string,
     });
     if (error) throw failure("restore_event", error);
+  }
+
+  async seriesExceptions(ownerId: UserId, seriesId: EventId) {
+    const rows = await readAll("events read", (from, to) =>
+      this.db
+        .from("events")
+        .select("*")
+        .eq("owner_id", ownerId)
+        .eq("recurring_event_id", seriesId)
+        .order("id")
+        .range(from, to),
+    );
+    return rows.map(owned);
+  }
+
+  async importIdsOf(ownerId: UserId, eventIds: readonly EventId[]) {
+    const out = new Map<EventId, string[]>();
+    for (const chunk of chunks([...eventIds])) {
+      const rows = await readAll("imports read", (from, to) =>
+        this.db
+          .from("imports")
+          .select("id, event_id")
+          .eq("owner_id", ownerId)
+          .in("event_id", chunk)
+          .order("id")
+          .range(from, to),
+      );
+      for (const row of rows) {
+        const id = EventIdSchema.parse(row.event_id);
+        out.set(id, [...(out.get(id) ?? []), row.id]);
+      }
+    }
+    return out;
+  }
+
+  /** apply_series_edit takes the owner from the session (auth.uid()), never from an argument. */
+  async applySeriesWrites(_ownerId: UserId, writes: readonly SeriesWrite[]) {
+    const { error } = await this.db.rpc("apply_series_edit", {
+      p_writes: writes.map(seriesWriteToJson),
+    } as never);
+    if (error)
+      throw error.code === "P0002"
+        ? new DomainError("not_found", "Event not found")
+        : failure("apply_series_edit", error);
   }
 
   private async originsOf(eventIds: string[], ownerId: UserId): Promise<Map<string, EventOrigin>> {

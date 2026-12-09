@@ -1,78 +1,22 @@
 import { expect, test, type Page } from "@playwright/test";
-import setupSupabaseEnv from "../integration/global-setup";
-import { adminClient } from "../integration/helpers";
+import {
+  DAY_MS,
+  dateIn,
+  isAction,
+  mouseDrag,
+  seed,
+  signInInNewYork,
+  timeline,
+  toast,
+  tomorrow,
+  yOnToday,
+  ZONE,
+} from "./helpers/calendar";
 import { calendarHydrated } from "./helpers/hydrated";
-import { signIn } from "./helpers/sign-in";
 
 // The profile zone (New York) differs from the browser's (Tokyo): drops must land in the profile's.
 test.use({ timezoneId: "Asia/Tokyo" });
 test.describe.configure({ timeout: 60_000 });
-
-const ZONE = "America/New_York";
-const DAY_MS = 86_400_000;
-const dateIn = (zone: string, ms = Date.now()) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(ms);
-// Tomorrow, not today: the timeline opens at the first block instead of at the current time.
-const tomorrow = () => dateIn("UTC", Date.parse(dateIn(ZONE)) + DAY_MS);
-
-/** Signs in a new user, sets their profile zone to New York and returns their profile id. */
-async function signInInNewYork(page: Page): Promise<string> {
-  const email = await signIn(page);
-  // First run adopts the browser zone; wait for it, or it can land after (and undo) our choice.
-  const zone = page.getByLabel("Time zone");
-  await expect(async () => {
-    await page.goto("/settings/account");
-    await expect(zone).toHaveValue("Asia/Tokyo", { timeout: 1000 });
-  }).toPass();
-  await zone.selectOption(ZONE);
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-  setupSupabaseEnv();
-  const profile = await adminClient()
-    .from("profiles")
-    .select("id")
-    .eq("display_name", email.split("@")[0]!) // the sign-up trigger's default name
-    .single();
-  expect(profile.error).toBeNull();
-  return profile.data!.id;
-}
-
-/** Seeds an event on `date` with the service role; by default 2pm to 3pm New York (EST, so 19:00Z). */
-async function seed(owner: string, title: string, date: string, from = "19:00", to = "20:00") {
-  const seeded = await adminClient()
-    .from("events")
-    .insert({
-      owner_id: owner,
-      title,
-      start_at: `${date}T${from}:00Z`,
-      end_at: `${date}T${to}:00Z`,
-      time_zone: ZONE,
-    });
-  expect(seeded.error).toBeNull();
-}
-
-const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
-const timeline = (page: Page) => page.getByRole("region", { name: "Timeline" });
-/** A server action call (event saves go through the editor's actions). */
-const isAction = (r: { method(): string; headers(): Record<string, string> }) =>
-  r.method() === "POST" && "next-action" in r.headers();
-
-/** The viewport y of `minute` on Today (1 px a minute), from the 2pm label's line. */
-async function yOnToday(page: Page, minute: number): Promise<number> {
-  const twoPm = timeline(page).getByText("2pm", { exact: true });
-  // Centered: a pointer within 40 px of the timeline's edge would auto-scroll it mid-drag.
-  await twoPm.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const box = (await twoPm.boundingBox())!;
-  // The label sits 9 px above its line and is 16 px tall: its middle is 1 px above the line.
-  return box.y + box.height / 2 + 1 + (minute - 14 * 60);
-}
-
-async function mouseDrag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 12 });
-  await page.mouse.up();
-}
 
 /** Touch through CDP (Chromium): Playwright's touchscreen can only tap, not hold or drag. */
 async function touch(page: Page) {
@@ -165,8 +109,8 @@ test.describe("mouse", () => {
   test("Today: after dragging a block, one drawn inside it stays on top", async ({ page }) => {
     const owner = await signInInNewYork(page);
     const date = tomorrow();
-    await seed(owner, "Databases", date, "19:00", "22:00"); // 2pm to 5pm
-    await seed(owner, "Gym", date, "20:00", "21:00"); // 3pm to 4pm: inside, drawn over it
+    await seed(owner, "Databases", date, "14:00", "17:00"); // 2pm to 5pm
+    await seed(owner, "Gym", date, "15:00", "16:00"); // 3pm to 4pm: inside, drawn over it
     await page.goto(`/?date=${date}`);
     await calendarHydrated(page);
     const databases = timeline(page).getByRole("button", { name: /^Databases, / });

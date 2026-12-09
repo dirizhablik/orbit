@@ -4,6 +4,7 @@ import {
   type CalendarItem,
   type EventPatch,
   type EventRef,
+  type Scope,
   type Undo,
 } from "@/modules/events/domain";
 import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
@@ -19,23 +20,38 @@ export type Save = {
   savedAt?: number;
   /** Views with newer server days shown since it saved. */
   refreshes?: number;
+  /** Shown in the overlay but not sent: waiting for the user's answer (a drag's scope). */
+  held?: true;
 } & (
   | {
       op: "update";
-      input: { target: EventRef; patch: EventPatch };
+      input: { target: EventRef; patch: EventPatch; scope?: Scope };
       item: CalendarItem;
       /** Toast text; the default is "Event updated". */
       text?: string;
     }
-  | { op: "delete"; input: { target: EventRef }; item: CalendarItem }
+  | {
+      op: "delete";
+      input: { target: EventRef; scope?: Scope };
+      item: CalendarItem;
+      /** Toast text; the default is "Event deleted". */
+      text?: string;
+    }
   /** `item` is the new event, shown until the server has it. */
   | { op: "create"; input: EventPatch; item: CalendarItem }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
   | { op: "undo"; input: Undo; item: null; key: string }
 );
 
-/** The item a save writes to. */
-export const keyOf = (save: Save) => (save.op === "undo" ? save.key : save.item.key);
+/**
+ * The item a save writes to; for a repeating event, its series (`event:<seriesId>:<start>`), so
+ * every save and Undo of one series is queued, and makes older Undos stale, together.
+ */
+export function keyOf(save: Save): string {
+  if (save.op === "undo") return save.key;
+  const { key, repeat } = save.item;
+  return repeat === null ? key : `series:${key.split(":")[1]}`;
+}
 
 export interface Saves {
   saves: Save[];
@@ -47,6 +63,12 @@ export interface Saves {
 
 export type SaveEvent =
   | { type: "start"; save: Save }
+  /**
+   * Like start, but only shown: it strips nothing and stales no Undo, so unhold leaves no trace.
+   * A start with its id later sends it as a new save.
+   */
+  | { type: "hold"; save: Save }
+  | { type: "unhold"; id: number }
   | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number }
   /** A view shows server days read at `asOf`: saves written by then are in them. */
   | { type: "refreshed"; asOf: number }
@@ -59,22 +81,30 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
   switch (event.type) {
     case "start": {
       const save = { ...event.save, failed: false };
-      if (saves.some((s) => s.id === save.id)) {
+      const same = saves.find((s) => s.id === save.id);
+      // A retry keeps its place; a held save, once answered, starts as a new save.
+      if (same && !same.held) {
         return { ...state, saves: saves.map((s) => (s.id === save.id ? save : s)) };
       }
+      const others = saves.filter((s) => s.id !== save.id);
       return {
         ...state,
-        saves: [...withoutCovered(saves, save), save],
+        saves: [...withoutCovered(others, save), save],
         // A newer save of the item makes its Undo stale: undoing it would write over the newer one.
         done: state.done?.key === keyOf(save) ? null : state.done,
       };
     }
+    case "hold":
+      return { ...state, saves: [...saves, { ...event.save, held: true }] };
+    case "unhold":
+      return { ...state, saves: saves.filter((s) => s.id !== event.id) };
     case "succeed": {
       // A success toast never replaces a failure toast.
       const failing = saves.some((s) => s.failed);
-      // Nor does an Undo that a newer save of the same item already made stale.
+      // Nor does an Undo that a newer save of the same item already made stale (a held one hasn't).
       const stale =
-        event.done !== null && saves.some((s) => s.id > event.id && keyOf(s) === event.done?.key);
+        event.done !== null &&
+        saves.some((s) => !s.held && s.id > event.id && keyOf(s) === event.done?.key);
       // Days already shown that were read after the write hold it: nothing left to show over them.
       const shown = event.savedAt <= state.asOf;
       return {

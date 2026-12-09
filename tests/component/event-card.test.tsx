@@ -39,6 +39,7 @@ const lecture: CalendarItem = {
   busy: true,
   ref: { kind: "event", id: ID_1 as never },
   repeat: null,
+  firstOfSeries: false,
   overdue: false,
 };
 const seminar: CalendarItem = {
@@ -189,11 +190,11 @@ describe("EventCard", () => {
     expect(field("Title")).toHaveValue("Seminar");
   });
 
-  it('an occurrence can\'t switch "All day" and shows its rule', async () => {
+  it('an occurrence can switch "All day" and shows its rule', async () => {
     const { user } = renderToday([standup]);
     await user.click(block("Standup"));
-    expect(field("All day")).toBeDisabled();
-    expect(within(card()).getByText("Change all events in 3d")).toBeInTheDocument();
+    expect(field("All day")).toBeEnabled();
+    expect(within(card()).queryByText("Change all events in 3d")).toBeNull();
     expect(within(card()).getByText("Repeats")).toBeInTheDocument();
     expect(within(card()).getByText("Weekly on Monday")).toBeInTheDocument();
   });

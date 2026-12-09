@@ -3,6 +3,7 @@ process.env.TZ = "Asia/Tokyo"; // nothing here may depend on the machine's zone
 import { describe, expect, it } from "vitest";
 import {
   applyPending,
+  keyOf,
   pendingOf,
   savesReducer,
   type Save,
@@ -30,6 +31,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   busy: true,
   ref: { kind: "event", id: ID },
   repeat: null,
+  firstOfSeries: false,
   overdue: false,
   ...over,
 });
@@ -242,5 +244,77 @@ describe("saves", () => {
       busy: false,
       location: "Lab",
     });
+  });
+
+  it("a held save shows in the overlay and unhold removes it", () => {
+    const held = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "hold", save: update(2, { title: "Y", busy: false }) },
+    );
+    expect(held.saves.map((s) => [s.id, s.held])).toEqual([
+      [1, undefined],
+      [2, true],
+    ]);
+    expect(pendingOf(held.saves).updated.get(a.key)).toEqual({ title: "Y", busy: false });
+    const back = savesReducer(held, { type: "unhold", id: 2 });
+    expect(back.saves.map((s) => s.id)).toEqual([1]);
+    expect(pendingOf(back.saves).updated.get(a.key)).toEqual({ title: "X" });
+  });
+
+  it("a held save stales no Undo: an older save that succeeds while it waits brings its Undo", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const state = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "hold", save: update(2, { title: "Y" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(state.done).toEqual(done);
+  });
+
+  it("starting a held save makes it a new save: it strips older fields and stales the older Undo", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const held = savesReducer(
+      run(
+        { type: "start", save: update(1, { title: "X", location: "Lab" }) },
+        { type: "fail", id: 1 },
+        { type: "start", save: update(2, { busy: false }, b) },
+      ),
+      { type: "hold", save: update(3, { title: "Y" }) },
+    );
+    const waiting = { ...held, done };
+    const chosen = savesReducer(waiting, { type: "start", save: update(3, { title: "Y" }) });
+    expect(chosen.saves.map((s) => [s.id, s.held])).toEqual([
+      [1, undefined],
+      [2, undefined],
+      [3, undefined],
+    ]);
+    expect(chosen.saves[0]).toMatchObject({ input: { patch: { location: "Lab" } } });
+    expect(chosen.saves[0]).not.toMatchObject({ input: { patch: { title: "X" } } });
+    expect(chosen.done).toBeNull();
+  });
+
+  it("saves of two occurrences of one series share a key", () => {
+    const SERIES = "22222222-2222-4222-8222-222222222222";
+    const occurrence = (start: string) =>
+      item({
+        key: `event:${SERIES}:${start}`,
+        ref: { kind: "occurrence", seriesId: SERIES as never, originalStart: at(start) },
+        repeat: "Weekly on Tuesday",
+      });
+    const first = update(1, { title: "X" }, occurrence("2026-12-08T14:00:00Z"));
+    const second = update(2, { title: "Y" }, occurrence("2026-12-15T14:00:00Z"));
+    expect(keyOf(first)).toBe(`series:${SERIES}`);
+    expect(keyOf(second)).toBe(keyOf(first));
+    expect(keyOf(update(3, { title: "Z" }))).toBe(a.key); // a one-off keeps its own key
   });
 });
