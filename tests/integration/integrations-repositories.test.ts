@@ -480,6 +480,49 @@ describe("integration repositories", () => {
     });
   });
 
+  it("reads a task's block: the event whose task_id is the task", async () => {
+    const ctx = await setup("canvas", ["feed"]);
+    await ctx.items.upsertTasks(
+      ctx.ownerId,
+      ctx.source("feed"),
+      [
+        task("blocked", dueAt("2026-11-01T16:00:00.000Z")),
+        task("loose", dueAt("2026-11-01T17:00:00.000Z")),
+      ],
+      NOW,
+    );
+    const { data: rows } = await adminClient()
+      .from("tasks")
+      .select("id, external_id")
+      .eq("owner_id", ctx.ownerId);
+    const taskId = rows?.find((r) => r.external_id === "blocked")?.id ?? "";
+    const { data: ev, error } = await adminClient()
+      .from("events")
+      .insert({
+        owner_id: ctx.ownerId,
+        title: "Work on it",
+        start_at: "2026-11-01T18:00:00.000Z",
+        end_at: "2026-11-01T19:00:00.000Z",
+        time_zone: "America/New_York",
+        task_id: taskId,
+      })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const range = { start: at("2026-11-01T04:00:00.000Z"), end: at("2026-11-02T05:00:00.000Z") };
+    for (const { tasks } of [
+      await ctx.items.listRange(ctx.ownerId, range),
+      await ctx.items.listAll(ctx.ownerId),
+    ]) {
+      expect(tasks.find((t) => t.externalId === "blocked")?.block).toEqual({
+        eventId: ev?.id,
+        start: "2026-11-01T18:00:00Z",
+        end: "2026-11-01T19:00:00Z",
+      });
+      expect(tasks.find((t) => t.externalId === "loose")?.block).toBeNull();
+    }
+  });
+
   it("the daily job (admin client) imports a Google series and Canvas events once each", async () => {
     const ctx = await setup("google", ["cal-1", "feed"]);
     const db = adminClient();
