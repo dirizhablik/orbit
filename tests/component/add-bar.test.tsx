@@ -239,6 +239,21 @@ describe("AddBar's Enter", () => {
       expect.any(Function),
     );
   });
+
+  it("the same text typed again after an add sends no start until it is placed again", async () => {
+    editor.previewAdd.mockResolvedValueOnce(slot());
+    render(<AddBar {...props} />);
+    await userEvent.type(box(), "gym sunday");
+    await screen.findByText("First free time. Enter to schedule");
+    await userEvent.type(box(), "{Enter}");
+    await userEvent.type(box(), "gym sunday{Enter}");
+    expect(editor.taskOp).toHaveBeenLastCalledWith(
+      "addFromBar",
+      { text: "gym sunday" },
+      null,
+      expect.any(Function),
+    );
+  });
 });
 
 describe("AddBar", () => {

@@ -106,6 +106,7 @@ export function AddBar({
         : `Added to Inbox: ${saved.title}`,
     );
     setTyped({ value: "", now: 0 });
+    setAnswer(null); // the slot is taken now: the same text typed again must be placed again
   }
 
   return (
