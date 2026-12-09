@@ -216,6 +216,38 @@ describe("Drag on empty time (mouse)", () => {
   });
 });
 
+describe("A card that asks", () => {
+  it("a changed occurrence's card asks when a create-drag starts: nothing is created", async () => {
+    const weekly: CalendarItem = {
+      ...lecture,
+      key: `event:${ID_1}:2026-12-08T14:00:00Z`,
+      ref: {
+        kind: "occurrence",
+        seriesId: ID_1 as never,
+        originalStart: "2026-12-08T14:00:00Z" as Instant,
+      },
+      repeat: "Weekly on Tuesday",
+    };
+    const { actions } = renderToday([weekly]);
+    const hours = timeline(); // aria-hidden once the dialog is up
+    const lectureBlock = screen.getByRole("button", { name: /^Lecture,/ });
+    fireEvent.click(lectureBlock);
+    fireEvent.change(within(card()).getByLabelText("Title"), { target: { value: "Seminar" } });
+
+    down(hours, 360);
+    move(435);
+    expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
+    expect(ghost()).toBeNull();
+    up(hours, 435);
+    await act(async () => {});
+    expect(actions.create).not.toHaveBeenCalled();
+    expect(actions.update).not.toHaveBeenCalled();
+    // The card waits for the answer (aria-hidden behind the modal dialog).
+    const waiting = screen.getByRole("dialog", { hidden: true });
+    expect(within(waiting).getByLabelText("Title")).toHaveValue("Seminar");
+  });
+});
+
 describe("Touch on empty time", () => {
   it("a quick tap with no editor open opens nothing", () => {
     renderToday();

@@ -48,7 +48,7 @@ export function useEmptyTime(
       };
       gesture.begin(event, {
         onStart(at, pointerType) {
-          closeForDrag();
+          if (!closeForDrag()) return false;
           if (pointerType !== "touch") return show(at);
           // A touch hold shows the 1-hour event a release in place makes (as a click would).
           const draft = newDraft(date, from, zone);

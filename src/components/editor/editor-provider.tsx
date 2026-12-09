@@ -65,8 +65,11 @@ export interface Editor {
   showDetails(): void;
   /** Saves and closes; given `which`, only if that is still the open one. */
   close(which?: Open): void;
-  /** Saves and closes without returning focus: focusing the opener could scroll under a drag. */
-  closeForDrag(): void;
+  /**
+   * Saves and closes without returning focus: focusing the opener could scroll under a drag.
+   * False when a scope question is open (the card's change asks first): the drag mustn't start.
+   */
+  closeForDrag(): boolean;
   remove(): void;
   /**
    * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats);
@@ -267,7 +270,11 @@ export function EditorProvider({
   const editorValue: Editor = {
     open: editor.open,
     draft: editor.draft,
-    closeForDrag: closeAndSave,
+    closeForDrag() {
+      if (asking.current) return false;
+      closeAndSave();
+      return !asking.current;
+    },
     select(item, from) {
       // A new event isn't editable until the server has it: an edit would have no id to target.
       if (state.saves.some((s) => s.op === "create" && s.item.key === item.key)) return;
@@ -329,8 +336,7 @@ export function EditorProvider({
     reschedule(item, timing, text) {
       if (asking.current) return;
       closeAndSave();
-      // shortcut: a changed repeating card asks first and this move is dropped; drags close the
-      // card when they start (closeForDrag), so it can't happen from the grid. Task 7 holds drags.
+      // A safety net: drags don't start while the card asks (closeForDrag), so no move gets here.
       if (asking.current) return;
       const ref = item.ref;
       if (!ref) return;

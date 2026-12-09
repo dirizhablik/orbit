@@ -289,8 +289,8 @@ export function useBlockDrag(
     gesture.begin(event, {
       onStart(at, pointerType) {
         touch = pointerType === "touch";
-        closeForDrag();
-        show(at);
+        if (!closeForDrag()) return false;
+        return show(at);
       },
       onMove: show,
       // The timing the ghost last showed, not one re-read from the release point.

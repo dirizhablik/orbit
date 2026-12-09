@@ -284,6 +284,42 @@ describe("Move on Today (mouse)", () => {
   });
 });
 
+describe("A card that asks", () => {
+  it("a changed occurrence's card asks when a drag starts: the drag doesn't start, nothing moves or saves", async () => {
+    const start = "2026-12-08T15:00:00Z";
+    const standup: CalendarItem = {
+      ...event(`event:${ID_3}:${start}`, "Standup", start, "2026-12-08T15:30:00Z"), // 10–10:30am
+      ref: { kind: "occurrence", seriesId: ID_3 as never, originalStart: start as Instant },
+      repeat: "Weekly on Tuesday",
+    };
+    const { actions } = renderToday([standup, gym]);
+    const gymBlock = block("Gym"); // aria-hidden once the dialog is up
+    down(block("Standup"), 130);
+    up(block("Standup"), 130);
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Title"), {
+      target: { value: "Sync" },
+    });
+
+    down(gymBlock, 370);
+    move(445);
+    expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
+    expect(ghost()).toBeNull();
+    expect(gymBlock.closest("[data-flip-key]")).not.toHaveClass("opacity-40");
+    up(gymBlock, 445);
+    await settle();
+    expect(actions.update).not.toHaveBeenCalled();
+
+    // The answer saves the card's change only; the move is for the user to repeat.
+    fireEvent.click(screen.getByRole("button", { name: "This event" }));
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: standup.ref,
+      patch: { title: "Sync" },
+      scope: "this",
+    });
+  });
+});
+
 describe("Server days during a drag", () => {
   it("the drop saves against the latest ref: an occurrence that became an exception mid-drag", () => {
     const ref = {
