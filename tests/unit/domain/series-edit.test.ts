@@ -1109,6 +1109,86 @@ describe("planSeriesEdit, This and following", () => {
     ]);
   });
 
+  it("on the last occurrence it ends the old series and starts a one-date series", () => {
+    const s = series("Standup", timed("2026-12-07T14:00:00Z", "2026-12-07T15:00:00Z"), {
+      ...daily,
+      end: { kind: "count", count: 5 }, // Dec 7-11
+    });
+    const at10 = timed("2026-12-11T15:00:00Z", "2026-12-11T16:00:00Z");
+    const endDec10 = { rule: { ...daily, end: until("2026-12-11T04:59:59Z") } };
+    expect(
+      follow(s, [], "2026-12-11T14:00:00Z", { kind: "update", fields: { timing: at10 } }),
+    ).toEqual([
+      {
+        op: "insert",
+        row: inserted(s, { timing: at10, rule: { ...daily, end: { kind: "count", count: 1 } } }),
+      },
+      { op: "update", id: s.id, fields: endDec10 },
+    ]);
+    expect(follow(s, [], "2026-12-11T14:00:00Z", { kind: "delete" })).toEqual([
+      { op: "update", id: s.id, fields: endDec10 },
+    ]);
+  });
+
+  it("keeps the wall time through the fall-back repeated hour", () => {
+    // 1:30am daily; on Sun Nov 1 2026 1:00-2:00am happens twice (EDT, then EST).
+    const night = series("Backup", timed("2026-10-25T05:30:00Z", "2026-10-25T06:00:00Z"), daily);
+    const at145 = timed("2026-11-01T05:45:00Z", "2026-11-01T06:15:00Z"); // the first 1:45, EDT
+    const expected = [
+      { op: "insert", row: inserted(night, { timing: at145, rule: daily }) },
+      {
+        op: "update",
+        id: night.id,
+        fields: { rule: { ...daily, end: until("2026-11-01T03:59:59Z") } }, // end of Oct 31, EDT
+      },
+    ];
+    const change = (timing: EventTiming) => ({ kind: "update", fields: { timing } }) as const;
+    expect(follow(night, [], "2026-11-01T05:30:00Z", change(at145))).toEqual(expected);
+    // Dropped on the second 1:45 (EST), it is the same wall time: the first is kept.
+    const second = timed("2026-11-01T06:45:00Z", "2026-11-01T07:15:00Z");
+    expect(follow(night, [], "2026-11-01T05:30:00Z", change(second))).toEqual(expected);
+    const nov2 = { start: instant("2026-11-02T05:00:00Z"), end: instant("2026-11-03T05:00:00Z") };
+    expect(occurrences({ timing: at145, rule: daily }, nov2, ny)[0]?.timing).toEqual(
+      timed("2026-11-02T06:45:00Z", "2026-11-02T07:15:00Z"), // 1:45am EST
+    );
+  });
+
+  it("keeps the wall time when it splits on the March change", () => {
+    // 9am daily; Sun Mar 14 2027 springs forward at 2am, so 9am is 13:00Z from that day.
+    const s = series("Run", timed("2027-03-01T14:00:00Z", "2027-03-01T15:00:00Z"), daily);
+    const at10 = timed("2027-03-14T14:00:00Z", "2027-03-14T15:00:00Z"); // 10am EDT
+    const writes = follow(s, [], "2027-03-14T13:00:00Z", {
+      kind: "update",
+      fields: { timing: at10 },
+    });
+    expect(writes).toEqual([
+      { op: "insert", row: inserted(s, { timing: at10, rule: daily }) },
+      {
+        op: "update",
+        id: s.id,
+        fields: { rule: { ...daily, end: until("2027-03-14T04:59:59Z") } }, // end of Mar 13, EST
+      },
+    ]);
+  });
+
+  it("an all-day series splits on dates, with a date UNTIL", () => {
+    const writes = follow(trash, [], "2026-12-15", {
+      kind: "update",
+      fields: { timing: allDay("2026-12-17", "2026-12-18") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(trash, { timing: allDay("2026-12-17", "2026-12-18"), rule: weekly(["TH"]) }),
+      },
+      {
+        op: "update",
+        id: trash.id,
+        fields: { rule: { ...weekly(["TU"]), end: { kind: "until", until: date("2026-12-14") } } },
+      },
+    ]);
+  });
+
   it("delete following sets UNTIL and deletes the exceptions from the cut", () => {
     const monday7 = exception(
       klass,
