@@ -5,4 +5,10 @@ export * from "./navigation";
 export * from "./recurrence";
 export * from "./edit";
 export * from "./series-edit";
-export { repeatPresets, presetOf, type PresetId, type RepeatPreset } from "./repeat-presets"; // weekStartOf clashes with navigation: import it from ./repeat-presets
+export {
+  repeatPresets,
+  presetOf,
+  ruleWeekStart,
+  type PresetId,
+  type RepeatPreset,
+} from "./repeat-presets";
