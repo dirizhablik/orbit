@@ -197,6 +197,9 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   caller's raises `P0002`. An update changes only the keys present. Inserted and updated rows count
   as edited; an insert keeps its `created_at` (Undo) and re-links its `importIds` imports rows
   (the owner's, `event_id` null only). Security invoker, `authenticated` only.
+  Design decision: a series Undo sends back writes the client holds, so the function trusts a
+  write list only within the caller's own data: the owner filter, the composite foreign keys
+  (`owner_id` with the series and the life area) and the check constraints bound what it can do.
 - `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
   instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
   `completed_at`, `life_area_id`, and the same source consistency rule as `events`.
