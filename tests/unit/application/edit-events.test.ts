@@ -807,6 +807,51 @@ describe("repeats", () => {
     expect(dates).toEqual(["2026-12-16T03:00:00Z", "2026-12-17T03:00:00Z"]);
   });
 
+  describe("an end before the start ends the series on its start's date", () => {
+    const wide = { start: instant("2026-10-01T00:00:00Z"), end: instant("2027-01-01T00:00:00Z") };
+    const shown = (row: Row) =>
+      occurrences({ timing: row.timing, rule: row.rule! }, wide, NY).map((o) => o.originalStart);
+    const until = (date: string) => ({ kind: "until", until: date });
+
+    it("a Tuesday one-off made Mon/Wed until that Tuesday keeps its Wednesday", async () => {
+      events.rows = [oneOff()];
+      const rule = { ...weeklyOn("MO", "WE"), end: until("2026-12-08") };
+      await updateEvent(actor, { target: byId(ONE_OFF), patch: { rule } }, deps);
+      // The end of Wednesday Dec 9 in New York.
+      expect(events.rows[0]!.rule!.end).toEqual(until("2026-12-10T04:59:59Z"));
+      expect(shown(events.rows[0]!)).toEqual(["2026-12-09T17:00:00Z"]);
+
+      const { id } = await createEvent(actor, { ...create, rule }, deps);
+      const made = events.rows.find((e) => e.id === id)!;
+      expect(made.rule!.end).toEqual(until("2026-12-10T05:59:59Z")); // Chicago
+      expect(shown(made)).toEqual(["2026-12-09T15:00:00Z"]);
+    });
+
+    it("a London event seen from New York ends on the date the card showed", async () => {
+      deps.profiles = new FakeProfileRepository(newProfile({ timeZone: NY }));
+      // Wednesday 02:00 in London is Tuesday 21:00 in New York: the card shows Tuesday.
+      const timing = {
+        kind: "timed" as const,
+        start: instant("2026-12-09T02:00:00Z"),
+        end: instant("2026-12-09T03:00:00Z"),
+        timeZone: zone("Europe/London"),
+      };
+      events.rows = [oneOff({ timing })];
+      const rule = { ...weeklyOn("WE"), end: until("2026-12-08") };
+      await updateEvent(actor, { target: byId(ONE_OFF), patch: { rule } }, deps);
+      expect(events.rows[0]!.rule!.end).toEqual(until("2026-12-09T23:59:59Z"));
+      expect(shown(events.rows[0]!)).toEqual(["2026-12-09T02:00:00Z"]);
+    });
+
+    it("All events with an end before the series' start", async () => {
+      events.rows = [series()];
+      const rule = { ...weeklyOn("MO"), end: until("2026-10-01") };
+      await updateEvent(actor, { target: occurrence(OCT_12), patch: { rule }, scope: "all" }, deps);
+      expect(events.rows[0]!.rule!.end).toEqual(until("2026-10-06T03:59:59Z"));
+      expect(shown(events.rows[0]!)).toEqual([OCT_5]);
+    });
+  });
+
   it("Does not repeat on an occurrence stops the series; Undo brings it back", async () => {
     events.rows = [series(), retro()];
     const before = stored(events.rows);

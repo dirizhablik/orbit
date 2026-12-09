@@ -407,7 +407,7 @@ function reshape(
     );
     rule = { ...rule, end: { kind: "until", until: zone ? endOfDay(last, zone) : last } };
   }
-  return { timing, rule, moveDate, dayMove };
+  return { timing, rule: endNotBefore(rule, timing), moveDate, dayMove };
 }
 
 /** A weekly rule swaps the dragged weekday; an nth-weekday rule takes the new date's. */
@@ -515,6 +515,18 @@ const lengthMs = (t: EventTiming) =>
 function dateOf(value: Instant | LocalDate, zone: TimeZoneId | null): LocalDate {
   if (LocalDateSchema.safeParse(value).success) return value as LocalDate;
   return LocalDateSchema.parse(localDateAt(Date.parse(value), zone ?? UTC));
+}
+
+/**
+ * `rule` ending no earlier than the start's local date (in its zone): an end picked before the start
+ * (a start moved onto the rule, a viewer zone a day behind) ends the series on that date instead.
+ */
+export function endNotBefore(rule: RepeatRule, timing: EventTiming): RepeatRule {
+  if (rule.end.kind !== "until") return rule;
+  const zone = zoneOf(timing);
+  const first = dateOf(startOf(timing), zone);
+  if (dateOf(rule.end.until, zone) >= first) return rule;
+  return { ...rule, end: { kind: "until", until: zone ? endOfDay(first, zone) : first } };
 }
 
 /** The last second of `date` in `zone`, so a timed UNTIL keeps that whole date. */

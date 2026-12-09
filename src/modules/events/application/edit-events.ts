@@ -17,6 +17,7 @@ import {
   NewEventInputSchema,
   UndoSchema,
   UpdateInputSchema,
+  endNotBefore,
   endOfDay,
   invertWrites,
   occurrences,
@@ -54,13 +55,14 @@ export async function createEvent(
   const timing: EventTiming =
     picked.kind === "timed" ? { ...picked, timeZone: await profileZone(userId, deps) } : picked;
   const rule = given ? withUntil(given, timing) : null;
+  const start = rule ? startOnRule(timing, rule) : timing;
   await deps.events.insert(userId, {
     ...fields,
     id,
-    timing: rule ? startOnRule(timing, rule) : timing,
+    timing: start,
     areaSetByUser: fields.lifeAreaId !== null,
     cancelled: false,
-    rule,
+    rule: rule && endNotBefore(rule, start),
     recurringEventId: null,
     originalStart: null,
   });
@@ -116,6 +118,7 @@ export async function updateEvent(
   if (fields.rule && resolved.stored) {
     const timing = startOnRule(fields.timing ?? row.timing, fields.rule);
     if (timing !== row.timing) fields.timing = timing;
+    fields.rule = endNotBefore(fields.rule, timing);
     return applyWrites(owner, [resolved.row], [{ op: "update", id: row.id, fields }], deps);
   }
   if (!resolved.stored) {
