@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import type { DropTarget } from "@/components/tasks/use-list-drag";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { createDragStore, DragGhost } from "./drag-ghost";
@@ -23,6 +31,7 @@ export function WeekGrid({
   timeFormat,
   areaColors,
   areaNames,
+  dropTarget,
 }: {
   days: readonly CalendarDay[];
   start: number;
@@ -30,6 +39,8 @@ export function WeekGrid({
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
+  /** Filled in for drags from the view's task list. */
+  dropTarget?: RefObject<DropTarget | null>;
 }) {
   const columns = days.map((day) => ({ day, blocks: layoutDay(day, zone) }));
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
@@ -39,6 +50,12 @@ export function WeekGrid({
   // One gesture per timeline, so only one drag runs at a time.
   const gesture = useDragGesture(scroller);
   const [dragStore] = useState(createDragStore);
+  useImperativeHandle(dropTarget, () => ({
+    gesture,
+    store: dragStore,
+    timelineStart: start,
+    pxPerMinute: PX_PER_MINUTE,
+  }));
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
   const content = useRef<HTMLDivElement>(null);

@@ -16,7 +16,14 @@ import {
   type CalendarDay,
   type CalendarItem,
 } from "@/modules/events/domain";
-import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import {
+  TaskIdSchema,
+  type Instant,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { makeTask } from "../unit/fixtures";
 
 const NY = "America/New_York" as TimeZoneId;
 const TODAY = "2026-12-07" as LocalDate; // a Monday
@@ -49,7 +56,11 @@ const emptyDays = (from: LocalDate, count: number): CalendarDay[] =>
     due: [],
   }));
 
-function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () => {}) {
+function renderWeek(
+  start: LocalDate,
+  edit: (days: CalendarDay[]) => void = () => {},
+  needsTime: Task[] = [],
+) {
   const days = emptyDays(start, 7);
   edit(days);
   return render(
@@ -59,6 +70,7 @@ function renderWeek(start: LocalDate, edit: (days: CalendarDay[]) => void = () =
         today={TODAY}
         now={Date.now()}
         days={days}
+        tasks={{ needsTime, asOf: 0 }}
         areas={[]}
         asOf={0}
         zone={NY}
@@ -201,5 +213,44 @@ describe("MonthView", () => {
     expect(within(cell).getByRole("button", { name: "Exam 3" })).toBeInTheDocument();
     expect(within(cell).queryByText("Exam 4")).toBeNull();
     expect(within(cell).getByText("2 more")).toBeInTheDocument();
+  });
+});
+
+describe("Week's tray", () => {
+  const task = (n: number, title: string, estimateMinutes: number | null = null) =>
+    makeTask({
+      id: TaskIdSchema.parse(`00000000-0000-4000-8000-00000000000${n}`),
+      title,
+      estimateMinutes,
+    });
+
+  it("shows a chip per task that needs a time", () => {
+    renderWeek(TODAY, undefined, [task(1, "Buy groceries", 30), task(2, "Write essay")]);
+    expect(screen.getByText("Needs a time, drag onto a day:")).toBeInTheDocument();
+    const chip = screen.getByRole("button", { name: "Buy groceries, 30 min" });
+    expect(chip).toHaveTextContent("Buy groceries30 min");
+    expect(screen.getByRole("button", { name: "Write essay, 1h" })).toBeInTheDocument();
+  });
+
+  it("past six chips, +N more opens the Inbox", () => {
+    renderWeek(
+      TODAY,
+      undefined,
+      Array.from({ length: 8 }, (_, i) => task(i + 1, `Task ${i + 1}`)),
+    );
+    expect(screen.getByRole("button", { name: "Task 6, 1h" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Task 7, 1h" })).toBeNull();
+    expect(screen.getByRole("link", { name: "+2 more" })).toHaveAttribute("href", "/inbox");
+  });
+
+  it("says so when the Inbox is empty", () => {
+    renderWeek(TODAY);
+    expect(screen.getByText("Everything in your Inbox has a time.")).toBeInTheDocument();
+  });
+
+  it("a chip click opens its task card", () => {
+    renderWeek(TODAY, undefined, [task(1, "Buy groceries", 30)]);
+    fireEvent.click(screen.getByRole("button", { name: "Buy groceries, 30 min" }));
+    expect(screen.getByRole("dialog", { name: "Edit task" })).toBeInTheDocument();
   });
 });

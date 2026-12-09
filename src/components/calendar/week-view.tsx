@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import {
   addDays,
@@ -10,7 +11,10 @@ import {
   type CalendarDay,
 } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
-import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import { canonicalInstant, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { InboxTray } from "@/components/tasks/inbox-tray";
+import { DropTargetContext, type DropTarget } from "@/components/tasks/use-list-drag";
 import { EventCard } from "@/components/editor/event-card";
 import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { CalendarHeader } from "./calendar-header";
@@ -26,12 +30,16 @@ import { WindowNotes } from "./window-notes";
 const weekdayOf = (date: LocalDate) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(Date.parse(date));
 
-/** Week: seven days as a grid with an all-day and Due row; blocks open the card. */
+/**
+ * Week: seven days as a grid with an all-day and Due row, the Inbox's tray above it (its chips drag
+ * onto a day); blocks open the card.
+ */
 export function WeekView({
   start,
   today,
   now,
   days: serverDays,
+  tasks,
   areas,
   asOf,
   zone,
@@ -43,6 +51,8 @@ export function WeekView({
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
   days: readonly CalendarDay[];
+  /** loadTaskList: the Inbox's tasks, read at `asOf`. */
+  tasks: { needsTime: readonly Task[]; asOf: number };
   areas: readonly LifeArea[];
   /** When the server read `days` (loadCalendar): saves up to then are in them. */
   asOf: number;
@@ -61,6 +71,7 @@ export function WeekView({
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const weekHref = (first: LocalDate) => `/week?start=${first}`;
   const showingToday = days.some((d) => d.date === today);
+  const dropTarget = useRef<DropTarget>(null);
 
   return (
     <NowProvider now={now}>
@@ -88,6 +99,16 @@ export function WeekView({
           }
         />
         <WindowNotes notes={windowNotes} currentYear={year} />
+        <DropTargetContext.Provider value={dropTarget}>
+          <InboxTray
+            tasks={tasks.needsTime}
+            asOf={tasks.asOf}
+            now={canonicalInstant(now)}
+            zone={zone}
+            timeFormat={timeFormat}
+            areas={areas}
+          />
+        </DropTargetContext.Provider>
         <div className="overflow-hidden rounded-[10px] border bg-card">
           <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]">
             <span />
@@ -137,6 +158,7 @@ export function WeekView({
             timeFormat={timeFormat}
             areaColors={areaColors}
             areaNames={areaNames}
+            dropTarget={dropTarget}
           />
         </div>
       </div>

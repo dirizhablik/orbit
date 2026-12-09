@@ -4,7 +4,7 @@ import { MonthView } from "@/components/calendar/month-grid";
 import { WeekView } from "@/components/calendar/week-view";
 import { addDays, monthGridRange, parseMonthParam, parseWeekParam } from "@/modules/events/domain";
 import { InstantSchema, LocalDateSchema, localDateAt } from "@/modules/shared/domain";
-import { loadCalendar, loadProfileOrSignIn } from "../data";
+import { loadCalendar, loadProfileOrSignIn, loadTaskList } from "../data";
 
 export const metadata: Metadata = { title: "Week" };
 
@@ -45,13 +45,17 @@ export default async function WeekPage({
   }
 
   const start = parseWeekParam(one(params.start), today, weekStartsOn);
-  const view = await loadCalendar({ from: start, to: addDays(start, 7) }, now);
+  const [view, tasks] = await Promise.all([
+    loadCalendar({ from: start, to: addDays(start, 7) }, now),
+    loadTaskList(now),
+  ]);
   return (
     <WeekView
       start={start}
       today={today}
       now={nowMs}
       days={view.days}
+      tasks={tasks}
       areas={view.areas}
       asOf={view.asOf}
       zone={zone}

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { NO_AREA_COLOR } from "@/components/calendar/color";
 import type { TimeFormat } from "@/components/calendar/format";
 import { useEditor } from "@/components/editor/editor-provider";
@@ -10,9 +10,23 @@ import type { Instant, TimeZoneId } from "@/modules/shared/domain";
 import { missedStart, taskAreaId, taskLength, type Task } from "@/modules/tasks/domain";
 import { dueText, lengthText, whenText } from "./format";
 
+/** The dotted handle of a row or chip that drags onto the timeline. */
+export function Grip({ label, className }: { label?: string; className?: string }) {
+  return (
+    <span
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
+      className={cn(
+        "h-[15px] w-2.5 flex-none cursor-grab touch-none bg-[radial-gradient(circle,var(--faint)_1.2px,transparent_1.5px)] bg-[length:5px_5px]",
+        className,
+      )}
+    />
+  );
+}
+
 /**
  * One task in a list: check circle, area dot, title, length, due and missed notes, then `children`
- * (the list's own slot and buttons). A click anywhere but another button opens the task.
+ * (the list's own slot and buttons). A click anywhere but another button opens the task. Given
+ * `onDrag`, a grip comes first and a press on the row starts a drag onto the timeline.
  */
 export function TaskRow({
   task,
@@ -22,6 +36,7 @@ export function TaskRow({
   areas,
   onOpen,
   className,
+  onDrag,
   children,
 }: {
   task: Task;
@@ -31,6 +46,7 @@ export function TaskRow({
   areas: readonly LifeArea[];
   onOpen(task: Task, from: HTMLElement): void;
   className?: string;
+  onDrag?(event: PointerEvent<HTMLElement>, color: string): void;
   children?: ReactNode;
 }) {
   const { taskOp } = useEditor();
@@ -43,11 +59,14 @@ export function TaskRow({
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest("button")) onOpen(task, e.currentTarget);
       }}
+      onPointerDown={onDrag && ((e) => onDrag(e, color))}
       className={cn(
         "grid cursor-pointer items-center gap-2.5 rounded border-b px-1.5 py-[11px] hover:bg-muted",
+        onDrag && "select-none [-webkit-touch-callout:none]",
         className,
       )}
     >
+      {onDrag && <Grip label={`Drag ${task.title} onto the calendar`} />}
       <button
         type="button"
         aria-label={`Done: ${task.title}`}

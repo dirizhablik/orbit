@@ -74,7 +74,12 @@ function fakeActions() {
 }
 
 const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], asOf: 0, zone: NY };
-const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
+const common = {
+  ...view,
+  timeFormat: "12h",
+  windowNotes: { before: null, after: null },
+  tasks: { needsTime: [], slots: {}, canvas: [], asOf: 0 },
+} as const;
 
 /** Today: 1 px a minute from 8am; the scroller spans y 0 to `height`, the hours scroll under it. */
 function renderToday(
@@ -90,7 +95,7 @@ function renderToday(
         date={date}
         day={{ date, allDay: [], timed, due: [] }}
         nextDay={{ date: addDays(date, 1), allDay: [], timed: tomorrow, due: [] }}
-        dueItems={[]}
+        dueDays={[]}
         showDue={false}
         {...common}
       />
@@ -753,7 +758,7 @@ describe("Scroll after a drop", () => {
         <TodayView
           date={date}
           day={{ date, allDay: [], timed: items, due: [] }}
-          dueItems={[]}
+          dueDays={[]}
           showDue={false}
           {...common}
         />
@@ -788,7 +793,7 @@ describe("Scroll after a drop", () => {
         <TodayView
           date={DATE}
           day={{ date: DATE, allDay: [], timed: items, due: [] }}
-          dueItems={[]}
+          dueDays={[]}
           showDue={false}
           {...common}
         />

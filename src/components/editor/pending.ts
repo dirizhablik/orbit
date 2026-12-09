@@ -217,17 +217,29 @@ export interface Pending {
   updated: Map<string, EventPatch>;
   deleted: Set<string>;
   created: CalendarItem[];
+  /** Tasks being scheduled, and their new start: a Due row reads "Working on it" at once. */
+  scheduled: Map<TaskId, Instant>;
+  /** Tasks being set done or deleted: their Due rows leave. */
+  closed: Set<TaskId>;
 }
 
 export function pendingOf(saves: readonly Save[]): Pending {
-  const pending: Pending = { updated: new Map(), deleted: new Set(), created: [] };
+  const pending: Pending = {
+    updated: new Map(),
+    deleted: new Set(),
+    created: [],
+    scheduled: new Map(),
+    closed: new Set(),
+  };
   for (const s of saves) {
+    if (closes(s) && s.taskId) pending.closed.add(s.taskId);
     if (s.op === "update") {
       pending.updated.set(s.item.key, { ...pending.updated.get(s.item.key), ...s.input.patch });
     } else if (s.op === "delete") pending.deleted.add(s.item.key);
     else if (s.op === "create") pending.created.push(s.item);
     else if (s.op === "schedule") {
       pending.created.push(s.item);
+      pending.scheduled.set(s.input.taskId, s.input.start);
       if (s.replaces) pending.deleted.add(s.replaces);
     }
   }
@@ -249,8 +261,8 @@ export function applyPending(
   pending: Pending,
   zone: TimeZoneId,
 ): CalendarDay[] {
-  const { updated, deleted, created } = pending;
-  if (updated.size === 0 && deleted.size === 0 && created.length === 0)
+  const { updated, deleted, created, scheduled, closed } = pending;
+  if (updated.size + deleted.size + created.length + scheduled.size + closed.size === 0)
     return days as CalendarDay[];
   const server = new Map(
     days.flatMap((day) => [...day.allDay, ...day.timed]).map((i) => [i.key, i]),
@@ -271,6 +283,13 @@ export function applyPending(
       ...day,
       allDay: day.allDay.filter((item) => !gone(item)),
       timed: day.timed.filter((item) => !gone(item)),
+      due: day.due.flatMap((item) => {
+        const { task } = item;
+        if (!task) return [item];
+        if (closed.has(task.id)) return [];
+        const at = scheduled.get(task.id);
+        return at ? [{ ...item, task: { ...task, blockStart: at, missed: false } }] : [item];
+      }),
     };
     for (const item of added) {
       const t = item.timing;
@@ -297,11 +316,15 @@ export function hiddenTasksOf(saves: readonly Save[]): Set<TaskId> {
   const hidden = new Set<TaskId>();
   for (const s of saves) {
     if (s.op === "schedule") hidden.add(s.input.taskId);
-    const leaves =
-      s.op === "task" &&
-      (s.action === "deleteTask" ||
-        (s.action === "setTaskDone" && "done" in s.input && s.input.done));
-    if (leaves && s.taskId) hidden.add(s.taskId);
+    if (closes(s) && s.taskId) hidden.add(s.taskId);
   }
   return hidden;
+}
+
+/** A delete, or a done check: the task is closed once it saves. */
+function closes(s: Save): s is Extract<Save, { op: "task" }> {
+  return (
+    s.op === "task" &&
+    (s.action === "deleteTask" || (s.action === "setTaskDone" && "done" in s.input && s.input.done))
+  );
 }

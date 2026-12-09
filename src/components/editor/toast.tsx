@@ -3,7 +3,10 @@
 import { useEffect, useEffectEvent } from "react";
 
 export type ToastState =
-  { kind: "failed" } | { kind: "undoFailed" } | { kind: "done"; id: number; text: string } | null;
+  | { kind: "failed" }
+  | { kind: "undoFailed" }
+  | { kind: "done" | "notice"; id: number; text: string }
+  | null;
 
 const HIDE_AFTER_MS = 6000;
 const button = "font-semibold underline underline-offset-3";
@@ -25,7 +28,7 @@ export function Toast({
   onRetry: () => void;
   onDismiss: () => void;
 }) {
-  const doneId = toast?.kind === "done" ? toast.id : null;
+  const doneId = toast && "id" in toast ? toast.id : null;
   const hide = useEffectEvent(onHide);
   useEffect(() => {
     if (doneId === null) return;
@@ -58,6 +61,8 @@ export function Toast({
                 Dismiss
               </button>
             </>
+          ) : toast.kind === "notice" ? (
+            <span>{toast.text}</span>
           ) : (
             <>
               <span>{toast.text}</span>

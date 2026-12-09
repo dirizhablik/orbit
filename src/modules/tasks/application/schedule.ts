@@ -98,12 +98,20 @@ function busyRanges(days: readonly CalendarDay[]): InstantRange[] {
   return [...seen.values()];
 }
 
-/** The Inbox: Orbit tasks that need a time, and a suggested slot for them and for Canvas tasks. */
+/**
+ * The Inbox: Orbit tasks that need a time, and a suggested slot for them and for Canvas tasks;
+ * `canvas` is every open Canvas task, for the Due rows' cards and Schedule.
+ */
 export async function getTaskList(
   actor: Actor | null,
   now: Instant,
   deps: TaskDeps & Pick<IntegrationDeps, "sources" | "items" | "events">,
-): Promise<{ needsTime: Task[]; slots: Record<TaskId, Instant | null>; count: number }> {
+): Promise<{
+  needsTime: Task[];
+  slots: Record<TaskId, Instant | null>;
+  canvas: Task[];
+  count: number;
+}> {
   const { userId } = requireActor(actor);
   const { timeZone: zone } = await getProfile(actor, deps);
   const from = localDateAt(Date.parse(now), zone) as LocalDate;
@@ -126,6 +134,7 @@ export async function getTaskList(
       TaskId,
       Instant | null
     >,
+    canvas: open.filter((t) => t.source === "canvas"),
     count: orbit.length,
   };
 }

@@ -63,14 +63,19 @@ function fakeActions() {
 }
 
 const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], asOf: 0, zone: NY };
-const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
+const common = {
+  ...view,
+  timeFormat: "12h",
+  windowNotes: { before: null, after: null },
+  tasks: { needsTime: [], slots: {}, canvas: [], asOf: 0 },
+} as const;
 
 function renderToday(items: CalendarItem[] = []) {
   const actions = fakeActions();
   const day: CalendarDay = { date: DATE, allDay: [], timed: items, due: [] };
   render(
     <EditorProvider actions={actions}>
-      <TodayView date={DATE} day={day} dueItems={[]} showDue={false} {...common} />
+      <TodayView date={DATE} day={day} dueDays={[]} showDue={false} {...common} />
     </EditorProvider>,
   );
   return { actions };

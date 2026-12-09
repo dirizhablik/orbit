@@ -217,6 +217,7 @@ describe("getTaskList", () => {
     });
     const list = await getTaskList(actor, NOW, deps);
     expect(list.needsTime.map((t) => t.id)).toEqual([T1]);
+    expect(list.canvas.map((t) => t.id)).toEqual([T2]);
     expect(Date.parse(list.slots[T2]!)).toBeGreaterThan(Date.parse(list.slots[T1]!));
   });
 });

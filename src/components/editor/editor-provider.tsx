@@ -139,6 +139,8 @@ export interface Editor {
     taskId: TaskId | null,
     text: string,
   ): void;
+  /** A toast with no Undo, for something refused ("That runs past midnight."). */
+  notify(text: string): void;
   /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
   hiddenTasks: ReadonlySet<TaskId>;
   zone: TimeZoneId;
@@ -210,6 +212,7 @@ export function EditorProvider({
 }) {
   const [view, setView] = useState<ViewContext>({ zone: "UTC" as TimeZoneId, areas: [] });
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
@@ -477,6 +480,10 @@ export function EditorProvider({
     taskOp(action, input, taskId, text) {
       start({ op: "task", action, input, taskId, text, item: null });
     },
+    notify(text) {
+      dispatch({ type: "hide" }); // the older success's Undo goes with its toast
+      setNotice({ id: ++ids.current, text });
+    },
     hiddenTasks,
     zone,
     areas,
@@ -518,14 +525,19 @@ export function EditorProvider({
             ? { kind: "failed" }
             : state.undoFailed
               ? { kind: "undoFailed" }
-              : done && { kind: "done", id: done.id, text: done.text }
+              : done
+                ? { kind: "done", id: done.id, text: done.text }
+                : notice && { kind: "notice", ...notice }
         }
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
           start({ op: "undo", input: done.undo, item: null, key: done.key });
         }}
-        onHide={() => dispatch({ type: "hide" })}
+        onHide={() => {
+          setNotice(null);
+          dispatch({ type: "hide" });
+        }}
         onRetry={() => void retry()}
         onDismiss={() => dispatch({ type: "dismiss" })}
       />

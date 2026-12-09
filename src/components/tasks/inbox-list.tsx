@@ -5,10 +5,11 @@ import type { TimeFormat } from "@/components/calendar/format";
 import { useEditor, useEditorContext, useTaskList } from "@/components/editor/editor-provider";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { Instant, TaskId, TimeZoneId } from "@/modules/shared/domain";
-import { missedStart, taskAreaId, taskLength, type Task } from "@/modules/tasks/domain";
+import { taskAreaId, type Task } from "@/modules/tasks/domain";
 import { whenText } from "./format";
 import { TaskCard } from "./task-card";
 import { TaskRow } from "./task-row";
+import { schedulable } from "./use-list-drag";
 
 /** The Inbox: every task that needs a time, most urgent first, each with a suggested free slot. */
 export function InboxList({
@@ -47,7 +48,7 @@ export function InboxList({
         {list.map((task) => {
           const slot = slots[task.id] ?? null;
           const when = slot && whenText(slot, now, zone, timeFormat);
-          const block = missedStart(task, now) !== null ? task.block : null;
+          const s = schedulable(task, taskAreaId(task, null, areas), now);
           return (
             <TaskRow
               key={task.id}
@@ -66,17 +67,7 @@ export function InboxList({
                 <button
                   type="button"
                   onClick={() =>
-                    schedule(
-                      {
-                        id: task.id,
-                        title: task.title,
-                        lifeAreaId: taskAreaId(task, null, areas),
-                        minutes: taskLength(task),
-                      },
-                      slot,
-                      `Scheduled: ${task.title}, ${when}`,
-                      block ? `event:${block.eventId}` : undefined,
-                    )
+                    schedule(s.task, slot, `Scheduled: ${task.title}, ${when}`, s.replaces)
                   }
                   className="rounded-md border bg-card px-2.5 py-1 text-[13px] font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 >
