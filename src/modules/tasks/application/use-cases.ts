@@ -37,6 +37,34 @@ async function load(userId: UserId, id: TaskId, deps: TaskDeps): Promise<Task> {
   return task;
 }
 
+/** Canvas owns the title and due date (a sync would overwrite them); an area must be the user's. */
+async function checkChanges(
+  userId: UserId,
+  task: Task,
+  changes: Partial<TaskFields>,
+  allowArchived: boolean,
+  deps: TaskDeps,
+): Promise<void> {
+  if (task.source === "canvas" && (changes.title !== undefined || changes.due !== undefined)) {
+    throw invalid("Canvas owns this task's title and due date");
+  }
+  await checkArea(userId, changes.lifeAreaId, allowArchived, deps);
+}
+
+/** An Undo may bring back an archived area; a new choice may not. */
+async function checkArea(
+  userId: UserId,
+  areaId: TaskFields["lifeAreaId"] | undefined,
+  allowArchived: boolean,
+  deps: TaskDeps,
+): Promise<void> {
+  if (!areaId) return;
+  const areas = await deps.areas.list(userId);
+  if (!areas.some((a) => a.id === areaId && (allowArchived || a.archivedAt === null))) {
+    throw invalid("Unknown area");
+  }
+}
+
 /** Only an Orbit task with no block can be deleted (unschedule it first). */
 const deletable = (task: Task) => task.source === "orbit" && task.block === null;
 
@@ -70,16 +98,7 @@ export async function updateTask(
   const { userId } = requireActor(actor);
   const { taskId, patch } = parse(UpdateSchema, input, "task update");
   const task = await load(userId, taskId, deps);
-  // Canvas owns the title and the due date; a sync would overwrite them.
-  if (task.source === "canvas" && (patch.title !== undefined || patch.due !== undefined)) {
-    throw invalid("Canvas owns this task's title and due date");
-  }
-  if (patch.lifeAreaId) {
-    const areas = await deps.areas.list(userId);
-    if (!areas.some((a) => a.id === patch.lifeAreaId && a.archivedAt === null)) {
-      throw invalid("Unknown area");
-    }
-  }
+  await checkChanges(userId, task, patch, false, deps);
   const keys = (Object.keys(patch) as (keyof TaskFields)[]).filter((k) => patch[k] !== undefined);
   const old = Object.fromEntries(keys.map((k) => [k, task[k]])) as Partial<TaskFields>;
   await deps.tasks.update(userId, taskId, patch);
@@ -127,7 +146,14 @@ export async function undoTask(actor: Actor | null, input: unknown, deps: TaskDe
   const { userId } = requireActor(actor);
   const undo = parse(TaskUndoSchema, input, "undo");
   if (undo.kind === "task_restore") {
-    await deps.tasks.insert(userId, { ...undo.task, source: "orbit" });
+    await checkArea(userId, undo.task.lifeAreaId, true, deps);
+    try {
+      await deps.tasks.insert(userId, { ...undo.task, source: "orbit" });
+    } catch (e) {
+      // Don't tell a forged payload that the id exists.
+      if (e instanceof DomainError && e.code === "conflict") throw invalid("Can't restore");
+      throw e;
+    }
     return;
   }
   const task = await load(userId, undo.taskId, deps);
@@ -135,6 +161,7 @@ export async function undoTask(actor: Actor | null, input: unknown, deps: TaskDe
     if (!deletable(task)) throw invalid("This task can't be deleted");
     await deps.tasks.remove(userId, undo.taskId);
   } else if (undo.kind === "task_patch") {
+    await checkChanges(userId, task, undo.fields, true, deps);
     await deps.tasks.update(userId, undo.taskId, undo.fields);
   } else {
     await deps.tasks.update(userId, undo.taskId, {

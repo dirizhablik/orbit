@@ -38,6 +38,8 @@ export const TaskBlockSchema = z.object({
 });
 export type TaskBlock = z.infer<typeof TaskBlockSchema>;
 
+export const TaskTitleSchema = z.string().trim().min(1).max(500);
+
 const EstimateSchema = z.number().int().min(15).max(480).multipleOf(15);
 
 export const TaskSchema = z.object({
@@ -135,7 +137,7 @@ const DuePatchSchema = z.object({
 
 export const TaskPatchSchema = z
   .strictObject({
-    title: z.string().trim().min(1).max(500),
+    title: TaskTitleSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
     estimateMinutes: EstimateSchema,
     due: DuePatchSchema.nullable(),
@@ -146,7 +148,7 @@ export type TaskPatch = z.infer<typeof TaskPatchSchema>;
 
 /** The stored shape of the patchable fields (what an Undo puts back). */
 export const TaskFieldsSchema = z.strictObject({
-  title: z.string(),
+  title: TaskTitleSchema,
   lifeAreaId: LifeAreaIdSchema.nullable(),
   estimateMinutes: EstimateSchema.nullable(),
   due: TaskDeadlineSchema.nullable(),
@@ -154,25 +156,34 @@ export const TaskFieldsSchema = z.strictObject({
 export type TaskFields = z.infer<typeof TaskFieldsSchema>;
 
 /** An Orbit task's own columns, enough to bring a deleted task back. */
-export const RestorableTaskSchema = z.strictObject({
-  id: TaskIdSchema,
-  title: z.string(),
-  lifeAreaId: LifeAreaIdSchema.nullable(),
-  estimateMinutes: EstimateSchema.nullable(),
-  due: TaskDeadlineSchema.nullable(),
-  status: TaskStatusSchema,
-  completedAt: InstantSchema.nullable(),
-  createdAt: InstantSchema,
-});
+/** Done exactly when it has a completion time. */
+const consistent = (t: { status: string; completedAt: unknown }) =>
+  (t.status === "done") === (t.completedAt !== null);
+const INCONSISTENT = { message: "status and completedAt disagree" };
+
+export const RestorableTaskSchema = z
+  .strictObject({
+    id: TaskIdSchema,
+    title: TaskTitleSchema,
+    lifeAreaId: LifeAreaIdSchema.nullable(),
+    estimateMinutes: EstimateSchema.nullable(),
+    due: TaskDeadlineSchema.nullable(),
+    status: TaskStatusSchema,
+    completedAt: InstantSchema.nullable(),
+    createdAt: InstantSchema,
+  })
+  .refine(consistent, INCONSISTENT);
 export type RestorableTask = z.infer<typeof RestorableTaskSchema>;
 
 export const TaskUndoSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("task_status"),
-    taskId: TaskIdSchema,
-    status: z.enum(["todo", "done"]),
-    completedAt: InstantSchema.nullable(),
-  }),
+  z
+    .strictObject({
+      kind: z.literal("task_status"),
+      taskId: TaskIdSchema,
+      status: z.enum(["todo", "done"]),
+      completedAt: InstantSchema.nullable(),
+    })
+    .refine(consistent, INCONSISTENT),
   z.strictObject({
     kind: z.literal("task_patch"),
     taskId: TaskIdSchema,

@@ -195,4 +195,52 @@ describe("undoTask", () => {
       "validation_failed",
     );
   });
+
+  it("refuses a forged patch Undo on a Canvas task", async () => {
+    seed({ source: "canvas" });
+    const forged = { kind: "task_patch", taskId: MINE, fields: { title: "Hacked" } };
+    expect(await code(undoTask(actor, forged, deps))).toBe("validation_failed");
+    expect(stored()?.title).toBe("Draft essay");
+  });
+
+  it("refuses another user's area in a patch or restore Undo, allows an archived one", async () => {
+    seed();
+    const patch = { kind: "task_patch", taskId: MINE, fields: { lifeAreaId: OTHER.id } };
+    expect(await code(undoTask(actor, patch, deps))).toBe("validation_failed");
+    const task = {
+      id: BOBS,
+      title: "T",
+      lifeAreaId: OTHER.id,
+      estimateMinutes: null,
+      due: null,
+      status: "todo",
+      completedAt: null,
+      createdAt: NOW,
+    };
+    expect(await code(undoTask(actor, { kind: "task_restore", task }, deps))).toBe(
+      "validation_failed",
+    );
+    const own = { kind: "task_patch", taskId: MINE, fields: { lifeAreaId: ARCHIVED.id } };
+    expect(await code(undoTask(actor, own, deps))).toBeNull();
+  });
+
+  it("refuses restoring an id that exists, as validation_failed", async () => {
+    seed();
+    const task = { ...makeTask({ id: MINE }), source: undefined };
+    const { source: _s, calendarSourceId: _c, externalId: _e, block: _b, ...rest } = task;
+    expect(await code(undoTask(actor, { kind: "task_restore", task: rest }, deps))).toBe(
+      "validation_failed",
+    );
+  });
+
+  it("refuses forged Undo payloads: empty title, status and completedAt that disagree", async () => {
+    seed();
+    const bad = [
+      { kind: "task_patch", taskId: MINE, fields: { title: "  " } },
+      { kind: "task_status", taskId: MINE, status: "done", completedAt: null },
+      { kind: "task_status", taskId: MINE, status: "todo", completedAt: NOW },
+    ];
+    for (const undo of bad)
+      expect(await code(undoTask(actor, undo, deps))).toBe("validation_failed");
+  });
 });

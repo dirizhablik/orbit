@@ -155,3 +155,15 @@ describe("schemas", () => {
     expect(TaskUndoSchema.safeParse({ ...base, extra: 1 }).success).toBe(false);
   });
 });
+
+describe("TaskUndoSchema bounds", () => {
+  const id = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+  it("rejects a blank title and a status that disagrees with completedAt", () => {
+    const parse = (u: unknown) => TaskUndoSchema.safeParse(u).success;
+    expect(parse({ kind: "task_patch", taskId: id, fields: { title: " " } })).toBe(false);
+    expect(parse({ kind: "task_patch", taskId: id, fields: { title: "ok" } })).toBe(true);
+    expect(parse({ kind: "task_status", taskId: id, status: "done", completedAt: null })).toBe(
+      false,
+    );
+  });
+});
