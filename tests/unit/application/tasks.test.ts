@@ -16,6 +16,7 @@ import {
   FakeTaskRepository,
   USER_ID,
 } from "./fakes";
+import { FakeEventRepository } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
 const NOW = instant("2026-12-09T15:00:00Z");
@@ -31,14 +32,14 @@ const ARCHIVED = makeArea({
 const MINE = TaskIdSchema.parse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
 const BOBS = TaskIdSchema.parse("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a");
 
-let deps: TaskDeps;
+let deps: TaskDeps & { events: FakeEventRepository };
 let tasks: FakeTaskRepository;
 
 beforeEach(() => {
   tasks = new FakeTaskRepository();
   const areas = new FakeLifeAreaRepository();
   areas.rows = [AREA, OTHER, ARCHIVED];
-  deps = { tasks, areas, profiles: new FakeProfileRepository() };
+  deps = { tasks, areas, profiles: new FakeProfileRepository(), events: new FakeEventRepository() };
 });
 
 const seed = (overrides: Parameters<typeof makeTask>[0] = {}, ownerId = USER_ID) =>

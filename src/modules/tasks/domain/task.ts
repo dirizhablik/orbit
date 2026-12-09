@@ -195,5 +195,11 @@ export const TaskUndoSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("task_delete"), taskId: TaskIdSchema }),
   z.strictObject({ kind: z.literal("task_restore"), task: RestorableTaskSchema }),
+  /** An add-bar task with its block: deletes the block, then the task. */
+  z.strictObject({
+    kind: z.literal("task_add_scheduled"),
+    taskId: TaskIdSchema,
+    eventId: EventIdSchema,
+  }),
 ]);
 export type TaskUndo = z.infer<typeof TaskUndoSchema>;

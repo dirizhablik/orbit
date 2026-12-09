@@ -9,8 +9,10 @@ import {
   TaskIdSchema,
   canonicalInstant,
   type EventId,
+  type Instant,
   type TaskId,
 } from "@/modules/shared/domain";
+import { addFromBar, planAdd, type AddPlan } from "@/modules/tasks/application/add-from-bar";
 import { scheduleTask } from "@/modules/tasks/application/schedule";
 import type { Undo } from "@/modules/events/domain";
 import {
@@ -20,7 +22,7 @@ import {
   undoTask,
   updateTask,
 } from "@/modules/tasks/application/use-cases";
-import type { TaskUndo } from "@/modules/tasks/domain";
+import { AddDraftSchema, type TaskUndo } from "@/modules/tasks/domain";
 import type { ActionResult } from "./event-action";
 import { deps } from "./data";
 
@@ -30,6 +32,34 @@ export async function addTaskAction(
   input: unknown,
 ): Promise<ActionResult<{ id: TaskId; title: string; undo: TaskUndo }>> {
   return run("add", input, (actor, d) => addTask(actor, input, d, canonicalInstant(Date.now())));
+}
+
+/** Where Enter would put the add bar's draft; the draft is the browser's, so it is parsed here. */
+export async function previewAddAction(draft: unknown): Promise<ActionResult<AddPlan>> {
+  return run(
+    "preview_add",
+    draft,
+    async (actor, d) => {
+      const parsed = AddDraftSchema.safeParse(draft);
+      if (!parsed.success) throw new DomainError("validation_failed", "Invalid draft");
+      return planAdd(actor, parsed.data, canonicalInstant(Date.now()), d);
+    },
+    false,
+  );
+}
+
+export async function addFromBarAction(input: unknown): Promise<
+  ActionResult<{
+    id: TaskId;
+    title: string;
+    start: Instant | null;
+    eventId: EventId | null;
+    undo: TaskUndo;
+  }>
+> {
+  return run("add_from_bar", input, (actor, d) =>
+    addFromBar(actor, input, d, canonicalInstant(Date.now())),
+  );
 }
 
 export async function updateTaskAction(input: unknown): Promise<ActionResult<{ undo: TaskUndo }>> {
@@ -61,18 +91,22 @@ export async function undoTaskAction(input: unknown): Promise<ActionResult<objec
   });
 }
 
-/** Every error becomes `{ ok: false }`; the log carries ids and the code, never the input. */
+/**
+ * Every error becomes `{ ok: false }`; the log carries ids and the code, never the input.
+ * A read (`writes: false`) doesn't refresh the layout.
+ */
 async function run<T extends object>(
   op: string,
   input: unknown,
   operation: (actor: Actor | null, d: Deps) => Promise<T>,
+  writes = true,
 ): Promise<ActionResult<T>> {
   let actor: Actor | null = null;
   try {
     actor = await getActor();
     const result = await operation(actor, await deps());
     const savedAt = Date.now();
-    revalidatePath("/", "layout");
+    if (writes) revalidatePath("/", "layout");
     return { ok: true, savedAt, ...result };
   } catch (error) {
     const taskId = taskIdOf(input);

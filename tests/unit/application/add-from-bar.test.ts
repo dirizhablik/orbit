@@ -3,7 +3,8 @@ import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import { wallTimeToInstant } from "@/modules/events/domain";
 import type { Actor } from "@/modules/shared/application";
 import type { EventId, LocalDate, UserId } from "@/modules/shared/domain";
-import { planAdd } from "@/modules/tasks/application/add-from-bar";
+import { addFromBar, planAdd } from "@/modules/tasks/application/add-from-bar";
+import { undoTask } from "@/modules/tasks/application/use-cases";
 import { readAddText } from "@/modules/tasks/domain";
 import { BOB, instant, zone } from "../fixtures";
 import { FakeProfileRepository, FakeTaskRepository, newProfile, USER_ID } from "./fakes";
@@ -119,5 +120,148 @@ describe("planAdd", () => {
   it("ignores another user's events", async () => {
     event({ ownerId: BOB as UserId });
     expect(await plan("gym sunday 10am 1h")).toMatchObject({ overlaps: [] });
+  });
+});
+
+const add = (input: unknown) => addFromBar(actor, input, deps, NOW);
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (e: { code?: string }) => e.code,
+  );
+
+describe("addFromBar", () => {
+  it("adds a scheduled task with its linked block; one Undo removes both", async () => {
+    const result = await add({ text: "gym sunday 10am 1h" });
+    expect(result).toMatchObject({ title: "Gym", start: "2026-12-13T15:00:00Z" });
+    expect(deps.tasks.rows).toEqual([
+      expect.objectContaining({
+        id: result.id,
+        ownerId: USER_ID,
+        title: "Gym",
+        estimateMinutes: 60,
+        source: "orbit",
+      }),
+    ]);
+    expect(deps.events.rows).toEqual([
+      expect.objectContaining({
+        id: result.eventId,
+        ownerId: USER_ID,
+        taskId: result.id,
+        timing: expect.objectContaining({
+          start: "2026-12-13T15:00:00Z",
+          end: "2026-12-13T16:00:00Z",
+        }),
+      }),
+    ]);
+    expect(result.undo).toEqual({
+      kind: "task_add_scheduled",
+      taskId: result.id,
+      eventId: result.eventId,
+    });
+    await undoTask(actor, result.undo, deps);
+    expect(deps.tasks.rows).toEqual([]);
+    expect(deps.events.rows).toEqual([]);
+  });
+
+  it("adds a task with a date due and no block, with the Inbox Undo", async () => {
+    const result = await add({ text: "essay due friday" });
+    expect(result).toMatchObject({ title: "Essay", start: null, eventId: null });
+    expect(result.undo).toEqual({ kind: "task_delete", taskId: result.id });
+    expect(deps.tasks.rows[0]).toMatchObject({
+      due: { kind: "date", date: "2026-12-11", timeZone: NY },
+    });
+    expect(deps.events.rows).toEqual([]);
+  });
+
+  it("refuses a question and an empty or long text, writing nothing", async () => {
+    expect(await code(add({ text: "what should I do tonight?" }))).toBe("validation_failed");
+    expect(await code(add({ text: "   " }))).toBe("validation_failed");
+    expect(await code(add({ text: "x".repeat(501) }))).toBe("validation_failed");
+    expect(await code(add({ text: "gym", start: "tomorrow" }))).toBe("validation_failed");
+    expect(deps.tasks.rows).toEqual([]);
+  });
+
+  it("uses the browser's start when it is on the read day, even off the plan", async () => {
+    const result = await add({ text: "gym sunday 10am 1h", start: "2026-12-13T19:00:00Z" });
+    expect(result.start).toBe("2026-12-13T19:00:00Z");
+    expect(deps.events.rows[0]?.timing).toMatchObject({ start: "2026-12-13T19:00:00Z" });
+  });
+
+  it("plans again when the start is on another day or runs past midnight", async () => {
+    // Saturday 10am New York: not the read day.
+    const other = await add({ text: "gym sunday 10am 1h", start: "2026-12-12T15:00:00Z" });
+    expect(other.start).toBe("2026-12-13T15:00:00Z");
+    // Sunday 11:30pm New York for an hour: crosses into Monday.
+    const late = await add({ text: "read sunday 10am 1h", start: "2026-12-14T04:30:00Z" });
+    expect(late.start).toBe("2026-12-13T15:00:00Z");
+  });
+
+  it("reads the day in the profile zone, not the server's", async () => {
+    deps.profiles = new FakeProfileRepository(newProfile({ timeZone: zone("Asia/Tokyo") }));
+    // Sunday 1am in Tokyo (still Saturday in New York and UTC).
+    const result = await add({ text: "gym sunday 10am 1h", start: "2026-12-12T16:00:00Z" });
+    expect(result.start).toBe("2026-12-12T16:00:00Z");
+  });
+
+  it("ends the read day at its own midnight on the spring-forward date", async () => {
+    // 2027-03-14 in New York is 23 hours; midnight is 04:00Z.
+    const fits = await add({ text: "call mom mar 14", start: "2027-03-15T03:30:00Z" });
+    expect(fits.start).toBe("2027-03-15T03:30:00Z");
+    const over = await add({ text: "call dad mar 14", start: "2027-03-15T03:45:00Z" });
+    expect(over.start).toBe("2027-03-14T13:00:00Z");
+  });
+
+  it("ignores a start when nothing schedules", async () => {
+    const result = await add({ text: "call mom", start: "2026-12-13T15:00:00Z" });
+    expect(result).toMatchObject({ start: null, eventId: null });
+    expect(deps.events.rows).toEqual([]);
+  });
+
+  it("puts it in the Inbox when the day is full", async () => {
+    event({ start: "2026-12-13T00:00:00Z", end: "2026-12-14T12:00:00Z" });
+    const result = await add({ text: "gym sunday" });
+    expect(result).toMatchObject({ start: null, eventId: null, undo: { kind: "task_delete" } });
+    expect(deps.tasks.rows).toHaveLength(1);
+    expect(deps.events.rows).toHaveLength(1); // only the busy day
+  });
+
+  it("deletes the new task when the block can't be created", async () => {
+    const boom = new Error("insert failed");
+    deps.events.insert = async () => {
+      throw boom;
+    };
+    await expect(add({ text: "gym sunday 10am 1h" })).rejects.toBe(boom);
+    expect(deps.tasks.rows).toEqual([]);
+  });
+});
+
+describe("undoTask on task_add_scheduled", () => {
+  it("is Couldn't undo when the block or the task is gone", async () => {
+    const a = await add({ text: "gym sunday 10am 1h" });
+    deps.events.rows = [];
+    expect(await code(undoTask(actor, a.undo, deps))).toBe("not_found");
+    expect(deps.tasks.rows).toHaveLength(1);
+
+    const b = await add({ text: "run monday 10am" });
+    deps.tasks.rows = deps.tasks.rows.filter((t) => t.id !== b.id);
+    expect(await code(undoTask(actor, b.undo, deps))).toBe("not_found");
+  });
+
+  it("refuses an event that isn't the task's block, deleting nothing", async () => {
+    const a = await add({ text: "gym sunday 10am 1h" });
+    const b = await add({ text: "run monday 10am" });
+    const forged = { kind: "task_add_scheduled", taskId: a.id, eventId: b.eventId };
+    expect(await code(undoTask(actor, forged, deps))).toBe("not_found");
+    expect(deps.tasks.rows).toHaveLength(2);
+    expect(deps.events.rows).toHaveLength(2);
+  });
+
+  it("deletes nothing for another user", async () => {
+    const a = await add({ text: "gym sunday 10am 1h" });
+    const bob: Actor = { kind: "user", userId: BOB as UserId };
+    expect(await code(undoTask(bob, a.undo, deps))).toBe("not_found");
+    expect(deps.tasks.rows).toHaveLength(1);
+    expect(deps.events.rows).toHaveLength(1);
   });
 });
