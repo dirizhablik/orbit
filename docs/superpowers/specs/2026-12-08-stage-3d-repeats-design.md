@@ -113,7 +113,10 @@ The Stage 3 spec §5.2 rules, made exact:
     *(Amended during the build:)* re-keying is kept for time changes and daily/weekly day moves; a
     monthly or yearly day change is treated as a shape change, so its exceptions are dropped. A
     monthly or yearly move onto a day a month lacks (the 31st, Feb 29) rolls forward to the next month
-    (year) that has it.
+    (year) that has it. A weekly move across midnight moves the other weekdays by the same wall-clock
+    change (Mon/Wed/Fri at 11pm, Friday dragged to Saturday 12:30am: Mon/Wed/Sat at 12:30am), per
+    "only the dragged weekday". Exceptions re-key by the days dragged (from the rule date), whatever
+    the rule's week start; a rule every nth week keeps them in their own rule week.
   - A new repeat rule (or an All day switch) replaces the series' shape: exceptions are dropped
     (Stage 3 spec: "changing the days of the week removes them"). If the new rule doesn't produce the
     series' start date (Tuesday practice changed to Wednesdays), the start moves to the first date the
