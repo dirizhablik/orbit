@@ -2,14 +2,15 @@
 
 import { useEffect, useEffectEvent } from "react";
 
-export type ToastState = { kind: "failed" } | { kind: "done"; id: number; text: string } | null;
+export type ToastState =
+  { kind: "failed" } | { kind: "undoFailed" } | { kind: "done"; id: number; text: string } | null;
 
 const HIDE_AFTER_MS = 6000;
 const button = "font-semibold underline underline-offset-3";
 
 /**
  * One toast at a time, bottom centre (above the Add bar on phones). A success hides after 6 s;
- * a failure stays until Retry or Dismiss. The live region is always mounted so it is announced.
+ * a failure stays until Retry (a failed Undo has none) or Dismiss. The live region is always mounted so it is announced.
  */
 export function Toast({
   toast,
@@ -46,6 +47,13 @@ export function Toast({
               <button type="button" className={button} onClick={onRetry}>
                 Retry
               </button>
+              <button type="button" className={button} onClick={onDismiss}>
+                Dismiss
+              </button>
+            </>
+          ) : toast.kind === "undoFailed" ? (
+            <>
+              <span>Couldn&apos;t undo</span>
               <button type="button" className={button} onClick={onDismiss}>
                 Dismiss
               </button>

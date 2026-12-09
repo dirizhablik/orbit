@@ -7,7 +7,23 @@ import {
   type Scope,
   type Undo,
 } from "@/modules/events/domain";
-import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
+import {
+  localMidnightInstant,
+  rangesOverlap,
+  type Instant,
+  type TaskId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
+
+/** Each task action's input, as its server action takes it. */
+export interface TaskInputs {
+  addTask: { text: string };
+  updateTask: { taskId: TaskId; patch: TaskPatch };
+  setTaskDone: { taskId: TaskId; done: boolean };
+  deleteTask: { taskId: TaskId };
+}
+export type TaskAction = keyof TaskInputs;
 
 /**
  * One save: in flight, failed and waiting for Retry or Dismiss, or saved (`savedAt`, the server's
@@ -39,8 +55,28 @@ export type Save = {
     }
   /** `item` is the new event, shown until the server has it. */
   | { op: "create"; input: EventPatch; item: CalendarItem }
+  /**
+   * `item` is the task's new block, shown like a create until the server has it; `replaces` is a
+   * missed task's old block, hidden meanwhile.
+   */
+  | {
+      op: "schedule";
+      input: { taskId: TaskId; start: Instant };
+      item: CalendarItem;
+      replaces?: string;
+      text: string;
+    }
+  /** `taskId` is null for an add: no id until the server answers. */
+  | {
+      op: "task";
+      action: TaskAction;
+      input: TaskInputs[TaskAction];
+      taskId: TaskId | null;
+      text: string;
+      item: null;
+    }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
-  | { op: "undo"; input: Undo; item: null; key: string }
+  | { op: "undo"; input: Undo | TaskUndo; item: null; key: string }
 );
 
 /**
@@ -49,6 +85,8 @@ export type Save = {
  */
 export function keyOf(save: Save): string {
   if (save.op === "undo") return save.key;
+  if (save.op === "schedule") return `task:${save.input.taskId}`;
+  if (save.op === "task") return save.taskId ? `task:${save.taskId}` : `add:${save.id}`;
   const { key, repeat } = save.item;
   return repeat === null ? key : `series:${key.split(":")[1]}`;
 }
@@ -56,7 +94,9 @@ export function keyOf(save: Save): string {
 export interface Saves {
   saves: Save[];
   /** The last success's Undo; `key` is its item. */
-  done: { id: number; text: string; undo: Undo; key: string } | null;
+  done: { id: number; text: string; undo: Undo | TaskUndo; key: string } | null;
+  /** An Undo failed: "Couldn't undo" shows until dismissed or a newer success. */
+  undoFailed: boolean;
   /** The server's time when the newest days a view showed were read. */
   asOf: number;
 }
@@ -73,6 +113,8 @@ export type SaveEvent =
   /** A view shows server days read at `asOf`: saves written by then are in them. */
   | { type: "refreshed"; asOf: number }
   | { type: "fail"; id: number }
+  /** An Undo failed: nothing changed, so it is dropped, not kept for Retry. */
+  | { type: "undoFailed"; id: number }
   | { type: "dismiss" }
   | { type: "hide" };
 
@@ -113,6 +155,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
           ? saves.filter((s) => s.id !== event.id)
           : saves.map((s) => (s.id === event.id ? { ...s, savedAt: event.savedAt } : s)),
         done: failing || stale ? state.done : (event.done ?? state.done),
+        undoFailed: state.undoFailed && (failing || stale || event.done === null),
       };
     }
     case "refreshed": {
@@ -137,8 +180,15 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),
         done: null,
       };
+    case "undoFailed":
+      return {
+        ...state,
+        saves: saves.filter((s) => s.id !== event.id),
+        done: null,
+        undoFailed: true,
+      };
     case "dismiss":
-      return { ...state, saves: saves.filter((s) => !s.failed), done: null };
+      return { ...state, saves: saves.filter((s) => !s.failed), done: null, undoFailed: false };
     case "hide":
       return { ...state, done: null };
   }
@@ -176,6 +226,10 @@ export function pendingOf(saves: readonly Save[]): Pending {
       pending.updated.set(s.item.key, { ...pending.updated.get(s.item.key), ...s.input.patch });
     } else if (s.op === "delete") pending.deleted.add(s.item.key);
     else if (s.op === "create") pending.created.push(s.item);
+    else if (s.op === "schedule") {
+      pending.created.push(s.item);
+      if (s.replaces) pending.deleted.add(s.replaces);
+    }
   }
   return pending;
 }
@@ -237,3 +291,17 @@ export function applyPending(
 }
 
 const startOf = (item: CalendarItem) => (item.timing.kind === "timed" ? item.timing.start : "");
+
+/** Tasks a schedule, done or delete save is moving out of their list. */
+export function hiddenTasksOf(saves: readonly Save[]): Set<TaskId> {
+  const hidden = new Set<TaskId>();
+  for (const s of saves) {
+    if (s.op === "schedule") hidden.add(s.input.taskId);
+    const leaves =
+      s.op === "task" &&
+      (s.action === "deleteTask" ||
+        (s.action === "setTaskDone" && "done" in s.input && s.input.done));
+    if (leaves && s.taskId) hidden.add(s.taskId);
+  }
+  return hidden;
+}

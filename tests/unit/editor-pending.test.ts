@@ -86,7 +86,12 @@ describe("applyPending", () => {
 });
 
 describe("saves", () => {
-  const empty: Saves = { saves: [], done: null, asOf: Number.NEGATIVE_INFINITY };
+  const empty: Saves = {
+    saves: [],
+    done: null,
+    asOf: Number.NEGATIVE_INFINITY,
+    undoFailed: false,
+  };
   const update = (id: number, patch: EventPatch, of: CalendarItem = a): Save => ({
     id,
     failed: false,

@@ -63,6 +63,13 @@ function fakeActions() {
     update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    // Unused here: these views save no tasks.
+    addTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskDone: vi.fn(),
+    deleteTask: vi.fn(),
+    undoTask: vi.fn(),
+    schedule: vi.fn(),
   };
 }
 

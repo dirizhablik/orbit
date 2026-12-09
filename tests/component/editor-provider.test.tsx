@@ -3,7 +3,7 @@ import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarDay, CalendarItem, RepeatRule } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
-import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import type { Instant, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
 
 let search = "";
 let path = "/";
@@ -17,6 +17,7 @@ import {
   useEditor,
   useEditorContext,
   usePendingDays,
+  useTaskList,
 } from "@/components/editor/editor-provider";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -24,6 +25,15 @@ const AREAS: readonly LifeArea[] = [];
 const EVENT_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID_2 = "44444444-4444-4444-8444-444444444444";
 const UNDO = { kind: "patch", eventId: EVENT_ID, fields: { title: "Lecture" } } as const;
+const TASK_ID = "33333333-3333-4333-8333-333333333333" as TaskId;
+const BLOCK_ID = "55555555-5555-4555-8555-555555555555";
+const TASK_UNDO = {
+  kind: "task_status",
+  taskId: TASK_ID,
+  status: "todo",
+  completedAt: null,
+} as const;
+const LIST = [{ id: TASK_ID, title: "Buy groceries" }];
 
 const lecture: CalendarItem = {
   key: "event:1",
@@ -227,6 +237,23 @@ function fakeActions() {
     update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    addTask: vi.fn(async () => ({
+      ok: true as const,
+      savedAt: 0,
+      id: TASK_ID,
+      title: "Call mom",
+      undo: { kind: "task_delete" as const, taskId: TASK_ID },
+    })),
+    updateTask: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: TASK_UNDO as never })),
+    setTaskDone: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: TASK_UNDO as never })),
+    deleteTask: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: TASK_UNDO as never })),
+    undoTask: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    schedule: vi.fn(async () => ({
+      ok: true as const,
+      savedAt: 0,
+      id: BLOCK_ID as never,
+      undo: { kind: "delete" as const, eventId: BLOCK_ID as never },
+    })),
   };
 }
 
@@ -506,7 +533,7 @@ describe("EditorProvider", () => {
     expect(await screen.findByText("Event added")).toBeInTheDocument();
   });
 
-  it("a failed undo goes to the failure toast, and Retry resends it", async () => {
+  it("a failed undo says Couldn't undo, with no Retry; Dismiss hides it", async () => {
     const actions = fakeActions();
     actions.undo.mockResolvedValueOnce({ ok: false } as never);
     setup(actions);
@@ -515,10 +542,11 @@ describe("EditorProvider", () => {
     click("close");
     await screen.findByText("Event updated");
     click("Undo");
-    expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
-    click("Retry");
-    expect(actions.undo).toHaveBeenCalledTimes(2);
-    expect(actions.undo).toHaveBeenLastCalledWith(UNDO);
+    expect(await screen.findByText("Couldn't undo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    click("Dismiss");
+    expect(screen.queryByText("Couldn't undo")).not.toBeInTheDocument();
+    expect(actions.undo).toHaveBeenCalledTimes(1);
   });
 
   it("the success toast hides after about 6 seconds", async () => {
@@ -945,6 +973,207 @@ describe("EditorProvider", () => {
       await act(async () => second.resolve({ ok: true, savedAt: 0, undo: UNDO2 as never }));
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
       await waitFor(() => expect(actions.undo).toHaveBeenCalledWith(UNDO2));
+    });
+  });
+
+  describe("tasks", () => {
+    const schedule = vi.fn<(e: ReturnType<typeof useEditor>) => void>();
+    const groceries = { id: TASK_ID, title: "Buy groceries", lifeAreaId: null, minutes: 30 };
+
+    /** A task list and the calendar, as Today shows them. */
+    function TaskView({ asOf = 0 }: { asOf?: number }) {
+      useEditorContext(NY, AREAS);
+      const editor = useEditor();
+      const days = editor.withPending(DAYS);
+      const rows = useTaskList(LIST, asOf);
+      return (
+        <div>
+          <ul aria-label="calendar">
+            {days
+              .flatMap((d) => d.timed)
+              .map((i) => (
+                <li key={i.key}>{i.title}</li>
+              ))}
+          </ul>
+          <ul aria-label="tasks">
+            {rows.map((t) => (
+              <li key={t.id}>{t.title}</li>
+            ))}
+          </ul>
+          <button onClick={() => schedule(editor)}>schedule</button>
+          <button
+            onClick={() =>
+              editor.taskOp(
+                "setTaskDone",
+                { taskId: TASK_ID, done: true },
+                TASK_ID,
+                "Done: Buy groceries",
+              )
+            }
+          >
+            done
+          </button>
+          <button
+            onClick={() =>
+              editor.taskOp(
+                "updateTask",
+                { taskId: TASK_ID, patch: { title: "Buy milk" } },
+                TASK_ID,
+                "Task updated",
+              )
+            }
+          >
+            rename task
+          </button>
+          <button
+            onClick={() =>
+              editor.taskOp("addTask", { text: "Call mom" }, null, "Added to Inbox: Call mom")
+            }
+          >
+            add task
+          </button>
+        </div>
+      );
+    }
+    const renderTasks = (actions = fakeActions()) => {
+      const ui = (asOf: number) => (
+        <EditorProvider actions={actions}>
+          <TaskView asOf={asOf} />
+        </EditorProvider>
+      );
+      const result = render(ui(0));
+      return { actions, rerenderAt: (asOf: number) => result.rerender(ui(asOf)) };
+    };
+    const rows = () =>
+      Array.from(screen.getByRole("list", { name: "tasks" }).children).map((li) => li.textContent);
+
+    it("schedule draws the block at once; the toast has the given text; Undo sends the events Undo", async () => {
+      const actions = fakeActions();
+      const sent = deferred<Awaited<ReturnType<typeof actions.schedule>>>();
+      actions.schedule.mockReturnValueOnce(sent.promise);
+      schedule.mockImplementation((e) =>
+        e.schedule(groceries, T2.start, "Scheduled: Buy groceries, Wed 3:00pm"),
+      );
+      renderTasks(actions);
+      click("schedule");
+      expect(actions.schedule).toHaveBeenCalledWith({ taskId: TASK_ID, start: T2.start });
+      expect(titles()).toEqual(["Lecture", "Buy groceries"]);
+      expect(rows()).toEqual([]); // hidden while in flight
+      await act(async () =>
+        sent.resolve({
+          ok: true,
+          savedAt: 0,
+          id: BLOCK_ID as never,
+          undo: { kind: "delete", eventId: BLOCK_ID as never },
+        }),
+      );
+      expect(await screen.findByText("Scheduled: Buy groceries, Wed 3:00pm")).toBeInTheDocument();
+      click("Undo");
+      expect(actions.undo).toHaveBeenCalledWith({ kind: "delete", eventId: BLOCK_ID });
+      expect(actions.undoTask).not.toHaveBeenCalled();
+    });
+
+    it("the new block lasts the task's minutes", () => {
+      const actions = fakeActions();
+      actions.schedule.mockReturnValueOnce(new Promise(() => {}));
+      schedule.mockImplementation((e) => e.schedule(groceries, T2.start, "x"));
+      function Probe() {
+        const block = useEditor()
+          .withPending(DAYS)
+          .flatMap((d) => d.timed)
+          .find((i) => i.title === "Buy groceries");
+        return <p data-testid="block">{JSON.stringify(block ?? null)}</p>;
+      }
+      render(
+        <EditorProvider actions={actions}>
+          <TaskView />
+          <Probe />
+        </EditorProvider>,
+      );
+      click("schedule");
+      const shown = JSON.parse(screen.getByTestId("block").textContent!) as CalendarItem;
+      expect(shown.timing).toEqual({
+        kind: "timed",
+        start: T2.start,
+        end: "2026-12-09T20:30:00Z",
+      });
+      expect(shown.task).toEqual({
+        id: TASK_ID,
+        done: false,
+        blockStart: T2.start,
+        missed: false,
+      });
+    });
+
+    it("scheduling a missed task hides its old block and draws the new one", () => {
+      const actions = fakeActions();
+      actions.schedule.mockReturnValueOnce(new Promise(() => {}));
+      schedule.mockImplementation((e) => e.schedule(groceries, T2.start, "x", lecture.key));
+      renderTasks(actions);
+      click("schedule");
+      expect(titles()).toEqual(["Buy groceries"]);
+    });
+
+    it("a done task stays hidden until a list read after the save, then the list decides", async () => {
+      const actions = fakeActions();
+      actions.setTaskDone.mockResolvedValueOnce({
+        ok: true,
+        savedAt: 100,
+        undo: TASK_UNDO as never,
+      });
+      const { rerenderAt } = renderTasks(actions);
+      expect(rows()).toEqual(["Buy groceries"]);
+      click("done");
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: true });
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+      expect(rows()).toEqual([]);
+      rerenderAt(90); // read before the write: still hidden
+      expect(rows()).toEqual([]);
+      rerenderAt(150); // read after: the list shows what the server has
+      expect(rows()).toEqual(["Buy groceries"]);
+    });
+
+    it("Undo of a task op sends undoTask", async () => {
+      const { actions } = renderTasks();
+      click("done");
+      await screen.findByText("Done: Buy groceries");
+      click("Undo");
+      expect(actions.undoTask).toHaveBeenCalledWith(TASK_UNDO);
+      expect(actions.undo).not.toHaveBeenCalled();
+    });
+
+    it("adding a task shows its toast, and Undo deletes it", async () => {
+      const { actions } = renderTasks();
+      click("add task");
+      expect(actions.addTask).toHaveBeenCalledWith({ text: "Call mom" });
+      expect(await screen.findByText("Added to Inbox: Call mom")).toBeInTheDocument();
+      expect(rows()).toEqual(["Buy groceries"]); // an add hides nothing
+      click("Undo");
+      expect(actions.undoTask).toHaveBeenCalledWith({ kind: "task_delete", taskId: TASK_ID });
+    });
+
+    it("a failed undoTask says Couldn't undo", async () => {
+      const actions = fakeActions();
+      actions.undoTask.mockResolvedValueOnce({ ok: false } as never);
+      renderTasks(actions);
+      click("done");
+      await screen.findByText("Done: Buy groceries");
+      click("Undo");
+      expect(await screen.findByText("Couldn't undo")).toBeInTheDocument();
+    });
+
+    it("two ops on one task reach the server in order", async () => {
+      const actions = fakeActions();
+      const first = deferred<{ ok: true; savedAt: number; undo: never }>();
+      actions.updateTask.mockReturnValueOnce(first.promise);
+      renderTasks(actions);
+      click("rename task");
+      click("done");
+      expect(actions.updateTask).toHaveBeenCalledTimes(1);
+      expect(actions.setTaskDone).not.toHaveBeenCalled();
+      await act(async () => first.resolve({ ok: true, savedAt: 0, undo: TASK_UNDO as never }));
+      expect(actions.setTaskDone).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
     });
   });
 });

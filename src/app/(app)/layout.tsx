@@ -14,12 +14,26 @@ import {
   undoEventAction,
   updateEventAction,
 } from "./event-action";
+import {
+  addTaskAction,
+  deleteTaskAction,
+  scheduleTaskAction,
+  setTaskDoneAction,
+  undoTaskAction,
+  updateTaskAction,
+} from "./task-action";
 
 const editorActions = {
   create: createEventAction,
   update: updateEventAction,
   delete: deleteEventAction,
   undo: undoEventAction,
+  addTask: addTaskAction,
+  updateTask: updateTaskAction,
+  setTaskDone: setTaskDoneAction,
+  deleteTask: deleteTaskAction,
+  undoTask: undoTaskAction,
+  schedule: scheduleTaskAction,
 };
 
 // Signed-in pages read cookies and the database per request; they are never prerendered.
