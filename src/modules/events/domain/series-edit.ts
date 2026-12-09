@@ -14,6 +14,7 @@ import type { EventTiming } from "./event";
 import { addDays } from "./navigation";
 import {
   WEEKDAYS,
+  countBefore,
   firstRuleDate,
   formatRule,
   occurrences,
@@ -67,32 +68,29 @@ const UTC = TimeZoneIdSchema.parse("UTC");
 /** The writes, in order: inserts, then updates, then deletes (exceptions before their series). */
 export function planSeriesEdit(edit: SeriesEdit): SeriesWrite[] {
   const { series, exceptions, chosen, change } = edit;
-  if (!series.rule) throw new Error("planSeriesEdit needs a series");
-  if (edit.scope === "following") throw new Error("This and following is not planned yet");
+  const rule = series.rule;
+  if (!rule) throw new Error("planSeriesEdit needs a series");
+  const oldZone = zoneOf(series.timing);
+  const chosenDate = dateOf(chosen.originalStart, oldZone);
+  // On the first occurrence "This and following" is All events.
+  if (edit.scope === "following" && countBefore({ timing: series.timing, rule }, chosenDate) > 0) {
+    return planFollowing(edit, rule, chosenDate);
+  }
   if (change.kind === "delete") {
     return [...exceptions, series].map(({ id }): SeriesWrite => ({ op: "delete", id }));
   }
 
-  // Keys that say which row is which never spread from a change to every row.
-  const {
-    timing,
-    rule,
-    cancelled: _cancelled,
-    recurringEventId: _series,
-    originalStart: _key,
-    ...shared
-  } = change.fields;
-  if (rule === null) throw new Error("Stopping a series is not a scope edit");
-  if (!timing && !rule) return [series, ...exceptions].flatMap((r) => update(r.id, shared));
+  const { timing, given, shared } = splitChange(change.fields);
+  if (!timing && !given) return [series, ...exceptions].flatMap((r) => update(r.id, shared));
 
-  const next = reshape(series.timing, series.rule, chosen, timing ?? chosen.timing, rule);
+  const { from } = chosenRow(exceptions, chosen, oldZone);
+  const next = reshape(series.timing, rule, from, timing ?? chosen.timing, given, false);
   const seriesFields: SeriesFields = { ...shared };
   if (!sameTiming(next.timing, series.timing)) seriesFields.timing = next.timing;
-  if (formatRule(next.rule) !== formatRule(series.rule)) seriesFields.rule = next.rule;
+  if (formatRule(next.rule) !== formatRule(rule)) seriesFields.rule = next.rule;
 
   const updates = update(series.id, seriesFields);
   const deletes: SeriesWrite[] = [];
-  const oldZone = zoneOf(series.timing);
   for (const e of exceptions) {
     const key = e.originalStart!;
     const date = next.moveDate(dateOf(key, oldZone));
@@ -115,6 +113,135 @@ export function planSeriesEdit(edit: SeriesEdit): SeriesWrite[] {
   return [...updates, ...deletes];
 }
 
+/**
+ * This and following, past the first occurrence: the series ends the day before the cut and a new
+ * series starts where the chosen occurrence lands. Cancelled exceptions from the cut move to it;
+ * changed ones (and the chosen one, whose fields the new series takes) are deleted.
+ */
+function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate): SeriesWrite[] {
+  const { series, exceptions, chosen, change } = edit;
+  const oldZone = zoneOf(series.timing);
+  const keyDate = (e: StoredEvent) => dateOf(e.originalStart!, oldZone);
+  const remove = (e: StoredEvent): SeriesWrite => ({ op: "delete", id: e.id });
+  const endBefore = (cut: LocalDate): SeriesWrite => {
+    const last = addDays(cut, -1);
+    const until = oldZone ? endOfDay(last, oldZone) : last;
+    return {
+      op: "update",
+      id: series.id,
+      fields: { rule: { ...rule, end: { kind: "until", until } } },
+    };
+  };
+  if (change.kind === "delete") {
+    return [
+      endBefore(chosenDate),
+      ...exceptions.filter((e) => keyDate(e) >= chosenDate).map(remove),
+    ];
+  }
+
+  const { timing, given, shared } = splitChange(change.fields);
+  const { own, from } = chosenRow(exceptions, chosen, oldZone);
+  const target = timing ?? own?.timing ?? chosen.timing;
+  const next = reshape(chosen.timing, rule, from, target, given, true);
+  const first = dateOf(startOf(next.timing), zoneOf(next.timing));
+  const cut = first < chosenDate ? first : chosenDate;
+  if (!given && rule.end.kind === "count") {
+    const count = rule.end.count - countBefore({ timing: series.timing, rule }, cut);
+    next.rule = { ...next.rule, end: { kind: "count", count } };
+  }
+
+  const id = edit.newId();
+  const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = own ?? series;
+  const writes: SeriesWrite[] = [
+    {
+      op: "insert",
+      row: {
+        id,
+        timing: next.timing,
+        title,
+        notes,
+        location,
+        meetingLink,
+        busy,
+        lifeAreaId,
+        areaSetByUser,
+        ...shared,
+        cancelled: false,
+        rule: next.rule,
+        recurringEventId: null,
+        originalStart: null,
+      },
+    },
+    endBefore(cut),
+  ];
+  const deletes: SeriesWrite[] = [];
+  for (const e of exceptions) {
+    if (keyDate(e) < cut) continue;
+    const date = e.cancelled ? next.moveDate(keyDate(e)) : null;
+    const now = date && occurrenceOn(next, date);
+    if (!now) {
+      deletes.push(remove(e));
+      continue;
+    }
+    const fields: SeriesFields = { ...shared, recurringEventId: id };
+    if (Date.parse(now.originalStart) !== Date.parse(e.originalStart!)) {
+      fields.originalStart = now.originalStart;
+    }
+    writes.push({ op: "update", id: e.id, fields });
+  }
+  return [...writes, ...deletes];
+}
+
+/**
+ * The writes that restore `before`: in reverse order, an insert becomes a delete, a delete an
+ * insert of the old row (its `createdAt` and import links too), an update one of the old values.
+ */
+export function invertWrites(
+  writes: readonly SeriesWrite[],
+  before: ReadonlyMap<EventId, StoredEvent>,
+  importIds: ReadonlyMap<EventId, string[]>,
+): SeriesWrite[] {
+  return [...writes].reverse().map((w): SeriesWrite => {
+    if (w.op === "insert") return { op: "delete", id: w.row.id };
+    const row = before.get(w.id);
+    if (!row) throw new Error(`invertWrites: no row ${w.id}`);
+    if (w.op === "update") {
+      const keys = Object.keys(w.fields) as (keyof SeriesFields)[];
+      return { op: "update", id: w.id, fields: Object.fromEntries(keys.map((k) => [k, row[k]])) };
+    }
+    const { updatedAt: _updatedAt, ...restored } = row;
+    const ids = importIds.get(w.id);
+    return ids?.length
+      ? { op: "insert", row: restored, importIds: ids }
+      : { op: "insert", row: restored };
+  });
+}
+
+/** Keys that say which row is which never spread from a change to every row. */
+function splitChange(fields: SeriesFields) {
+  const {
+    timing,
+    rule,
+    cancelled: _cancelled,
+    recurringEventId: _series,
+    originalStart: _key,
+    ...shared
+  } = fields;
+  if (rule === null) throw new Error("Stopping a series is not a scope edit");
+  return { timing, given: rule, shared };
+}
+
+/** The chosen occurrence's exception, if any, and the date it is shown on: a move counts from there. */
+function chosenRow(
+  exceptions: readonly StoredEvent[],
+  chosen: Occurrence,
+  zone: TimeZoneId | null,
+) {
+  const key = Date.parse(chosen.originalStart);
+  const own = exceptions.find((e) => Date.parse(e.originalStart!) === key);
+  return { own, from: dateOf(startOf((own ?? chosen).timing), zone) };
+}
+
 interface Reshaped {
   timing: EventTiming;
   rule: RepeatRule;
@@ -122,51 +249,68 @@ interface Reshaped {
   moveDate: (date: LocalDate) => LocalDate | null;
 }
 
-/** The series after the chosen occurrence moves to `target` (or the rule becomes `given`). */
+/**
+ * The series after the occurrence shown on `from` moves to `target` (or the rule becomes `given`).
+ * `current` is the series' timing, or for a split the chosen occurrence's: the new series then
+ * starts where that occurrence lands.
+ */
 function reshape(
   current: EventTiming,
   old: RepeatRule,
-  chosen: Occurrence,
+  from: LocalDate,
   target: EventTiming,
   given: RepeatRule | undefined,
+  split: boolean,
 ): Reshaped {
   const oldZone = zoneOf(current);
   // Rule math in the series' zone; an all-day series becoming timed takes the new zone.
   const zone = target.kind === "timed" ? (oldZone ?? target.timeZone) : null;
-  const from = dateOf(chosen.originalStart, oldZone);
-  const to = dateOf(target.kind === "timed" ? target.start : target.startDate, zone);
+  const to = dateOf(startOf(target), zone);
   const days = (Date.parse(to) - Date.parse(from)) / DAY_MS;
-  const start = dateOf(current.kind === "timed" ? current.start : current.startDate, oldZone);
+  const start = dateOf(startOf(current), oldZone);
 
-  let rule = given ?? movedRule(old, from, to);
+  const moved = movedRule(old, from, to);
+  let rule = given ?? moved;
   const newPattern = !samePattern(rule, old);
+  // A monthly or yearly move that keeps the day (or nth weekday, or month and day) is a time change.
+  const anchorChanged =
+    old.freq === "yearly"
+      ? from.slice(5) !== to.slice(5)
+      : old.freq === "monthly" &&
+        (old.on.kind === "day" ? from.slice(8) !== to.slice(8) : !samePattern(moved, old));
+
   const anchoredByDay = old.freq === "yearly" || (old.freq === "monthly" && old.on.kind === "day");
 
-  let first = start;
-  if (!given && old.freq === "daily") first = addDays(start, days);
-  if (!given && anchoredByDay && days !== 0) first = reanchor(old.freq, start, from, to);
-  // The expander always shows the start, so it must be a date the rule produces.
-  if (newPattern) first = firstRuleDate(rule, first, first) ?? first;
-
-  if (rule.end.kind === "until") {
-    const last = dateOf(rule.end.until, oldZone);
-    rule = { ...rule, end: { kind: "until", until: zone ? endOfDay(last, zone) : last } };
-  }
-
   let moveDate: Reshaped["moveDate"] = (date) => date;
-  const shapeChanged =
-    target.kind !== current.kind ||
-    (given && newPattern) ||
-    ((old.freq === "monthly" || old.freq === "yearly") && days !== 0);
-  if (shapeChanged) moveDate = () => null;
+  if (target.kind !== current.kind || (given && newPattern) || anchorChanged) moveDate = () => null;
   else if (old.freq === "daily") moveDate = (date) => addDays(date, days);
   else if (old.freq === "weekly" && weekdayOf(from) !== weekdayOf(to)) {
     const merged = old.days.includes(weekdayOf(to));
+    // To the new weekday within the same rule week, where the new rule generates it.
+    const sinceWeekStart = (d: LocalDate) =>
+      (WEEKDAYS.indexOf(weekdayOf(d)) - WEEKDAYS.indexOf(old.weekStart) + 7) % 7;
+    const shift = sinceWeekStart(to) - sinceWeekStart(from);
     moveDate = (date) =>
-      weekdayOf(date) !== weekdayOf(from) ? date : merged ? null : addDays(date, days);
+      weekdayOf(date) !== weekdayOf(from) ? date : merged ? null : addDays(date, shift);
   }
 
-  return { timing: placeAt(target, first, zone), rule, moveDate };
+  let first = start;
+  if (split) first = moveDate(start) ?? to;
+  else if (!given && old.freq === "daily") first = addDays(start, days);
+  else if (!given && anchoredByDay && anchorChanged) first = reanchor(old.freq, start, from, to);
+  // The expander always shows the start, so it must be a date the rule produces.
+  if (split || newPattern) first = firstRuleDate(rule, first, first) ?? first;
+  const timing = placeAt(target, first, zone);
+
+  // A timed UNTIL becomes the end of its local date (shifted with a daily start) when the start moves.
+  if (rule.end.kind === "until" && (given || !sameStart(timing, current))) {
+    const last = addDays(
+      dateOf(rule.end.until, oldZone),
+      !given && old.freq === "daily" ? days : 0,
+    );
+    rule = { ...rule, end: { kind: "until", until: zone ? endOfDay(last, zone) : last } };
+  }
+  return { timing, rule, moveDate };
 }
 
 /** A weekly rule swaps the dragged weekday; an nth-weekday rule takes the new date's. */
@@ -258,8 +402,13 @@ function sameTiming(a: EventTiming, b: EventTiming): boolean {
   return zoneOf(a) === zoneOf(b) && startMs(a) === startMs(b) && lengthMs(a) === lengthMs(b);
 }
 
+function sameStart(a: EventTiming, b: EventTiming): boolean {
+  return zoneOf(a) === zoneOf(b) && startMs(a) === startMs(b);
+}
+
 const zoneOf = (t: EventTiming) => (t.kind === "timed" ? t.timeZone : null);
-const startMs = (t: EventTiming) => Date.parse(t.kind === "timed" ? t.start : t.startDate);
+const startOf = (t: EventTiming) => (t.kind === "timed" ? t.start : t.startDate);
+const startMs = (t: EventTiming) => Date.parse(startOf(t));
 const lengthMs = (t: EventTiming) =>
   Date.parse(t.kind === "timed" ? t.end : t.endDate) - startMs(t);
 

@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  invertWrites,
   occurrences,
   planSeriesEdit,
   type EventTiming,
   type RepeatRule,
   type SeriesEdit,
+  type SeriesWrite,
   type Weekday,
 } from "@/modules/events/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
-import { EventIdSchema, LocalDateSchema, canonicalInstant } from "@/modules/shared/domain";
+import {
+  EventIdSchema,
+  LocalDateSchema,
+  canonicalInstant,
+  type EventId,
+} from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
 
 const ny = zone("America/New_York");
@@ -102,6 +109,40 @@ function plan(
     },
   });
 }
+
+const NEW_ID = EventIdSchema.parse("00000000-0000-4000-8000-999999999999");
+function follow(
+  s: StoredEvent,
+  exceptions: StoredEvent[],
+  chosenStart: string,
+  change: SeriesEdit["change"],
+) {
+  return planSeriesEdit({
+    series: s,
+    exceptions,
+    chosen: occurrenceAt(s, chosenStart),
+    change,
+    scope: "following",
+    newId: () => NEW_ID,
+  });
+}
+/** The row a split inserts: `from`'s fields as a new series. */
+function inserted(from: StoredEvent, extra: Partial<StoredEvent>) {
+  const {
+    createdAt: _c,
+    updatedAt: _u,
+    ...rest
+  } = {
+    ...from,
+    id: NEW_ID,
+    cancelled: false,
+    recurringEventId: null,
+    originalStart: null,
+    ...extra,
+  };
+  return rest;
+}
+const until = (value: string) => ({ kind: "until", until: instant(value) }) as const;
 
 // New York, EST (UTC-5) until 2027-03-14. Dec 1 2026 is a Tuesday.
 const sleep = series(
@@ -293,9 +334,16 @@ describe("planSeriesEdit, All events", () => {
       kind: "update",
       fields: { timing: timed("2027-01-29T14:00:00Z", "2027-01-29T15:00:00Z") },
     });
-    expect(toFriday29[0]).toMatchObject({
-      fields: { rule: { on: { kind: "weekday", nth: -1, day: "FR" } } },
-    });
+    expect(toFriday29).toEqual([
+      {
+        op: "update",
+        id: club.id,
+        fields: {
+          timing: timed("2026-12-25T14:00:00Z", "2026-12-25T15:00:00Z"),
+          rule: { ...club.rule, on: { kind: "weekday", nth: -1, day: "FR" } },
+        },
+      },
+    ]);
 
     const lastTuesday = series("Club", timed("2026-12-29T14:00:00Z", "2026-12-29T15:00:00Z"), {
       freq: "monthly",
@@ -307,9 +355,16 @@ describe("planSeriesEdit, All events", () => {
       kind: "update",
       fields: { timing: timed("2027-01-27T14:00:00Z", "2027-01-27T15:00:00Z") },
     });
-    expect(toWednesday27[0]).toMatchObject({
-      fields: { rule: { on: { kind: "weekday", nth: -1, day: "WE" } } },
-    });
+    expect(toWednesday27).toEqual([
+      {
+        op: "update",
+        id: lastTuesday.id,
+        fields: {
+          timing: timed("2026-12-30T14:00:00Z", "2026-12-30T15:00:00Z"),
+          rule: { ...lastTuesday.rule, on: { kind: "weekday", nth: -1, day: "WE" } },
+        },
+      },
+    ]);
   });
 
   it("a moved exception is chosen: every occurrence takes its new time", () => {
@@ -470,16 +525,242 @@ describe("planSeriesEdit, All events", () => {
     ]);
   });
 
-  it("This and following is not planned yet", () => {
-    const edit: SeriesEdit = {
-      series: klass,
-      exceptions: [],
-      chosen: occurrenceAt(klass, "2026-12-09T15:00:00Z"),
-      change: { kind: "delete" },
-      scope: "following",
-      newId: newEventId,
-    };
-    expect(() => planSeriesEdit(edit)).toThrow();
+  it("a weekly day move into the next week re-keys exceptions within their own rule week", () => {
+    const friday = exception(
+      klass,
+      "2026-12-18T15:00:00Z",
+      timed("2026-12-18T15:00:00Z", "2026-12-18T16:00:00Z"),
+      { title: "Lab" },
+    );
+    const writes = plan(klass, [friday], "2026-12-11T15:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-15T15:00:00Z", "2026-12-15T16:00:00Z") }, // next Tue
+    });
+    expect(writes).toEqual([
+      { op: "update", id: klass.id, fields: { rule: weekly(["MO", "TU", "WE"]) } },
+      {
+        op: "update",
+        id: friday.id,
+        fields: {
+          originalStart: instant("2026-12-15T15:00:00Z"),
+          timing: timed("2026-12-15T15:00:00Z", "2026-12-15T16:00:00Z"),
+        },
+      },
+    ]);
+  });
+
+  it("a monthly or yearly move that keeps the anchor keeps the start and the exceptions", () => {
+    const at10 = (day: string) => timed(`${day}T15:00:00Z`, `${day}T16:00:00Z`);
+    // Jan 12 and Feb 9 2027 are both 2nd Tuesdays.
+    const clubMarch = exception(
+      club,
+      "2027-03-09T14:00:00Z",
+      timed("2027-03-09T14:00:00Z", "2027-03-09T15:00:00Z"),
+      { title: "Social" },
+    );
+    expect(
+      plan(club, [clubMarch], "2027-01-12T14:00:00Z", {
+        kind: "update",
+        fields: { timing: at10("2027-02-09") },
+      }),
+    ).toEqual([
+      { op: "update", id: club.id, fields: { timing: at10("2026-12-08") } },
+      {
+        op: "update",
+        id: clubMarch.id,
+        fields: { originalStart: instant("2027-03-09T15:00:00Z"), timing: at10("2027-03-09") },
+      },
+    ]);
+
+    const rentMarch = exception(
+      rent,
+      "2027-03-08T14:00:00Z",
+      timed("2027-03-08T14:00:00Z", "2027-03-08T15:00:00Z"),
+      { notes: "Late" },
+    );
+    expect(
+      plan(rent, [rentMarch], "2027-01-08T14:00:00Z", {
+        kind: "update",
+        fields: { timing: at10("2027-02-08") },
+      }),
+    ).toEqual([
+      { op: "update", id: rent.id, fields: { timing: at10("2026-12-08") } },
+      {
+        op: "update",
+        id: rentMarch.id,
+        fields: { originalStart: instant("2027-03-08T15:00:00Z"), timing: at10("2027-03-08") },
+      },
+    ]);
+
+    const birthday = series("Birthday", monthlyTiming, { freq: "yearly", interval: 1, end: never });
+    const in2028 = exception(
+      birthday,
+      "2028-12-08T14:00:00Z",
+      timed("2028-12-08T14:00:00Z", "2028-12-08T15:00:00Z"),
+      { title: "Party" },
+    );
+    expect(
+      plan(birthday, [in2028], "2027-12-08T14:00:00Z", {
+        kind: "update",
+        fields: { timing: at10("2028-12-08") },
+      }),
+    ).toEqual([
+      { op: "update", id: birthday.id, fields: { timing: at10("2026-12-08") } },
+      {
+        op: "update",
+        id: in2028.id,
+        fields: { originalStart: instant("2028-12-08T15:00:00Z"), timing: at10("2028-12-08") },
+      },
+    ]);
+  });
+
+  it("a yearly move to another day moves the start and drops the exceptions", () => {
+    const birthday = series("Birthday", monthlyTiming, { freq: "yearly", interval: 1, end: never });
+    const in2028 = exception(birthday, "2028-12-08T14:00:00Z", monthlyTiming, { title: "Party" });
+    const writes = plan(birthday, [in2028], "2027-12-08T14:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2027-12-10T14:00:00Z", "2027-12-10T15:00:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: birthday.id,
+        fields: { timing: timed("2026-12-10T14:00:00Z", "2026-12-10T15:00:00Z") },
+      },
+      { op: "delete", id: in2028.id },
+    ]);
+  });
+
+  it("a timing equal to the chosen occurrence's writes no rule", () => {
+    const s = series("Sleep", sleep.timing, { ...daily, end: until("2026-12-20T03:45:00Z") });
+    const chosen = occurrenceAt(s, "2026-12-09T03:45:00Z");
+    expect(
+      plan(s, [], chosen.originalStart, { kind: "update", fields: { timing: chosen.timing } }),
+    ).toEqual([]);
+  });
+
+  it("a daily day move shifts UNTIL by the same days, timed or all day", () => {
+    const s = series("Sleep", sleep.timing, { ...daily, end: until("2026-12-21T03:45:00Z") });
+    expect(
+      plan(s, [], "2026-12-09T03:45:00Z", {
+        kind: "update",
+        fields: { timing: timed("2026-12-10T03:45:00Z", "2026-12-10T12:15:00Z") },
+      }),
+    ).toEqual([
+      {
+        op: "update",
+        id: s.id,
+        fields: {
+          timing: timed("2026-12-03T03:45:00Z", "2026-12-03T12:15:00Z"),
+          rule: { ...daily, end: until("2026-12-22T04:59:59Z") }, // end of Dec 21, EST
+        },
+      },
+    ]);
+
+    const chores = series("Chores", allDay("2026-12-01", "2026-12-02"), {
+      ...daily,
+      end: { kind: "until", until: date("2026-12-20") },
+    });
+    expect(
+      plan(chores, [], "2026-12-08", {
+        kind: "update",
+        fields: { timing: allDay("2026-12-10", "2026-12-11") },
+      }),
+    ).toEqual([
+      {
+        op: "update",
+        id: chores.id,
+        fields: {
+          timing: allDay("2026-12-03", "2026-12-04"),
+          rule: { ...daily, end: { kind: "until", until: date("2026-12-22") } },
+        },
+      },
+    ]);
+  });
+
+  it("a time-only change of a moved exception keeps the rule's days", () => {
+    // Wednesday Dec 9 moved to Thursday Dec 10; its time changes from 10am to 11am.
+    const wednesday = exception(
+      klass,
+      "2026-12-09T15:00:00Z",
+      timed("2026-12-10T15:00:00Z", "2026-12-10T16:00:00Z"),
+    );
+    const writes = plan(klass, [wednesday], "2026-12-09T15:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-10T16:00:00Z", "2026-12-10T17:00:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: klass.id,
+        fields: { timing: timed("2026-12-07T16:00:00Z", "2026-12-07T17:00:00Z") },
+      },
+      {
+        op: "update",
+        id: wednesday.id,
+        fields: {
+          originalStart: instant("2026-12-09T16:00:00Z"),
+          timing: timed("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z"), // the series' Wed at 11
+        },
+      },
+    ]);
+  });
+
+  it("a daily day move re-keys exceptions on adjacent days onto each other's dates", () => {
+    const dec9 = exception(
+      sleep,
+      "2026-12-10T03:45:00Z",
+      timed("2026-12-10T03:45:00Z", "2026-12-10T12:15:00Z"),
+      { title: "Party" },
+    );
+    const dec10 = exception(
+      sleep,
+      "2026-12-11T03:45:00Z",
+      timed("2026-12-11T04:00:00Z", "2026-12-11T12:15:00Z"), // moved to 11pm
+    );
+    const writes = plan(sleep, [dec9, dec10], "2026-12-09T03:45:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-10T03:45:00Z", "2026-12-10T12:15:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: sleep.id,
+        fields: { timing: timed("2026-12-03T03:45:00Z", "2026-12-03T12:15:00Z") },
+      },
+      {
+        op: "update",
+        id: dec9.id,
+        fields: {
+          originalStart: instant("2026-12-11T03:45:00Z"),
+          timing: timed("2026-12-11T03:45:00Z", "2026-12-11T12:15:00Z"),
+        },
+      },
+      { op: "update", id: dec10.id, fields: { originalStart: instant("2026-12-12T03:45:00Z") } },
+    ]);
+  });
+
+  it("switching all day to timed drops the exceptions and makes UNTIL the end of its date", () => {
+    const t = series("Trash", trash.timing, {
+      ...weekly(["TU"]),
+      end: { kind: "until", until: date("2027-03-30") },
+    });
+    const recycling = exception(t, "2026-12-22", allDay("2026-12-22", "2026-12-23"));
+    const writes = plan(t, [recycling], "2026-12-15", {
+      kind: "update",
+      fields: { timing: timed("2026-12-15T14:00:00Z", "2026-12-15T15:00:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: t.id,
+        fields: {
+          timing: timed("2026-12-08T14:00:00Z", "2026-12-08T15:00:00Z"),
+          rule: { ...weekly(["TU"]), end: until("2027-03-31T03:59:59Z") }, // EDT
+        },
+      },
+      { op: "delete", id: recycling.id },
+    ]);
   });
 
   it("delete all deletes every exception, then the series", () => {
@@ -489,6 +770,291 @@ describe("planSeriesEdit, All events", () => {
       { op: "delete", id: classMonday.id },
       { op: "delete", id: classCancelled.id },
       { op: "delete", id: klass.id },
+    ]);
+  });
+});
+
+describe("planSeriesEdit, This and following", () => {
+  const at9 = series("Standup", timed("2026-12-01T14:00:00Z", "2026-12-01T15:00:00Z"), daily);
+
+  it("ends the old series the day before and starts a new one at the chosen date", () => {
+    const writes = follow(sleep, [], "2026-12-09T03:45:00Z", {
+      kind: "update",
+      fields: { timing: sleepLater },
+    });
+    expect(writes).toEqual([
+      { op: "insert", row: inserted(sleep, { timing: sleepLater, rule: daily }) },
+      {
+        op: "update",
+        id: sleep.id,
+        fields: { rule: { ...daily, end: until("2026-12-08T04:59:59Z") } }, // Dec 7 11:59:59pm
+      },
+    ]);
+  });
+
+  it("a move to an earlier day cuts before the new first date", () => {
+    const dec9 = timed("2026-12-09T14:00:00Z", "2026-12-09T15:00:00Z");
+    const writes = follow(at9, [], "2026-12-10T14:00:00Z", {
+      kind: "update",
+      fields: { timing: dec9 },
+    });
+    expect(writes).toEqual([
+      { op: "insert", row: inserted(at9, { timing: dec9, rule: daily }) },
+      {
+        op: "update",
+        id: at9.id,
+        fields: { rule: { ...daily, end: until("2026-12-09T04:59:59Z") } }, // end of Dec 8
+      },
+    ]);
+  });
+
+  it("COUNT splits into UNTIL and the remaining count", () => {
+    const s = series("Standup", timed("2026-12-07T14:00:00Z", "2026-12-07T15:00:00Z"), {
+      ...daily,
+      end: { kind: "count", count: 10 },
+    });
+    const at10 = timed("2026-12-10T15:00:00Z", "2026-12-10T16:00:00Z");
+    const writes = follow(s, [], "2026-12-10T14:00:00Z", {
+      kind: "update",
+      fields: { timing: at10 },
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(s, { timing: at10, rule: { ...daily, end: { kind: "count", count: 7 } } }),
+      },
+      {
+        op: "update",
+        id: s.id,
+        fields: { rule: { ...daily, end: until("2026-12-10T04:59:59Z") } }, // end of Dec 9
+      },
+    ]);
+  });
+
+  it("changed exceptions after the cut are deleted; cancelled ones move to the new series", () => {
+    const early = exception(
+      sleep,
+      "2026-12-06T03:45:00Z",
+      timed("2026-12-06T03:45:00Z", "2026-12-06T12:15:00Z"),
+      { title: "Early" },
+    );
+    const late = exception(
+      sleep,
+      "2026-12-11T03:45:00Z",
+      timed("2026-12-11T04:00:00Z", "2026-12-11T12:15:00Z"),
+    );
+    const cancelled = exception(
+      sleep,
+      "2026-12-13T03:45:00Z", // Dec 12
+      timed("2026-12-13T03:45:00Z", "2026-12-13T12:15:00Z"),
+      { cancelled: true },
+    );
+    const writes = follow(sleep, [early, late, cancelled], "2026-12-09T03:45:00Z", {
+      kind: "update",
+      fields: { timing: sleepLater },
+    });
+    expect(writes).toEqual([
+      { op: "insert", row: inserted(sleep, { timing: sleepLater, rule: daily }) },
+      {
+        op: "update",
+        id: sleep.id,
+        fields: { rule: { ...daily, end: until("2026-12-08T04:59:59Z") } },
+      },
+      {
+        op: "update",
+        id: cancelled.id,
+        fields: { recurringEventId: NEW_ID, originalStart: instant("2026-12-13T04:30:00Z") },
+      },
+      { op: "delete", id: late.id },
+    ]);
+  });
+
+  it("the chosen exception's fields and the patch make the new series; its row is deleted", () => {
+    const wednesday = exception(
+      klass,
+      "2026-12-09T15:00:00Z",
+      timed("2026-12-09T15:30:00Z", "2026-12-09T16:30:00Z"),
+      { location: "Lab 1" },
+    );
+    const writes = follow(klass, [wednesday, classMonday], "2026-12-09T15:00:00Z", {
+      kind: "update",
+      fields: { title: "Databases" },
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(klass, {
+          title: "Databases",
+          location: "Lab 1",
+          timing: timed("2026-12-09T15:30:00Z", "2026-12-09T16:30:00Z"),
+        }),
+      },
+      {
+        op: "update",
+        id: klass.id,
+        fields: { rule: { ...weekly(["MO", "WE", "FR"]), end: until("2026-12-09T04:59:59Z") } },
+      },
+      { op: "delete", id: wednesday.id },
+      { op: "delete", id: classMonday.id },
+    ]);
+  });
+
+  it("keeps the wall time across the November change", () => {
+    const run = series("Run", timed("2026-10-01T13:00:00Z", "2026-10-01T14:00:00Z"), daily); // 9am EDT
+    const at10 = timed("2026-10-30T14:00:00Z", "2026-10-30T15:00:00Z");
+    const writes = follow(run, [], "2026-10-30T13:00:00Z", {
+      kind: "update",
+      fields: { timing: at10 },
+    });
+    expect(writes).toEqual([
+      { op: "insert", row: inserted(run, { timing: at10, rule: daily }) },
+      {
+        op: "update",
+        id: run.id,
+        fields: { rule: { ...daily, end: until("2026-10-30T03:59:59Z") } },
+      },
+    ]);
+    const nov5 = { start: instant("2026-11-05T05:00:00Z"), end: instant("2026-11-06T05:00:00Z") };
+    expect(occurrences({ timing: at10, rule: daily }, nov5, ny)[0]?.timing).toEqual(
+      timed("2026-11-05T15:00:00Z", "2026-11-05T16:00:00Z"), // 10am EST
+    );
+  });
+
+  it("delete following sets UNTIL and deletes the exceptions from the cut", () => {
+    const monday7 = exception(
+      klass,
+      "2026-12-07T15:00:00Z",
+      timed("2026-12-07T15:30:00Z", "2026-12-07T16:30:00Z"),
+    );
+    const writes = follow(klass, [monday7, classMonday, classCancelled], "2026-12-09T15:00:00Z", {
+      kind: "delete",
+    });
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: klass.id,
+        fields: { rule: { ...weekly(["MO", "WE", "FR"]), end: until("2026-12-09T04:59:59Z") } },
+      },
+      { op: "delete", id: classMonday.id },
+      { op: "delete", id: classCancelled.id },
+    ]);
+  });
+
+  it("on the first occurrence it plans as All events", () => {
+    const change = {
+      kind: "update",
+      fields: { timing: timed("2026-12-07T16:00:00Z", "2026-12-07T17:00:00Z") },
+    } as const;
+    const writes = follow(klass, [classMonday], "2026-12-07T15:00:00Z", change);
+    expect(writes).toEqual(plan(klass, [classMonday], "2026-12-07T15:00:00Z", change));
+    expect(writes[0]).toMatchObject({ op: "update", id: klass.id });
+    expect(follow(klass, [classMonday], "2026-12-07T15:00:00Z", { kind: "delete" })).toEqual([
+      { op: "delete", id: classMonday.id },
+      { op: "delete", id: klass.id },
+    ]);
+  });
+});
+
+describe("invertWrites", () => {
+  interface Table {
+    rows: Map<EventId, StoredEvent>;
+    imports: Map<string, EventId | null>;
+  }
+  const NOW = instant("2026-12-08T12:00:00Z");
+
+  /** Applies writes as `apply_series_edit` would, checking ids and the series foreign key. */
+  function apply(table: Table, writes: readonly SeriesWrite[]): Table {
+    const rows = new Map(table.rows);
+    const imports = new Map(table.imports);
+    for (const w of writes) {
+      if (w.op === "insert") {
+        if (rows.has(w.row.id)) throw new Error(`duplicate ${w.row.id}`);
+        const createdAt = w.row.createdAt ?? NOW;
+        rows.set(w.row.id, { ...w.row, createdAt, updatedAt: createdAt });
+        for (const id of w.importIds ?? []) imports.set(id, w.row.id);
+      } else {
+        const current = rows.get(w.id);
+        if (!current) throw new Error(`no row ${w.id}`);
+        if (w.op === "update") rows.set(w.id, { ...current, ...w.fields });
+        else {
+          rows.delete(w.id);
+          for (const [id, eventId] of imports) if (eventId === w.id) imports.set(id, null);
+        }
+      }
+      for (const r of rows.values()) {
+        if (r.recurringEventId && !rows.has(r.recurringEventId)) {
+          throw new Error(`${r.id} points at a missing series`);
+        }
+      }
+    }
+    return { rows, imports };
+  }
+  const tableOf = (rows: StoredEvent[], imports: Record<string, EventId> = {}): Table => ({
+    rows: new Map(rows.map((r) => [r.id, r])),
+    imports: new Map(Object.entries(imports)),
+  });
+  function linksOf(table: Table): Map<EventId, string[]> {
+    const links = new Map<EventId, string[]>();
+    for (const [id, eventId] of table.imports) {
+      if (eventId) links.set(eventId, [...(links.get(eventId) ?? []), id]);
+    }
+    return links;
+  }
+  function roundTrip(start: Table, writes: SeriesWrite[]) {
+    const after = apply(start, writes);
+    expect(after).not.toEqual(start);
+    return apply(after, invertWrites(writes, start.rows, linksOf(start)));
+  }
+
+  it("invertWrites restores every row", () => {
+    const friday = exception(
+      klass,
+      "2026-12-18T15:00:00Z",
+      timed("2026-12-18T15:00:00Z", "2026-12-18T16:00:00Z"),
+      { title: "Lab" },
+    );
+    const allMove = plan(klass, [classMonday, friday], "2026-12-11T15:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-12T15:00:00Z", "2026-12-12T16:00:00Z") },
+    });
+    const classes = tableOf([klass, classMonday, friday]);
+    expect(roundTrip(classes, allMove)).toEqual(classes);
+
+    const late = exception(
+      sleep,
+      "2026-12-11T03:45:00Z",
+      timed("2026-12-11T04:00:00Z", "2026-12-11T12:15:00Z"),
+    );
+    const cancelled = exception(
+      sleep,
+      "2026-12-13T03:45:00Z",
+      timed("2026-12-13T03:45:00Z", "2026-12-13T12:15:00Z"),
+      { cancelled: true },
+    );
+    const split = follow(sleep, [late, cancelled], "2026-12-09T03:45:00Z", {
+      kind: "update",
+      fields: { timing: sleepLater },
+    });
+    const nights = tableOf([sleep, late, cancelled]);
+    expect(roundTrip(nights, split)).toEqual(nights);
+
+    const deleteAll = plan(klass, [classMonday, classCancelled], "2026-12-09T15:00:00Z", {
+      kind: "delete",
+    });
+    const imported = tableOf([klass, classMonday, classCancelled], { "google-1": klass.id });
+    expect(roundTrip(imported, deleteAll)).toEqual(imported);
+  });
+
+  it("swaps each write for its opposite, in reverse order", () => {
+    const writes: SeriesWrite[] = [
+      { op: "update", id: klass.id, fields: { title: "Databases", rule: weekly(["MO"]) } },
+      { op: "delete", id: classMonday.id },
+    ];
+    const before = new Map([klass, classMonday].map((r) => [r.id, r]));
+    const { updatedAt: _u, ...monday } = classMonday;
+    expect(invertWrites(writes, before, new Map([[classMonday.id, ["google-2"]]]))).toEqual([
+      { op: "insert", row: monday, importIds: ["google-2"] },
+      { op: "update", id: klass.id, fields: { title: "Class", rule: klass.rule } },
     ]);
   });
 });
