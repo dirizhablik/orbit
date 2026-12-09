@@ -162,12 +162,16 @@ function localUntil(rule: RepeatRule, zone: TimeZoneId): RepeatRule {
   };
 }
 
-/** Rules compare as RRULEs with weekly days as a set. */
+/** Rules compare as RRULEs with weekly days as a set; the week start only counts above interval 1. */
 const ruleKey = (rule: RepeatRule | null) =>
   rule &&
   formatRule(
     rule.freq === "weekly"
-      ? { ...rule, days: WEEKDAYS.filter((d) => rule.days.includes(d)) }
+      ? {
+          ...rule,
+          days: WEEKDAYS.filter((d) => rule.days.includes(d)),
+          weekStart: rule.interval > 1 ? rule.weekStart : "MO",
+        }
       : rule,
   );
 

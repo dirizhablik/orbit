@@ -320,6 +320,17 @@ describe("the draft's repeat rule", () => {
     expect(patchOf(before, { ...before, rule: reordered }, NY)).toBeNull();
   });
 
+  it("a week start alone isn't a change at interval 1, but is every 2 weeks", () => {
+    const sunday = { ...weekly(["TU"]), weekStart: "SU" } as RepeatRule;
+    const before = draftFrom(item({ rule: sunday, repeat: "Weekly on Tuesday" }), NY);
+    expect(patchOf(before, { ...before, rule: weekly(["TU"]) }, NY)).toBeNull();
+    const biweekly = (r: RepeatRule) => ({ ...r, interval: 2 });
+    const every2 = { ...before, rule: biweekly(sunday) };
+    expect(patchOf(every2, { ...every2, rule: biweekly(weekly(["TU"])) }, NY)).toEqual({
+      rule: biweekly(weekly(["TU"])),
+    });
+  });
+
   it("a changed rule is sent; Does not repeat is null; the patch passes the schema", () => {
     const before = draftFrom(series, NY);
     expect(patchOf(before, { ...before, rule: daily }, NY)).toEqual({ rule: daily });
