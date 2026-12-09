@@ -341,7 +341,10 @@ export function occurrences(
       occurrence = { originalStart: date, timing: { ...timing, startDate: date, endDate } };
     }
 
-    if (rule.end.kind === "until" && occurrence.originalStart > rule.end.until) break;
+    // DTSTART shows even when UNTIL falls before it (fromStart), so a series never vanishes.
+    if (generated > 1 && rule.end.kind === "until" && occurrence.originalStart > rule.end.until) {
+      break;
+    }
     if (rangesOverlap(eventInstantRange(occurrence.timing, viewerZone), range)) {
       result.push(occurrence);
     }

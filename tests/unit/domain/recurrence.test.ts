@@ -471,6 +471,26 @@ describe("occurrences", () => {
     ).toEqual(["2026-11-03", "2026-11-10"]);
   });
 
+  it("a rule ending before its start still shows its start", () => {
+    const wide = range("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z");
+    // Wednesday 02:00 in London; the rule ends at the end of Tuesday there.
+    const london = zone("Europe/London");
+    expect(
+      starts(
+        timed("2026-11-04T02:00:00Z", "2026-11-04T03:00:00Z", london),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261103T235959Z",
+        wide,
+      ),
+    ).toEqual(["2026-11-04T02:00:00Z"]);
+    expect(
+      starts(
+        allDay("2026-11-04", "2026-11-05"),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261103",
+        wide,
+      ),
+    ).toEqual(["2026-11-04"]);
+  });
+
   it("keeps the stored start and its seconds", () => {
     const wide = range("2026-12-01T00:00:00Z", "2026-12-04T00:00:00Z");
     expect(
