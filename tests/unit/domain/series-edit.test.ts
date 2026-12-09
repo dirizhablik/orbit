@@ -3,9 +3,11 @@ import {
   invertWrites,
   occurrences,
   planSeriesEdit,
+  planStopSeries,
   type EventTiming,
   type RepeatRule,
   type SeriesEdit,
+  type SeriesFields,
   type SeriesWrite,
   type Weekday,
 } from "@/modules/events/domain";
@@ -141,6 +143,20 @@ function inserted(from: StoredEvent, extra: Partial<StoredEvent>) {
     ...extra,
   };
   return rest;
+}
+function stop(
+  s: StoredEvent,
+  exceptions: StoredEvent[],
+  chosenStart: string,
+  fields: SeriesFields = {},
+) {
+  return planStopSeries({
+    series: s,
+    exceptions,
+    chosen: occurrenceAt(s, chosenStart),
+    fields,
+    newId: NEW_ID,
+  });
 }
 const until = (value: string) => ({ kind: "until", until: instant(value) }) as const;
 
@@ -1264,6 +1280,111 @@ describe("planSeriesEdit, This and following", () => {
   });
 });
 
+describe("planStopSeries", () => {
+  const classTuesday = exception(
+    klass,
+    "2026-12-09T15:00:00Z",
+    timed("2026-12-09T15:30:00Z", "2026-12-09T16:30:00Z"),
+  );
+  const fridayCancelled = exception(
+    klass,
+    "2026-12-18T15:00:00Z",
+    timed("2026-12-18T15:00:00Z", "2026-12-18T16:00:00Z"),
+    { cancelled: true },
+  );
+  // Wed Dec 16 moved to Thu Dec 17, 3pm, with its own title and notes.
+  const lab = exception(
+    klass,
+    "2026-12-16T15:00:00Z",
+    timed("2026-12-17T20:00:00Z", "2026-12-17T21:00:00Z"),
+    { title: "Lab", notes: "Bring goggles" },
+  );
+  const endOfDec15 = until("2026-12-16T04:59:59Z"); // EST
+
+  it("stopping a middle occurrence ends the series the day before and keeps the chosen as a one-off", () => {
+    const writes = stop(klass, [classTuesday, fridayCancelled], "2026-12-16T15:00:00Z", {
+      title: "Databases",
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(klass, {
+          title: "Databases",
+          timing: timed("2026-12-16T15:00:00Z", "2026-12-16T16:00:00Z"),
+          rule: null,
+        }),
+      },
+      { op: "delete", id: fridayCancelled.id },
+      { op: "update", id: klass.id, fields: { rule: { ...klass.rule!, end: endOfDec15 } } },
+    ]);
+  });
+
+  it("deletes the chosen date's own exception too", () => {
+    const writes = stop(klass, [classTuesday, lab, fridayCancelled], "2026-12-16T15:00:00Z", {
+      title: "Databases",
+    });
+    expect(writes.filter((w) => w.op === "delete")).toEqual([
+      { op: "delete", id: lab.id },
+      { op: "delete", id: fridayCancelled.id },
+    ]);
+  });
+
+  it("a chosen exception's own values are the one-off's base", () => {
+    expect(stop(klass, [lab], "2026-12-16T15:00:00Z")).toEqual([
+      { op: "insert", row: inserted(lab, {}) },
+      { op: "delete", id: lab.id },
+      { op: "update", id: klass.id, fields: { rule: { ...klass.rule!, end: endOfDec15 } } },
+    ]);
+  });
+
+  it("stopping the first occurrence turns the series row into the one-off", () => {
+    const writes = stop(klass, [classMonday, classCancelled], "2026-12-07T15:00:00Z", {
+      title: "Databases",
+    });
+    expect(writes).toEqual([
+      { op: "delete", id: classMonday.id },
+      { op: "delete", id: classCancelled.id },
+      { op: "update", id: klass.id, fields: { title: "Databases", rule: null } },
+    ]);
+  });
+
+  it("a COUNT rule becomes UNTIL", () => {
+    const ten = series("Class", klass.timing, {
+      ...weekly(["MO", "WE", "FR"]),
+      end: { kind: "count", count: 10 },
+    });
+    // The 4th occurrence: Dec 7, 9, 11, then Mon Dec 14.
+    expect(stop(ten, [], "2026-12-14T15:00:00Z")).toEqual([
+      {
+        op: "insert",
+        row: inserted(ten, {
+          timing: timed("2026-12-14T15:00:00Z", "2026-12-14T16:00:00Z"),
+          rule: null,
+        }),
+      },
+      {
+        op: "update",
+        id: ten.id,
+        fields: { rule: { ...weekly(["MO", "WE", "FR"]), end: until("2026-12-14T04:59:59Z") } },
+      },
+    ]);
+  });
+
+  it("all day", () => {
+    expect(stop(trash, [], "2026-12-22")).toEqual([
+      {
+        op: "insert",
+        row: inserted(trash, { timing: allDay("2026-12-22", "2026-12-23"), rule: null }),
+      },
+      {
+        op: "update",
+        id: trash.id,
+        fields: { rule: { ...weekly(["TU"]), end: { kind: "until", until: date("2026-12-21") } } },
+      },
+    ]);
+  });
+});
+
 describe("invertWrites", () => {
   interface Table {
     rows: Map<EventId, StoredEvent>;
@@ -1368,6 +1489,20 @@ describe("invertWrites", () => {
     });
     const imported = tableOf([klass, classMonday, classCancelled], { "google-1": klass.id });
     expect(roundTrip(imported, deleteAll)).toEqual(imported);
+
+    // Stopping a series, in the middle and on the first occurrence.
+    const thursdayLab = exception(
+      klass,
+      "2026-12-16T15:00:00Z",
+      timed("2026-12-17T20:00:00Z", "2026-12-17T21:00:00Z"),
+      { title: "Lab" },
+    );
+    const stopped = tableOf([klass, classMonday, thursdayLab, friday], { "google-1": klass.id });
+    const exceptions = [classMonday, thursdayLab, friday];
+    const middle = stop(klass, exceptions, "2026-12-16T15:00:00Z", { notes: "Last one" });
+    expect(roundTrip(stopped, middle)).toEqual(stopped);
+    const first = stop(klass, exceptions, "2026-12-07T15:00:00Z", { title: "Databases" });
+    expect(roundTrip(stopped, first)).toEqual(stopped);
   });
 
   it("swaps each write for its opposite, in reverse order", () => {
