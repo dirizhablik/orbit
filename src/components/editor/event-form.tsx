@@ -40,7 +40,8 @@ function FieldError({ id, children }: { id: string; children: ReactNode }) {
 
 /** Every field of the open event, edited in place; the card and the side panel share it. */
 export function EventForm({ variant }: { variant: "card" | "panel" }) {
-  const { open, draft, change, showDetails, remove, zone, areas, weekStart } = useEditor();
+  const { open, draft, change, showDetails, remove, taskOp, close, zone, areas, weekStart } =
+    useEditor();
   const id = useId();
   const [customOpen, setCustomOpen] = useState(false);
   // Custom… reached with the arrow keys waits for Enter or Space; the select shows it meanwhile.
@@ -98,18 +99,21 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         className="-mx-1 rounded-md px-1 py-0.5 text-[19px] font-semibold tracking-[-0.01em] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
       />
 
-      <div className="flex items-center text-sm">
-        <label className="flex items-center gap-2.5">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={draft.allDay}
-            onChange={(e) => change({ allDay: e.target.checked })}
-            className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          />
-          All day
-        </label>
-      </div>
+      {/* A task's block is timed: all-day would leave the task with no block. */}
+      {!item.task && (
+        <div className="flex items-center text-sm">
+          <label className="flex items-center gap-2.5">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.allDay}
+              onChange={(e) => change({ allDay: e.target.checked })}
+              className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+            All day
+          </label>
+        </div>
+      )}
 
       <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
         <label htmlFor={ids.starts} className={LABEL}>
@@ -175,7 +179,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         </div>
         {invalid.end && <FieldError id={ids.endError}>Must end after it starts.</FieldError>}
 
-        {item.repeat && !item.rule ? (
+        {item.task ? null : item.repeat && !item.rule ? (
           // The series isn't loaded: its rule can't be shown, so it can't be changed here.
           <>
             <span className={LABEL}>Repeats</span>
@@ -340,6 +344,28 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         )}
       </div>
 
+      {item.task && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={item.task.done}
+            onChange={(e) => {
+              if (!item.task) return;
+              const done = e.target.checked;
+              taskOp(
+                "setTaskDone",
+                { taskId: item.task.id, done },
+                item.task.id,
+                `${done ? "Done" : "Not done"}: ${item.title}`,
+              );
+              // Closing saves the draft as any close does: two saves, in separate queues.
+              close();
+            }}
+          />
+          Done
+        </label>
+      )}
+
       <div
         role="group"
         aria-label="Busy or free"
@@ -364,7 +390,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           onClick={remove}
           className="rounded-md px-2 py-1 text-sm font-medium text-destructive hover:bg-muted"
         >
-          Delete
+          {item.task ? "Unschedule" : "Delete"}
         </button>
         {variant === "card" && (
           <button

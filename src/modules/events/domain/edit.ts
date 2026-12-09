@@ -6,6 +6,7 @@ import {
   InstantSchema,
   LifeAreaIdSchema,
   LocalDateSchema,
+  TaskIdSchema,
   type EventId,
   type Instant,
   type LifeAreaId,
@@ -183,6 +184,7 @@ const RestorableEventSchema = z
     cancelled: z.boolean(),
     lifeAreaId: LifeAreaIdSchema.nullable(),
     areaSetByUser: z.boolean(),
+    taskId: TaskIdSchema.nullable(),
     createdAt: InstantSchema,
   })
   .strict();

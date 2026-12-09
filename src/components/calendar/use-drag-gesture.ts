@@ -17,6 +17,8 @@ export interface DragHandlers {
   onCancel(): void;
   /** Touch only: a completed hold released without moving. */
   onHoldRelease?(at: Point): void;
+  /** False holds auto-scroll back: a drag begun outside the scroller waits until it's over a column. */
+  canAutoScroll?(): boolean;
 }
 
 const MOUSE_START_PX = 5;
@@ -118,7 +120,7 @@ export function useDragGesture(scroller: RefObject<HTMLElement | null>) {
 
     function autoScroll() {
       const el = scroller.current;
-      if (el && moving()) {
+      if (el && moving() && (handlers.canAutoScroll?.() ?? true)) {
         const rect = el.getBoundingClientRect();
         const fromTop = Math.max(0, last.clientY - rect.top);
         const fromBottom = Math.max(0, rect.bottom - last.clientY);

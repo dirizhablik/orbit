@@ -47,6 +47,7 @@ const lecture: CalendarItem = {
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 };
 
 function fakeActions() {
@@ -60,6 +61,13 @@ function fakeActions() {
     update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    // Unused here: these views save no tasks.
+    addTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskDone: vi.fn(),
+    deleteTask: vi.fn(),
+    undoTask: vi.fn(),
+    schedule: vi.fn(),
   };
 }
 
@@ -73,8 +81,9 @@ function renderToday(items: CalendarItem[] = [lecture]) {
         today={DATE}
         now={Date.parse("2026-12-08T13:00:00Z")}
         day={day}
-        dueItems={[]}
+        dueDays={[]}
         showDue={false}
+        tasks={{ needsTime: [], slots: {}, canvas: [], asOf: 0 }}
         areas={AREAS}
         asOf={0}
         zone={NY}
@@ -101,6 +110,7 @@ function renderWeek() {
         today={DATE}
         now={Date.parse("2026-12-08T13:00:00Z")}
         days={days}
+        tasks={{ needsTime: [], asOf: 0 }}
         areas={AREAS}
         asOf={0}
         zone={NY}

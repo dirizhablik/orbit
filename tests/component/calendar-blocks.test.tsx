@@ -30,6 +30,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  task: null,
   ref: null,
   repeat: null,
   rule: null,
@@ -73,6 +74,22 @@ describe("EventBlock", () => {
   it("a block at 9:00–12:30 with start 480 sits at top 60 and height 208 (1px/min)", () => {
     renderBlock();
     expect(placed(/Study: Linear Algebra/)).toHaveStyle({ top: "60px", height: "208px" });
+  });
+
+  it("a done task's block shows a check and a muted, struck title", () => {
+    const task = { id: "t" as never, done: true, blockStart: null, missed: false };
+    renderBlock(block({ item: item({ title: "Buy groceries", task }) }));
+    expect(screen.getByTestId("done-check")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Buy groceries, done, 9am to 12:30pm, School" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Buy groceries")).toHaveClass("line-through");
+  });
+
+  it("a task block not done has no check", () => {
+    const task = { id: "t" as never, done: false, blockStart: null, missed: false };
+    renderBlock(block({ item: item({ task }) }));
+    expect(screen.queryByTestId("done-check")).toBeNull();
   });
 
   it("the block's accessible name has title, times and area", () => {

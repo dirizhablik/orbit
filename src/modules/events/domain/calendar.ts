@@ -1,6 +1,4 @@
-import { resolveAreaId } from "@/modules/integrations/domain/areas";
 import type { CalendarSource } from "@/modules/integrations/domain/calendar-connection";
-import type { StoredTask } from "@/modules/integrations/domain/synced-items";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   LocalDateSchema,
@@ -10,9 +8,10 @@ import {
   type Instant,
   type LifeAreaId,
   type LocalDate,
+  type TaskId,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import { isOpenTask } from "@/modules/tasks/domain";
+import { isOpenTask, missedStart, taskAreaId, type Task } from "@/modules/tasks/domain";
 import { eventInstantRange, type EventTiming } from "./event";
 import { addDays } from "./navigation";
 import type { EventRef } from "./edit";
@@ -55,6 +54,8 @@ export interface CalendarItem {
   firstOfSeries: boolean;
   /** Due items only: due before `now`. */
   overdue: boolean;
+  /** The task behind this item: an event that is a task's block, or a due task with its own block. */
+  task: { id: TaskId; done: boolean; blockStart: Instant | null; missed: boolean } | null;
 }
 
 export interface CalendarDay {
@@ -76,7 +77,7 @@ export function buildCalendar(input: {
   events: readonly EventWithOrigin[];
   series: readonly EventWithOrigin[];
   exceptionKeys: readonly { recurringEventId: string; originalStart: string }[];
-  tasks: readonly StoredTask[];
+  tasks: readonly Task[];
   sources: readonly CalendarSource[];
   areas: readonly LifeArea[];
   from: LocalDate;
@@ -101,6 +102,18 @@ export function buildCalendar(input: {
     },
   }));
   const dayOf = new Map(days.map((entry) => [entry.day.date as string, entry.day]));
+
+  const taskById = new Map(input.tasks.map((task) => [task.id as string, task]));
+  const linked = (event: EventWithOrigin): CalendarItem["task"] => {
+    const task = event.taskId === null ? undefined : taskById.get(event.taskId);
+    if (!task || event.timing.kind !== "timed") return null;
+    return {
+      id: task.id,
+      done: task.status === "done",
+      blockStart: event.timing.start,
+      missed: false,
+    };
+  };
 
   const colorOf = (origin: EventOrigin | null) =>
     input.sources.find((source) => source.id === origin?.calendarSourceId)?.color ?? null;
@@ -141,6 +154,7 @@ export function buildCalendar(input: {
         originalStart !== null &&
         Date.parse(originalStart) === Date.parse(startOf(rule.timing)),
       overdue: false,
+      task: linked(event),
     };
     const range = eventInstantRange(t, zone);
     for (const { day, range: dayRange } of days) {
@@ -198,7 +212,8 @@ export function buildCalendar(input: {
   }
 
   for (const task of input.tasks) {
-    const found = included.get(task.calendarSourceId);
+    // Orbit tasks have no calendar source: they show as events, never as due items.
+    const found = task.calendarSourceId ? included.get(task.calendarSourceId) : undefined;
     const due = task.due;
     if (!found || due === null || !isOpenTask(task)) continue;
     const at = due.kind === "instant" ? due.at : null;
@@ -210,7 +225,7 @@ export function buildCalendar(input: {
       kind: "due",
       title: task.title,
       timing: { kind: "due", at, date },
-      lifeAreaId: resolveAreaId(task.title, found.source, areas),
+      lifeAreaId: taskAreaId(task, found.source, areas),
       origin: { provider: "canvas", calendarName: "Canvas" },
       sourceColor: found.source.color,
       location: null,
@@ -222,6 +237,12 @@ export function buildCalendar(input: {
       rule: null,
       firstOfSeries: false,
       overdue: at !== null ? Date.parse(at) < nowMs : date < today,
+      task: {
+        id: task.id,
+        done: false,
+        blockStart: task.block?.start ?? null,
+        missed: missedStart(task, input.now) !== null,
+      },
     });
   }
 

@@ -6,12 +6,12 @@ or Google.
 
 ## Layout
 
-| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                                                     |
-| ----------- | -------------------- | ------------------------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions                                             |
-| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state; accessibility and interactions                                              |
-| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                                                           |
-| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check, repeating events, the repeat editor |
+| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                                                                          |
+| ----------- | -------------------- | ------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions                                                                  |
+| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state, task lists; accessibility and interactions                                                       |
+| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                                                                                |
+| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check, repeating events, the repeat editor, tasks and the Inbox |
 
 Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromium, with touch). Only
 Chromium is installed in CI, to keep it fast. Calendar drags (`drag.spec.ts`) use the mouse on
@@ -25,6 +25,24 @@ with All events, then reloads the weeks that should and shouldn't have it. Custo
 not when the arrow keys step onto it (desktop only; macOS's closed select ignores arrows, so there the
 test types a letter instead). Shared helpers (sign-in in New York, seeding with the service role,
 drags) live in `tests/e2e/helpers/calendar.ts`.
+
+Stage 4a (tasks and the Inbox) adds suites at every level. Unit: the free-slot search
+(`free-slot.test.ts`: window edges, the half-hour round-up, 14 days, both DST days, a profile zone
+different from the server's), the task domain (`task.test.ts`: list order, missed blocks, the add
+bar's default length), the use cases with fakes (`tasks.test.ts`, `schedule-task.test.ts`: add,
+edit, done, delete and schedule (moving a missed block too), each with its Undo; another user's task
+and deleting a Canvas task are refused) and slot text (`task-format.test.ts`). Component: the Inbox
+(`inbox.test.tsx`), the task card (`task-card.test.tsx`), list drags onto the timeline
+(`list-drag.test.tsx`), a task block's Done and Unschedule (`event-card.test.tsx`), the add bar, and
+Today's and Week's lists. Integration (`tasks-inbox.test.ts`): RLS on tasks and on linking an event
+to another owner's task, the column grants, the `estimate_minutes` check, one block per task,
+`restore_event` keeping `task_id`, a deleted task nulling its block's link, and a Canvas re-sync
+through `upsert_synced_tasks` keeping the user's estimate, status and area. End-to-end
+(`tasks.spec.ts`): add "Buy groceries" from the add bar, Schedule then from the Inbox and find the
+block on Week after reload; drag a "Not scheduled yet" row to 2pm on Today (desktop only); and
+schedule a Canvas assignment from "Due from Canvas", check it off, and Undo. Slot times depend on
+the clock, so the E2E matches toasts by prefix ("Scheduled: Buy groceries, ") and opens the week of
+the block it reads back with the service role.
 
 ## Commands
 

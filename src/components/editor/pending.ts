@@ -7,7 +7,26 @@ import {
   type Scope,
   type Undo,
 } from "@/modules/events/domain";
-import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
+import {
+  localMidnightInstant,
+  rangesOverlap,
+  type Instant,
+  type TaskId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
+
+/** A task save's toast: fixed, or from the action's result (an add's title is derived there). */
+export type TaskText = string | ((result: { title: string }) => string);
+
+/** Each task action's input, as its server action takes it. */
+export interface TaskInputs {
+  addTask: { text: string };
+  updateTask: { taskId: TaskId; patch: TaskPatch };
+  setTaskDone: { taskId: TaskId; done: boolean };
+  deleteTask: { taskId: TaskId };
+}
+export type TaskAction = keyof TaskInputs;
 
 /**
  * One save: in flight, failed and waiting for Retry or Dismiss, or saved (`savedAt`, the server's
@@ -39,8 +58,28 @@ export type Save = {
     }
   /** `item` is the new event, shown until the server has it. */
   | { op: "create"; input: EventPatch; item: CalendarItem }
+  /**
+   * `item` is the task's new block, shown like a create until the server has it; `replaces` is a
+   * missed task's old block, hidden meanwhile.
+   */
+  | {
+      op: "schedule";
+      input: { taskId: TaskId; start: Instant };
+      item: CalendarItem;
+      replaces?: string;
+      text: string;
+    }
+  /** `taskId` is null for an add: no id until the server answers. */
+  | {
+      op: "task";
+      action: TaskAction;
+      input: TaskInputs[TaskAction];
+      taskId: TaskId | null;
+      text: TaskText;
+      item: null;
+    }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
-  | { op: "undo"; input: Undo; item: null; key: string }
+  | { op: "undo"; input: Undo | TaskUndo; item: null; key: string }
 );
 
 /**
@@ -49,14 +88,21 @@ export type Save = {
  */
 export function keyOf(save: Save): string {
   if (save.op === "undo") return save.key;
+  if (save.op === "schedule") return `task:${save.input.taskId}`;
+  if (save.op === "task") return save.taskId ? `task:${save.taskId}` : `add:${save.id}`;
   const { key, repeat } = save.item;
   return repeat === null ? key : `series:${key.split(":")[1]}`;
 }
 
 export interface Saves {
   saves: Save[];
-  /** The last success's Undo; `key` is its item. */
-  done: { id: number; text: string; undo: Undo; key: string } | null;
+  /**
+   * The last success's Undo; `key` is its item. A schedule's `taskKey` is its task: a later op on
+   * the task makes the Undo stale too.
+   */
+  done: { id: number; text: string; undo: Undo | TaskUndo; key: string; taskKey?: string } | null;
+  /** An Undo failed: "Couldn't undo" shows until dismissed or a newer success. */
+  undoFailed: boolean;
   /** The server's time when the newest days a view showed were read. */
   asOf: number;
 }
@@ -73,6 +119,8 @@ export type SaveEvent =
   /** A view shows server days read at `asOf`: saves written by then are in them. */
   | { type: "refreshed"; asOf: number }
   | { type: "fail"; id: number }
+  /** An Undo failed: nothing changed, so it is dropped, not kept for Retry. */
+  | { type: "undoFailed"; id: number }
   | { type: "dismiss" }
   | { type: "hide" };
 
@@ -91,7 +139,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         ...state,
         saves: [...withoutCovered(others, save), save],
         // A newer save of the item makes its Undo stale: undoing it would write over the newer one.
-        done: state.done?.key === keyOf(save) ? null : state.done,
+        done: state.done && isOf(state.done, keyOf(save)) ? null : state.done,
       };
     }
     case "hold":
@@ -102,9 +150,9 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       // A success toast never replaces a failure toast.
       const failing = saves.some((s) => s.failed);
       // Nor does an Undo that a newer save of the same item already made stale (a held one hasn't).
+      const { done } = event;
       const stale =
-        event.done !== null &&
-        saves.some((s) => !s.held && s.id > event.id && keyOf(s) === event.done?.key);
+        done !== null && saves.some((s) => !s.held && s.id > event.id && isOf(done, keyOf(s)));
       // Days already shown that were read after the write hold it: nothing left to show over them.
       const shown = event.savedAt <= state.asOf;
       return {
@@ -113,6 +161,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
           ? saves.filter((s) => s.id !== event.id)
           : saves.map((s) => (s.id === event.id ? { ...s, savedAt: event.savedAt } : s)),
         done: failing || stale ? state.done : (event.done ?? state.done),
+        undoFailed: state.undoFailed && (failing || stale || event.done === null),
       };
     }
     case "refreshed": {
@@ -137,12 +186,22 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),
         done: null,
       };
+    case "undoFailed":
+      return {
+        ...state,
+        saves: saves.filter((s) => s.id !== event.id),
+        done: null,
+        undoFailed: true,
+      };
     case "dismiss":
-      return { ...state, saves: saves.filter((s) => !s.failed), done: null };
+      return { ...state, saves: saves.filter((s) => !s.failed), done: null, undoFailed: false };
     case "hide":
       return { ...state, done: null };
   }
 }
+
+const isOf = (done: NonNullable<Saves["done"]>, key: string) =>
+  done.key === key || done.taskKey === key;
 
 /**
  * Earlier updates of the same item lose the fields a newer save sets (all of them for a delete),
@@ -167,15 +226,31 @@ export interface Pending {
   updated: Map<string, EventPatch>;
   deleted: Set<string>;
   created: CalendarItem[];
+  /** Tasks being scheduled, and their new start: a Due row reads "Working on it" at once. */
+  scheduled: Map<TaskId, Instant>;
+  /** Tasks being set done or deleted: their Due rows leave. */
+  closed: Set<TaskId>;
 }
 
 export function pendingOf(saves: readonly Save[]): Pending {
-  const pending: Pending = { updated: new Map(), deleted: new Set(), created: [] };
+  const pending: Pending = {
+    updated: new Map(),
+    deleted: new Set(),
+    created: [],
+    scheduled: new Map(),
+    closed: new Set(),
+  };
   for (const s of saves) {
+    if (closes(s) && s.taskId) pending.closed.add(s.taskId);
     if (s.op === "update") {
       pending.updated.set(s.item.key, { ...pending.updated.get(s.item.key), ...s.input.patch });
     } else if (s.op === "delete") pending.deleted.add(s.item.key);
     else if (s.op === "create") pending.created.push(s.item);
+    else if (s.op === "schedule") {
+      pending.created.push(s.item);
+      pending.scheduled.set(s.input.taskId, s.input.start);
+      if (s.replaces) pending.deleted.add(s.replaces);
+    }
   }
   return pending;
 }
@@ -195,8 +270,8 @@ export function applyPending(
   pending: Pending,
   zone: TimeZoneId,
 ): CalendarDay[] {
-  const { updated, deleted, created } = pending;
-  if (updated.size === 0 && deleted.size === 0 && created.length === 0)
+  const { updated, deleted, created, scheduled, closed } = pending;
+  if (updated.size + deleted.size + created.length + scheduled.size + closed.size === 0)
     return days as CalendarDay[];
   const server = new Map(
     days.flatMap((day) => [...day.allDay, ...day.timed]).map((i) => [i.key, i]),
@@ -217,6 +292,13 @@ export function applyPending(
       ...day,
       allDay: day.allDay.filter((item) => !gone(item)),
       timed: day.timed.filter((item) => !gone(item)),
+      due: day.due.flatMap((item) => {
+        const { task } = item;
+        if (!task) return [item];
+        if (closed.has(task.id)) return [];
+        const at = scheduled.get(task.id);
+        return at ? [{ ...item, task: { ...task, blockStart: at, missed: false } }] : [item];
+      }),
     };
     for (const item of added) {
       const t = item.timing;
@@ -237,3 +319,21 @@ export function applyPending(
 }
 
 const startOf = (item: CalendarItem) => (item.timing.kind === "timed" ? item.timing.start : "");
+
+/** Tasks a schedule, done or delete save is moving out of their list. */
+export function hiddenTasksOf(saves: readonly Save[]): Set<TaskId> {
+  const hidden = new Set<TaskId>();
+  for (const s of saves) {
+    if (s.op === "schedule") hidden.add(s.input.taskId);
+    if (closes(s) && s.taskId) hidden.add(s.taskId);
+  }
+  return hidden;
+}
+
+/** A delete, or a done check: the task is closed once it saves. */
+function closes(s: Save): s is Extract<Save, { op: "task" }> {
+  return (
+    s.op === "task" &&
+    (s.action === "deleteTask" || (s.action === "setTaskDone" && "done" in s.input && s.input.done))
+  );
+}

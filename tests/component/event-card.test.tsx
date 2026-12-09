@@ -47,6 +47,7 @@ const lecture: CalendarItem = {
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 };
 const seminar: CalendarItem = {
   ...lecture,
@@ -81,12 +82,27 @@ const essay: CalendarItem = {
   ref: null,
 };
 
+const TASK_ID = "33333333-3333-4333-8333-333333333333" as never;
+const groceries: CalendarItem = {
+  ...seminar,
+  key: "event:3",
+  title: "Buy groceries",
+  task: { id: TASK_ID, done: false, blockStart: null, missed: false },
+};
+
 function fakeActions() {
   return {
     create: vi.fn(async () => ({ ok: false as const })),
     update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    // Unused here: these views save no tasks.
+    addTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskDone: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    deleteTask: vi.fn(),
+    undoTask: vi.fn(),
+    schedule: vi.fn(),
   };
 }
 
@@ -100,8 +116,9 @@ function renderToday(timedItems: CalendarItem[] = [lecture, seminar], due: Calen
         today={DATE}
         now={Date.parse("2026-12-08T13:00:00Z")}
         day={day}
-        dueItems={due}
+        dueDays={[{ ...day, due }]}
         showDue={due.length > 0}
+        tasks={{ needsTime: [], slots: {}, canvas: [], asOf: 0 }}
         areas={AREAS}
         asOf={0}
         zone={NY}
@@ -606,5 +623,64 @@ describe("Month", () => {
     expect(field("All day")).toBeChecked();
     expect(field("Ends")).toHaveValue("2026-12-10");
     expect(within(card()).queryByLabelText("Start time")).toBeNull();
+  });
+
+  describe("a task's block", () => {
+    it("has Done and Unschedule, and no Repeats", async () => {
+      const { user } = renderToday([groceries]);
+      await user.click(block("Buy groceries"));
+      expect(field("Done")).not.toBeChecked();
+      expect(within(card()).getByRole("button", { name: "Unschedule" })).toBeInTheDocument();
+      expect(within(card()).queryByRole("button", { name: "Delete" })).toBeNull();
+      expect(within(card()).queryByLabelText("Repeats")).toBeNull();
+      // All day would leave the task with no block (a block is timed).
+      expect(within(card()).queryByLabelText("All day")).toBeNull();
+    });
+
+    it("Done sends setTaskDone and toasts Done: <title>", async () => {
+      const { actions, user } = renderToday([groceries]);
+      await user.click(block("Buy groceries"));
+      await user.click(field("Done"));
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: true });
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("unchecking Done sends done: false and toasts Not done: <title>", async () => {
+      const done = { ...groceries, task: { ...groceries.task!, done: true } };
+      const { actions, user } = renderToday([done]);
+      await user.click(block("Buy groceries"));
+      await user.click(field("Done"));
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: false });
+      expect(await screen.findByText("Not done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("Done on a missed block checks the task off", async () => {
+      const missed: CalendarItem = {
+        ...groceries,
+        task: { ...groceries.task!, blockStart: "2026-12-08T17:00:00Z" as Instant, missed: true },
+      };
+      const { actions, user } = renderToday([missed]);
+      await user.click(block("Buy groceries"));
+      await user.click(field("Done"));
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: true });
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("Unschedule on a done task's block toasts Unscheduled", async () => {
+      const done = { ...groceries, task: { ...groceries.task!, done: true } };
+      const { actions, user } = renderToday([done]);
+      await user.click(block("Buy groceries"));
+      await user.click(within(card()).getByRole("button", { name: "Unschedule" }));
+      expect(actions.delete).toHaveBeenCalledWith({ target: groceries.ref });
+      expect(await screen.findByText("Unscheduled")).toBeInTheDocument();
+    });
+
+    it("Unschedule deletes the block and toasts Back in your Inbox", async () => {
+      const { actions, user } = renderToday([groceries]);
+      await user.click(block("Buy groceries"));
+      await user.click(within(card()).getByRole("button", { name: "Unschedule" }));
+      expect(actions.delete).toHaveBeenCalledWith({ target: groceries.ref });
+      expect(await screen.findByText("Back in your Inbox")).toBeInTheDocument();
+    });
   });
 });

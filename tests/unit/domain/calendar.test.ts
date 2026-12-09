@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
 import type { EventOrigin, StoredEvent } from "@/modules/events/domain/stored-event";
-import type { StoredTask } from "@/modules/integrations/domain";
+import type { Task } from "@/modules/tasks/domain";
 import {
   CalendarSourceIdSchema,
   EventIdSchema,
@@ -10,7 +10,7 @@ import {
   TaskIdSchema,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import { instant, makeArea, makeSource, zone } from "../fixtures";
+import { instant, makeArea, makeSource, makeTask, zone } from "../fixtures";
 
 const chicago = zone("America/Chicago");
 const newYork = zone("America/New_York");
@@ -56,6 +56,7 @@ function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>)
     cancelled: false,
     lifeAreaId: null,
     areaSetByUser: false,
+    taskId: null,
     rule: null,
     recurringEventId: null,
     originalStart: null,
@@ -64,24 +65,24 @@ function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>)
     ...extra,
   };
 }
-function task(title: string, due: StoredTask["due"], extra: Partial<StoredTask> = {}): StoredTask {
+function task(title: string, due: Task["due"], extra: Partial<Task> = {}): Task {
   next += 1;
-  return {
+  return makeTask({
     id: TaskIdSchema.parse(uuid(next)),
+    source: "canvas",
     calendarSourceId: personal.id,
     externalId: `event-assignment-${next}`,
     title,
     due,
-    status: "todo",
     ...extra,
-  };
+  });
 }
 
 function calendar(input: {
   events?: Ev[];
   series?: Ev[];
   exceptionKeys?: { recurringEventId: string; originalStart: string }[];
-  tasks?: StoredTask[];
+  tasks?: Task[];
   from: string;
   to: string;
   zone: TimeZoneId;
@@ -776,5 +777,61 @@ describe("buildCalendar: edit targets", () => {
     const due = task("Essay", { kind: "instant", at: instant("2026-11-02T15:00:00Z") });
     const [item] = calendar({ tasks: [due], ...range })[0]?.due ?? [];
     expect(item).toMatchObject({ ref: null, repeat: null, meetingLink: null });
+  });
+
+  describe("tasks", () => {
+    const block = timed("Write essay", "2026-11-02T15:00:00Z", "2026-11-02T16:00:00Z");
+    const orbitTask = (extra: Partial<Task> = {}) =>
+      makeTask({ id: TaskIdSchema.parse(uuid(900)), ...extra });
+    const linkedBlock = () => ({ ...block, taskId: TaskIdSchema.parse(uuid(900)) });
+
+    it("an event linked to an open task carries it, with the event's start", () => {
+      const [item] = calendar({ events: [linkedBlock()], tasks: [orbitTask()], ...range })[0]!
+        .timed;
+      expect(item!.task).toEqual({
+        id: uuid(900),
+        done: false,
+        blockStart: "2026-11-02T15:00:00Z",
+        missed: false,
+      });
+    });
+
+    it("a done task shows done", () => {
+      const tasks = [orbitTask({ status: "done" })];
+      const [item] = calendar({ events: [linkedBlock()], tasks, ...range })[0]!.timed;
+      expect(item!.task).toMatchObject({ done: true });
+    });
+
+    it("a plain event has no task", () => {
+      expect(
+        calendar({ events: [block], tasks: [orbitTask()], ...range })[0]!.timed[0]!.task,
+      ).toBeNull();
+    });
+
+    it("a due Canvas task whose block ended is missed", () => {
+      const due = task(
+        "Essay",
+        { kind: "instant", at: instant("2026-11-02T15:00:00Z") },
+        {
+          block: {
+            eventId: EventIdSchema.parse(uuid(901)),
+            start: instant("2026-11-02T12:00:00Z"),
+            end: instant("2026-11-02T13:00:00Z"),
+          },
+        },
+      );
+      const [item] = calendar({ tasks: [due], now: "2026-11-02T14:00:00Z", ...range })[0]!.due;
+      expect(item!.task).toEqual({
+        id: due.id,
+        done: false,
+        blockStart: "2026-11-02T12:00:00Z",
+        missed: true,
+      });
+    });
+
+    it("an Orbit task with a due date is not a due item", () => {
+      const tasks = [orbitTask({ due: { kind: "instant", at: instant("2026-11-02T15:00:00Z") } })];
+      expect(calendar({ tasks, ...range })[0]!.due).toEqual([]);
+    });
   });
 });

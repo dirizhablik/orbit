@@ -9,7 +9,7 @@ import {
   localDateAt,
   type LocalDate,
 } from "@/modules/shared/domain";
-import { loadCalendar, loadProfileOrSignIn } from "./data";
+import { loadCalendar, loadProfileOrSignIn, loadTaskList } from "./data";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -31,10 +31,10 @@ export default async function TodayPage({
   const { date: param } = await searchParams;
   const date = parseDayParam(typeof param === "string" ? param : undefined, today);
 
-  const view = await loadCalendar(
-    { from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) },
-    now,
-  );
+  const [view, tasks] = await Promise.all([
+    loadCalendar({ from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) }, now),
+    loadTaskList(now),
+  ]);
   const dayOf = (d: LocalDate) =>
     view.days.find((v) => v.date === d) ?? { date: d, allDay: [], timed: [], due: [] };
   const day = dayOf(date);
@@ -47,8 +47,9 @@ export default async function TodayPage({
       now={nowMs}
       day={day}
       nextDay={dayOf(addDays(date, 1))}
-      dueItems={dueItems}
+      dueDays={view.days}
       showDue={view.canvasConnected || dueItems.length > 0}
+      tasks={tasks}
       areas={view.areas}
       asOf={view.asOf}
       zone={zone}

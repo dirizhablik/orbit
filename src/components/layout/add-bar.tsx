@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
+import { useEditor } from "@/components/editor/editor-provider";
 
 const PLACEHOLDER = 'Add something, like "gym sunday 10am 1h", or ask Orbit';
 
-/** Prototype bottom bar. Stage 1 only shows a notice on submit; Stage 4 replaces it. */
+/** Prototype bottom bar. Enter adds the text as a task to the Inbox. */
 export function AddBar() {
   const input = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState("");
+  const { taskOp } = useEditor();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -23,15 +24,12 @@ export function AddBar() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    if (!notice) return;
-    const id = setTimeout(() => setNotice(""), 4000);
-    return () => clearTimeout(id);
-  }, [notice]);
-
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setNotice("Adding arrives with tasks.");
+    const text = input.current?.value.trim();
+    if (!input.current || !text) return;
+    taskOp("addTask", { text }, null, ({ title }) => `Added to Inbox: ${title}`);
+    input.current.value = "";
   }
 
   return (
@@ -56,16 +54,6 @@ export function AddBar() {
           Add
         </button>
       </form>
-      <p
-        role="status"
-        className={
-          notice
-            ? "fixed bottom-[92px] left-1/2 z-20 -translate-x-1/2 rounded-md bg-foreground px-3.5 py-2 text-sm text-primary-foreground"
-            : "sr-only"
-        }
-      >
-        {notice}
-      </p>
     </div>
   );
 }

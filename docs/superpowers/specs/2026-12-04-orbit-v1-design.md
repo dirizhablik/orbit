@@ -193,15 +193,17 @@ Every user table has `owner_id uuid not null references auth.users on delete cas
   corrected.
 - `calendar_sources`: each connected Google calendar (id, name, color, included yes/no, default
   life area, sync token). Canvas has one source with default area School.
-- `tasks`: title, area, estimate minutes, due (instant or date + zone), status, scheduled
-  `event_id` when placed, inbox flag, source (`orbit` | `canvas`), external id.
+- `tasks`: title, area, `estimate_minutes`, due (instant or date + zone), status, source
+  (`orbit` | `canvas`), external id. `events.task_id` links a task's one block; "needs a time" is
+  derived (no inbox flag). (Amended by the Stage 4a spec §7.)
 - `basic_overrides`: (date, basic kind/name) → moved time, skipped, eaten.
 - `notice_dismissals`: notice id + date.
-- `suggestion_log`: what the student did with each suggestion: kind (e.g. `habit_slot`,
-  `free_time_idea`, `meal_fix`, `inbox_slot`), area, the slot's weekday and hour, outcome
-  (`accepted` | `dismissed` | `ignored`), date. Never titles or other content. `insights` reads it
-  so Orbit learns what the student says yes to (e.g. stop offering gym on Fridays if it's always
-  dismissed). Deleted with the account like everything else.
+- `suggestion_log` (starts in Stage 5, not 4; amended by the Stage 4a spec §7): what the student
+  did with each suggestion: kind (e.g. `habit_slot`, `free_time_idea`, `meal_fix`, `inbox_slot`),
+  area, the slot's weekday and hour, outcome (`accepted` | `dismissed` | `ignored`), date. Never
+  titles or other content. `insights` reads it so Orbit learns what the student says yes to (e.g.
+  stop offering gym on Fridays if it's always dismissed). Deleted with the account like everything
+  else.
 - `goals`, `checklist_items` (per area).
 - `connections`: provider, status, last sync, error code; **secrets in `connection_secrets`**
   (encrypted refresh token / Canvas feed URL), readable only by server code with the service role;

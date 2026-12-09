@@ -382,6 +382,7 @@ describe("integration repositories", () => {
           cancelled: false,
           lifeAreaId: null,
           areaSetByUser: false,
+          taskId: null,
           rule: {
             freq: "weekly",
             interval: 1,
@@ -407,6 +408,13 @@ describe("integration repositories", () => {
       replace: [],
     });
 
+    const orbitTask = await ctx.user.client
+      .from("tasks")
+      .insert({ owner_id: ctx.ownerId, title: "Buy groceries", source: "orbit" })
+      .select("id")
+      .single();
+    expect(orbitTask.error).toBeNull();
+
     const result = await exportAccountData(
       { kind: "user", userId: ctx.ownerId },
       {
@@ -427,9 +435,13 @@ describe("integration repositories", () => {
     expect(result.events).toMatchObject([
       { id, title: "Lecture", rule: { freq: "weekly", days: ["MO"] } },
     ]);
+    // Export = every owned row: an Orbit task is in it too.
+    expect(result.tasks).toMatchObject([
+      { id: orbitTask.data!.id, title: "Buy groceries", source: "orbit" },
+    ]);
   });
 
-  it("listAll returns all the owner's synced tasks, whatever their dates, and no one else's", async () => {
+  it("listAll returns all the owner's tasks, any source and whatever their dates, and no one else's", async () => {
     const [a, b] = [await setup("canvas", ["feed"]), await setup("canvas", ["feed"])];
     for (const ctx of [a, b]) {
       await ctx.items.upsertTasks(
@@ -438,13 +450,18 @@ describe("integration repositories", () => {
         [task("undated"), task("long-ago", dueOn("2019-03-10"))],
         NOW,
       );
+      const orbit = await ctx.user.client
+        .from("tasks")
+        .insert({ owner_id: ctx.ownerId, title: "Buy groceries", source: "orbit" });
+      expect(orbit.error).toBeNull();
     }
     // Under the service role (no RLS) the owner filter alone keeps B's rows out.
     for (const items of [a.items, new SupabaseSyncedItemRepository(adminClient())]) {
       const { tasks } = await items.listAll(a.ownerId);
-      expect(tasks.map((t) => [t.externalId, t.calendarSourceId]).sort()).toEqual([
-        ["long-ago", a.source("feed").id],
-        ["undated", a.source("feed").id],
+      expect(tasks.map((t) => [t.source, t.externalId, t.calendarSourceId]).sort()).toEqual([
+        ["canvas", "long-ago", a.source("feed").id],
+        ["canvas", "undated", a.source("feed").id],
+        ["orbit", null, null],
       ]);
     }
   });
@@ -470,12 +487,57 @@ describe("integration repositories", () => {
     const { tasks } = await ctx.items.listRange(ctx.ownerId, range);
 
     expect(tasks.map((t) => t.externalId).sort()).toEqual(["due-inside", "due-on-day"]);
-    expect(tasks.find((t) => t.externalId === "due-on-day")).toEqual({
+    expect(tasks.find((t) => t.externalId === "due-on-day")).toMatchObject({
       ...task("due-on-day", dueOn("2026-11-01")),
       id: expect.any(String),
       calendarSourceId: source.id,
       status: "todo",
+      source: "canvas",
+      block: null,
     });
+  });
+
+  it("reads a task's block: the event whose task_id is the task", async () => {
+    const ctx = await setup("canvas", ["feed"]);
+    await ctx.items.upsertTasks(
+      ctx.ownerId,
+      ctx.source("feed"),
+      [
+        task("blocked", dueAt("2026-11-01T16:00:00.000Z")),
+        task("loose", dueAt("2026-11-01T17:00:00.000Z")),
+      ],
+      NOW,
+    );
+    const { data: rows } = await adminClient()
+      .from("tasks")
+      .select("id, external_id")
+      .eq("owner_id", ctx.ownerId);
+    const taskId = rows?.find((r) => r.external_id === "blocked")?.id ?? "";
+    const { data: ev, error } = await adminClient()
+      .from("events")
+      .insert({
+        owner_id: ctx.ownerId,
+        title: "Work on it",
+        start_at: "2026-11-01T18:00:00.000Z",
+        end_at: "2026-11-01T19:00:00.000Z",
+        time_zone: "America/New_York",
+        task_id: taskId,
+      })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const range = { start: at("2026-11-01T04:00:00.000Z"), end: at("2026-11-02T05:00:00.000Z") };
+    for (const { tasks } of [
+      await ctx.items.listRange(ctx.ownerId, range),
+      await ctx.items.listAll(ctx.ownerId),
+    ]) {
+      expect(tasks.find((t) => t.externalId === "blocked")?.block).toEqual({
+        eventId: ev?.id,
+        start: "2026-11-01T18:00:00Z",
+        end: "2026-11-01T19:00:00Z",
+      });
+      expect(tasks.find((t) => t.externalId === "loose")?.block).toBeNull();
+    }
   });
 
   it("the daily job (admin client) imports a Google series and Canvas events once each", async () => {

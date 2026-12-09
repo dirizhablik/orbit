@@ -33,6 +33,7 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     notes: null,
     busy: true,
     overdue: false,
+    task: null,
     ref: null,
     repeat: null,
     rule: null,

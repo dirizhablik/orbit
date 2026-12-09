@@ -1,26 +1,25 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SyncedItemRepository } from "@/modules/integrations/application/ports";
-import {
-  type CalendarSource,
-  type StoredTask,
-  type SyncedTaskDraft,
-} from "@/modules/integrations/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { type CalendarSource, type SyncedTaskDraft } from "@/modules/integrations/domain";
 import {
   DomainError,
   type CalendarSourceId,
   type Instant,
   type InstantRange,
+  type TaskId,
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
-import { storedTaskFromRow, taskToRow } from "./mappers";
+import { taskFromRow, taskToRow } from "./mappers";
 
 /** Rows asked for per page; a server max_rows below this only means more pages. */
 const PAGE = 1000;
 /** Ids per `in.(…)` filter, keeping the request URL well under proxy limits. */
 const CHUNK = 100;
 const DAY_MS = 86_400_000;
-const ON_CONFLICT = "owner_id,calendar_source_id,external_id";
+/** A task with the event that holds its time (at most one, by the unique index on events.task_id). */
+export const TASK_SELECT = "*, events!events_owner_id_task_id_fkey(id, start_at, end_at)";
 
 type Result<T> = { data: T[] | null; error: { code: string } | null };
 
@@ -65,12 +64,11 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
   ): Promise<number> {
     const unique = lastPerExternalId(drafts);
     if (unique.length === 0) return 0;
-    const { count, error } = await this.db.from("tasks").upsert(
-      unique.map((draft) => taskToRow(ownerId, source, draft)),
-      { onConflict: ON_CONFLICT, count: "exact" },
-    );
+    const { data, error } = await this.db.rpc("upsert_synced_tasks", {
+      p_rows: unique.map((draft) => taskToRow(ownerId, source, draft)),
+    });
     if (error) throw new DomainError("storage_failed", `tasks upsert failed: ${error.code}`);
-    return count ?? unique.length;
+    return data ?? unique.length;
   }
 
   /** "Upcoming" matches the fake: due at/after `now`, or on/after its UTC date. */
@@ -99,12 +97,12 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
   }
 
   /** Date-only rows use the range's UTC dates widened a day each side; buildCalendar trims. */
-  async listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: StoredTask[] }> {
+  async listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: Task[] }> {
     const [lo, hi] = [addDays(range.start, -1), addDays(range.end, 1)];
     const tasks = await readAll("tasks read", (from, to) =>
       this.db
         .from("tasks")
-        .select("*")
+        .select(TASK_SELECT)
         .eq("owner_id", ownerId)
         .neq("source", "orbit")
         .or(
@@ -114,20 +112,31 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
         .order("id")
         .range(from, to),
     );
-    return { tasks: tasks.map(storedTaskFromRow) };
+    return { tasks: tasks.map(taskFromRow) };
   }
 
-  async listAll(ownerId: UserId): Promise<{ tasks: StoredTask[] }> {
+  async listByIds(ownerId: UserId, ids: readonly TaskId[]): Promise<Task[]> {
+    const found: Task[] = [];
+    for (const chunk of chunks(ids)) {
+      const rows = await readAll("tasks read", (from, to) =>
+        this.db
+          .from("tasks")
+          .select(TASK_SELECT)
+          .eq("owner_id", ownerId)
+          .in("id", chunk)
+          .order("id")
+          .range(from, to),
+      );
+      found.push(...rows.map(taskFromRow));
+    }
+    return found;
+  }
+
+  async listAll(ownerId: UserId): Promise<{ tasks: Task[] }> {
     const tasks = await readAll("tasks read", (from, to) =>
-      this.db
-        .from("tasks")
-        .select("*")
-        .eq("owner_id", ownerId)
-        .neq("source", "orbit")
-        .order("id")
-        .range(from, to),
+      this.db.from("tasks").select(TASK_SELECT).eq("owner_id", ownerId).order("id").range(from, to),
     );
-    return { tasks: tasks.map(storedTaskFromRow) };
+    return { tasks: tasks.map(taskFromRow) };
   }
 
   /**

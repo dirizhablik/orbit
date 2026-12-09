@@ -38,6 +38,7 @@ const lecture: CalendarItem = {
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 };
 
 function fakeActions() {
@@ -51,18 +52,30 @@ function fakeActions() {
     update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    // Unused here: these views save no tasks.
+    addTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskDone: vi.fn(),
+    deleteTask: vi.fn(),
+    undoTask: vi.fn(),
+    schedule: vi.fn(),
   };
 }
 
 const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], asOf: 0, zone: NY };
-const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
+const common = {
+  ...view,
+  timeFormat: "12h",
+  windowNotes: { before: null, after: null },
+  tasks: { needsTime: [], slots: {}, canvas: [], asOf: 0 },
+} as const;
 
 function renderToday(items: CalendarItem[] = []) {
   const actions = fakeActions();
   const day: CalendarDay = { date: DATE, allDay: [], timed: items, due: [] };
   render(
     <EditorProvider actions={actions}>
-      <TodayView date={DATE} day={day} dueItems={[]} showDue={false} {...common} />
+      <TodayView date={DATE} day={day} dueDays={[]} showDue={false} {...common} />
     </EditorProvider>,
   );
   return { actions };

@@ -21,19 +21,17 @@ export const zone = (value: string) => TimeZoneIdSchema.parse(value);
 export function makeTask(overrides: Partial<Task> = {}): Task {
   return {
     id: TaskIdSchema.parse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"),
-    ownerId: ALICE,
-    createdAt: instant("2026-01-05T09:00:00Z"),
-    updatedAt: instant("2026-01-05T09:00:00Z"),
     title: "Draft essay",
-    notes: null,
-    status: "todo",
-    priority: 3,
-    deadline: null,
-    estimatedMinutes: 120,
-    spentMinutes: 0,
     lifeAreaId: null,
-    parentTaskId: null,
+    estimateMinutes: 120,
+    due: null,
+    status: "todo",
     completedAt: null,
+    source: "orbit",
+    calendarSourceId: null,
+    externalId: null,
+    block: null,
+    createdAt: instant("2026-01-05T09:00:00Z"),
     ...overrides,
   };
 }

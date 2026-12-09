@@ -61,6 +61,7 @@ export async function createEvent(
     id,
     timing: start,
     areaSetByUser: fields.lifeAreaId !== null,
+    taskId: null,
     cancelled: false,
     rule: rule && endNotBefore(rule, start),
     recurringEventId: null,
@@ -109,6 +110,10 @@ export async function updateEvent(
   // The database requires an exception to keep its series' kind.
   if (row.recurringEventId !== null && patch.timing && patch.timing.kind !== row.timing.kind) {
     throw invalid("An exception keeps its series' timing kind");
+  }
+  // A task's block is timed: an all-day one would leave the task with no block.
+  if (row.taskId !== null && patch.timing && patch.timing.kind !== "timed") {
+    throw invalid("A task's block stays timed");
   }
   await checkArea(owner.userId, patch.lifeAreaId, deps);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
@@ -275,6 +280,7 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
       busy,
       lifeAreaId,
       areaSetByUser,
+      taskId: null,
       timing: match.timing,
       rule: null,
       recurringEventId: series.id,
@@ -372,7 +378,7 @@ async function profileZone(userId: UserId, deps: EditDeps): Promise<TimeZoneId> 
 
 function restorable(row: OwnedEvent): RestorableEvent {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, areaSetByUser, createdAt } = row;
+  const { lifeAreaId, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -384,6 +390,7 @@ function restorable(row: OwnedEvent): RestorableEvent {
     cancelled,
     lifeAreaId,
     areaSetByUser,
+    taskId,
     createdAt,
   };
 }

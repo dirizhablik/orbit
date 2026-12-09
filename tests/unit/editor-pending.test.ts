@@ -10,7 +10,7 @@ import {
   type Saves,
 } from "@/components/editor/pending";
 import type { CalendarDay, CalendarItem, EventPatch } from "@/modules/events/domain";
-import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import type { Instant, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
 const d = (s: string) => s as LocalDate;
@@ -34,6 +34,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
   ...over,
 });
 
@@ -50,7 +51,13 @@ const b = item({
   timing: { kind: "timed", start: at("2026-12-08T20:00:00Z"), end: at("2026-12-08T21:00:00Z") },
 });
 const days = [day("2026-12-08", [a, b]), day("2026-12-09", [])];
-const none = { updated: new Map(), deleted: new Set<string>(), created: [] };
+const none = {
+  updated: new Map(),
+  deleted: new Set<string>(),
+  created: [],
+  scheduled: new Map<TaskId, Instant>(),
+  closed: new Set<TaskId>(),
+};
 
 describe("applyPending", () => {
   it("patches, moves, deletes and adds items", () => {
@@ -65,7 +72,12 @@ describe("applyPending", () => {
     };
     const result = applyPending(
       days,
-      { updated: new Map([[a.key, patch]]), deleted: new Set([b.key]), created: [created] },
+      {
+        ...none,
+        updated: new Map([[a.key, patch]]),
+        deleted: new Set([b.key]),
+        created: [created],
+      },
       NY,
     );
     expect(result.map((x) => x.timed.map((i) => i.title))).toEqual([[], ["Moved"]]);
@@ -79,13 +91,40 @@ describe("applyPending", () => {
     expect(result[0]!.timed.map((i) => i.title)).toEqual(["Gym", "Lecture"]);
   });
 
+  it("a Due row being checked off leaves; one being scheduled reads as scheduled", () => {
+    const T1 = "00000000-0000-4000-8000-000000000001" as TaskId;
+    const T2 = "00000000-0000-4000-8000-000000000002" as TaskId;
+    const due = (id: TaskId): CalendarItem =>
+      item({
+        key: `task:${id}`,
+        kind: "due",
+        ref: null,
+        timing: { kind: "due", at: null, date: d("2026-12-09") },
+        task: { id, done: false, blockStart: at("2026-12-01T20:00:00Z"), missed: true },
+      });
+    const start = at("2026-12-10T14:00:00Z");
+    const [, next] = applyPending(
+      [days[0]!, { ...days[1]!, due: [due(T1), due(T2)] }],
+      { ...none, closed: new Set([T1]), scheduled: new Map([[T2, start]]) },
+      NY,
+    );
+    expect(next!.due.map((i) => i.task)).toEqual([
+      { id: T2, done: false, blockStart: start, missed: false },
+    ]);
+  });
+
   it("returns the same days when nothing is pending", () => {
     expect(applyPending(days, none, NY)).toBe(days);
   });
 });
 
 describe("saves", () => {
-  const empty: Saves = { saves: [], done: null, asOf: Number.NEGATIVE_INFINITY };
+  const empty: Saves = {
+    saves: [],
+    done: null,
+    asOf: Number.NEGATIVE_INFINITY,
+    undoFailed: false,
+  };
   const update = (id: number, patch: EventPatch, of: CalendarItem = a): Save => ({
     id,
     failed: false,

@@ -40,6 +40,7 @@ const event = (key: string, title: string, start: string, end: string): Calendar
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 });
 
 // New York wall times: Gym 2–3pm, Databases 3–4pm on Tuesday Dec 8.
@@ -62,11 +63,23 @@ function fakeActions() {
     update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     delete: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    // Unused here: these views save no tasks.
+    addTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskDone: vi.fn(),
+    deleteTask: vi.fn(),
+    undoTask: vi.fn(),
+    schedule: vi.fn(),
   };
 }
 
 const view = { today: DATE, now: Date.parse("2026-12-08T13:00:00Z"), areas: [], asOf: 0, zone: NY };
-const common = { ...view, timeFormat: "12h", windowNotes: { before: null, after: null } } as const;
+const common = {
+  ...view,
+  timeFormat: "12h",
+  windowNotes: { before: null, after: null },
+  tasks: { needsTime: [], slots: {}, canvas: [], asOf: 0 },
+} as const;
 
 /** Today: 1 px a minute from 8am; the scroller spans y 0 to `height`, the hours scroll under it. */
 function renderToday(
@@ -82,7 +95,7 @@ function renderToday(
         date={date}
         day={{ date, allDay: [], timed, due: [] }}
         nextDay={{ date: addDays(date, 1), allDay: [], timed: tomorrow, due: [] }}
-        dueItems={[]}
+        dueDays={[]}
         showDue={false}
         {...common}
       />
@@ -745,7 +758,7 @@ describe("Scroll after a drop", () => {
         <TodayView
           date={date}
           day={{ date, allDay: [], timed: items, due: [] }}
-          dueItems={[]}
+          dueDays={[]}
           showDue={false}
           {...common}
         />
@@ -780,7 +793,7 @@ describe("Scroll after a drop", () => {
         <TodayView
           date={DATE}
           day={{ date: DATE, allDay: [], timed: items, due: [] }}
-          dueItems={[]}
+          dueDays={[]}
           showDue={false}
           {...common}
         />

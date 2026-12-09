@@ -2,7 +2,13 @@ import { buildCalendar, type CalendarDay } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { getProfile } from "@/modules/profile/application/use-cases";
 import { requireActor, type Actor } from "@/modules/shared/application";
-import { localMidnightInstant, type Instant, type LocalDate } from "@/modules/shared/domain";
+import {
+  localMidnightInstant,
+  type Instant,
+  type LocalDate,
+  type TimeZoneId,
+  type UserId,
+} from "@/modules/shared/domain";
 import { syncWindowNotes, type CalendarSource, type Connection } from "../domain";
 import type { IntegrationDeps } from "./ports";
 
@@ -51,6 +57,42 @@ export interface CalendarView {
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }
 
+/** The calendar for the local days `[from, to)` in `zone`, with the areas it was built from. */
+export async function calendarDays(
+  userId: UserId,
+  range: { from: LocalDate; to: LocalDate },
+  now: Instant,
+  zone: TimeZoneId,
+  deps: Pick<IntegrationDeps, "areas" | "sources" | "items" | "events">,
+): Promise<{ days: CalendarDay[]; areas: LifeArea[] }> {
+  const window = {
+    start: localMidnightInstant(range.from, zone),
+    end: localMidnightInstant(range.to, zone),
+  };
+  const [areas, sources, { events, series, exceptionKeys }, { tasks }] = await Promise.all([
+    deps.areas.list(userId),
+    // All sources, not only included ones: buildCalendar drops the rest itself.
+    deps.sources.list(userId),
+    deps.events.listRange(userId, window),
+    deps.items.listRange(userId, window),
+  ]);
+  const linked = [...events, ...series].flatMap((e) => (e.taskId ? [e.taskId] : []));
+  const linkedTasks = linked.length ? await deps.items.listByIds(userId, linked) : [];
+  const days = buildCalendar({
+    events,
+    series,
+    exceptionKeys,
+    tasks: [...tasks, ...linkedTasks.filter((l) => !tasks.some((t) => t.id === l.id))],
+    sources,
+    areas,
+    from: range.from,
+    to: range.to,
+    zone,
+    now,
+  });
+  return { days, areas };
+}
+
 /** The calendar for the local days `[from, to)` in the profile's zone. Works with nothing connected. */
 export async function getCalendar(
   actor: Actor | null,
@@ -63,33 +105,13 @@ export async function getCalendar(
 ): Promise<CalendarView> {
   const { userId } = requireActor(actor);
   const { timeZone: zone } = await getProfile(actor, deps);
-  const window = {
-    start: localMidnightInstant(range.from, zone),
-    end: localMidnightInstant(range.to, zone),
-  };
-  const [areas, connections, sources, { events, series, exceptionKeys }, { tasks }] =
-    await Promise.all([
-      deps.areas.list(userId),
-      deps.connections.list(userId),
-      // All sources, not only included ones: buildCalendar drops the rest itself.
-      deps.sources.list(userId),
-      deps.events.listRange(userId, window),
-      deps.items.listRange(userId, window),
-    ]);
+  const [{ days, areas }, connections] = await Promise.all([
+    calendarDays(userId, range, now, zone, deps),
+    deps.connections.list(userId),
+  ]);
   const googleConnected = connections.some((c) => c.provider === "google");
   return {
-    days: buildCalendar({
-      events,
-      series,
-      exceptionKeys,
-      tasks,
-      sources,
-      areas,
-      from: range.from,
-      to: range.to,
-      zone,
-      now,
-    }),
+    days,
     areas,
     googleConnected,
     canvasConnected: connections.some((c) => c.provider === "canvas"),

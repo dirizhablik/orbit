@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import type { DropTarget } from "@/components/tasks/use-list-drag";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { createDragStore, DragGhost } from "./drag-ghost";
@@ -25,6 +33,7 @@ export function DayTimeline({
   timeFormat,
   areaColors,
   areaNames,
+  dropTarget,
 }: {
   day: CalendarDay;
   /** Searched for overlaps too, not shown. */
@@ -35,6 +44,8 @@ export function DayTimeline({
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
+  /** Filled in for drags from the view's task list. */
+  dropTarget?: RefObject<DropTarget | null>;
 }) {
   const blocks = layoutDay(day, zone);
   const empty = day.allDay.length + day.timed.length + day.due.length === 0;
@@ -44,6 +55,12 @@ export function DayTimeline({
   // One gesture per timeline, so only one drag runs at a time.
   const gesture = useDragGesture(scroller);
   const [dragStore] = useState(createDragStore);
+  useImperativeHandle(dropTarget, () => ({
+    gesture,
+    store: dragStore,
+    timelineStart: start,
+    pxPerMinute: PX_PER_MINUTE,
+  }));
   const scrolledFor = useRef<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
   useFlip(content, dragStore.drop, day, start * PX_PER_MINUTE);
@@ -91,7 +108,7 @@ export function DayTimeline({
       ref={scroller}
       // Focusable so keyboard users can scroll an empty day (no blocks to tab to).
       tabIndex={0}
-      className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-y-auto rounded-[10px] border bg-card"
+      className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-y-auto rounded-[10px] border bg-card lg:max-h-none lg:flex-1"
     >
       {empty && (
         <p className="pointer-events-none sticky top-3 z-[2] -mb-5 h-5 text-center text-sm text-muted-foreground">

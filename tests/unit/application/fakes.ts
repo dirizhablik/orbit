@@ -5,7 +5,9 @@ import type {
   ProfileRepository,
 } from "@/modules/profile/application/profile-repository";
 import { UserProfileSchema, type UserProfile } from "@/modules/profile/domain";
-import { DomainError, type Instant, type UserId } from "@/modules/shared/domain";
+import { DomainError, type Instant, type TaskId, type UserId } from "@/modules/shared/domain";
+import type { TaskChanges, TaskRepository } from "@/modules/tasks/application/task-repository";
+import { isOpenTask, type RestorableTask, type Task } from "@/modules/tasks/domain";
 
 export const USER_ID = "8b0a4c3e-2f5b-4f3e-9b1a-1d2c3e4f5a6b" as UserId;
 export const NOW = "2026-12-04T10:00:00Z" as Instant;
@@ -70,5 +72,47 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
         updatedAt: now,
       });
     });
+  }
+}
+
+type OwnedTask = Task & { ownerId: UserId };
+
+export class FakeTaskRepository implements TaskRepository {
+  rows: OwnedTask[] = [];
+
+  newId(): TaskId {
+    return crypto.randomUUID() as TaskId;
+  }
+
+  async get(ownerId: UserId, id: TaskId): Promise<Task | null> {
+    const row = this.rows.find((t) => t.ownerId === ownerId && t.id === id);
+    return row ? { ...row } : null; // a copy, like a database read
+  }
+
+  async listOpen(ownerId: UserId): Promise<Task[]> {
+    return this.rows.filter((t) => t.ownerId === ownerId && isOpenTask(t));
+  }
+
+  async insert(ownerId: UserId, task: RestorableTask & { source: "orbit" }): Promise<void> {
+    if (this.rows.some((t) => t.id === task.id)) throw new DomainError("conflict", "Duplicate");
+    this.rows.push({
+      ...task,
+      ownerId,
+      calendarSourceId: null,
+      externalId: null,
+      block: null,
+    });
+  }
+
+  async update(ownerId: UserId, id: TaskId, fields: TaskChanges): Promise<void> {
+    const row = this.rows.find((t) => t.ownerId === ownerId && t.id === id);
+    if (!row) throw new DomainError("not_found", "Task not found");
+    Object.assign(row, fields);
+  }
+
+  async remove(ownerId: UserId, id: TaskId): Promise<void> {
+    const before = this.rows.length;
+    this.rows = this.rows.filter((t) => !(t.ownerId === ownerId && t.id === id));
+    if (this.rows.length === before) throw new DomainError("not_found", "Task not found");
   }
 }

@@ -1,14 +1,18 @@
 "use client";
 
-import { useMemo } from "react";
-import {
-  dayStats,
-  timelineStart,
-  type CalendarDay,
-  type CalendarItem,
-} from "@/modules/events/domain";
+import { useMemo, useRef } from "react";
+import { dayStats, timelineStart, type CalendarDay } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
-import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import {
+  canonicalInstant,
+  type Instant,
+  type LocalDate,
+  type TaskId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { NotScheduledList } from "@/components/tasks/not-scheduled-list";
+import { DropTargetContext, type DropTarget } from "@/components/tasks/use-list-drag";
 import { EventCard } from "@/components/editor/event-card";
 import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { AllDayRow } from "./all-day-row";
@@ -23,15 +27,19 @@ import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
 import { WindowNotes } from "./window-notes";
 
-/** Today: one day's timeline with the Now strip, and Due from Canvas plus the open panel beside it; blocks open the card. */
+/**
+ * Today: one day's timeline with the Now strip; beside it the open panel, Not scheduled yet and Due
+ * from Canvas, whose rows drag onto the timeline. Blocks open the card.
+ */
 export function TodayView({
   date,
   today,
   now,
   day: serverDay,
   nextDay: serverNext,
-  dueItems,
+  dueDays: serverDueDays,
   showDue,
+  tasks,
   areas,
   asOf,
   zone,
@@ -45,8 +53,16 @@ export function TodayView({
   day: CalendarDay;
   /** The day after: a move past midnight can overlap its events. */
   nextDay?: CalendarDay;
-  dueItems: readonly CalendarItem[];
+  /** The days whose Due items the list shows. */
+  dueDays: readonly CalendarDay[];
   showDue: boolean;
+  /** loadTaskList: the Inbox's tasks, every open Canvas task and their slots, read at `asOf`. */
+  tasks: {
+    needsTime: readonly Task[];
+    slots: Readonly<Record<TaskId, Instant | null>>;
+    canvas: readonly Task[];
+    asOf: number;
+  };
   areas: readonly LifeArea[];
   /** When the server read `days` (loadCalendar): saves up to then are in them. */
   asOf: number;
@@ -61,6 +77,10 @@ export function TodayView({
     [serverDay, serverNext],
   );
   const [day = serverDay, nextDay] = usePendingDays(serverDays, asOf);
+  // Checked off, it leaves at once; scheduled, it reads "Working on it" at once.
+  const dueItems = usePendingDays(serverDueDays, asOf).flatMap((d) => d.due);
+  const dropTarget = useRef<DropTarget>(null);
+  const nowAt = canonicalInstant(now);
   const start = timelineStart([day], zone);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
@@ -69,8 +89,8 @@ export function TodayView({
 
   return (
     <NowProvider now={now}>
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3">
+      <div className="grid gap-8 lg:h-full lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)] lg:pb-4">
+        <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
           <CalendarHeader
             title={formatDayTitle(date)}
             meta={
@@ -98,13 +118,34 @@ export function TodayView({
             timeFormat={timeFormat}
             areaColors={areaColors}
             areaNames={areaNames}
+            dropTarget={dropTarget}
           />
         </div>
-        <aside className="flex min-w-0 flex-col gap-6 lg:pt-14">
-          {showDue && (
-            <DueList items={dueItems} areaColors={areaColors} zone={zone} timeFormat={timeFormat} />
-          )}
-          <SelectedEventPanel areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
+        <aside className="flex min-w-0 flex-col gap-6 lg:-mx-1 lg:min-h-0 lg:overflow-y-auto lg:px-1 lg:pt-14 lg:pb-6">
+          <DropTargetContext.Provider value={dropTarget}>
+            <SelectedEventPanel areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
+            <NotScheduledList
+              tasks={tasks.needsTime}
+              slots={tasks.slots}
+              asOf={tasks.asOf}
+              now={nowAt}
+              zone={zone}
+              timeFormat={timeFormat}
+              areas={areas}
+            />
+            {showDue && (
+              <DueList
+                items={dueItems}
+                tasks={tasks.canvas}
+                slots={tasks.slots}
+                now={nowAt}
+                areas={areas}
+                areaColors={areaColors}
+                zone={zone}
+                timeFormat={timeFormat}
+              />
+            )}
+          </DropTargetContext.Provider>
         </aside>
       </div>
       <EventCard />

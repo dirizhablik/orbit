@@ -18,21 +18,39 @@ import {
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type {
+  ActionResult,
   createEventAction,
   deleteEventAction,
   undoEventAction,
   updateEventAction,
 } from "@/app/(app)/event-action";
+import type {
+  addTaskAction,
+  deleteTaskAction,
+  scheduleTaskAction,
+  setTaskDoneAction,
+  undoTaskAction,
+  updateTaskAction,
+} from "@/app/(app)/task-action";
 import {
   ruleWeekStart,
   type CalendarDay,
   type CalendarItem,
   type Scope,
   type TimingInput,
+  type Undo,
   type Weekday,
 } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
-import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
+import {
+  canonicalInstant,
+  type Instant,
+  type LifeAreaId,
+  type LocalDate,
+  type TaskId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { TaskUndo } from "@/modules/tasks/domain";
 import {
   draftFrom,
   followStart,
@@ -44,7 +62,18 @@ import {
   withTitleArea,
   type Draft,
 } from "./draft";
-import { applyPending, keyOf, pendingOf, savesReducer, withPatch, type Save } from "./pending";
+import {
+  applyPending,
+  hiddenTasksOf,
+  keyOf,
+  pendingOf,
+  savesReducer,
+  withPatch,
+  type Save,
+  type TaskAction,
+  type TaskInputs,
+  type TaskText,
+} from "./pending";
 import { ScopeDialog, type ScopeAsk } from "./scope-dialog";
 import { Toast } from "./toast";
 
@@ -53,6 +82,12 @@ export interface EditorActions {
   update: typeof updateEventAction;
   delete: typeof deleteEventAction;
   undo: typeof undoEventAction;
+  addTask: typeof addTaskAction;
+  updateTask: typeof updateTaskAction;
+  setTaskDone: typeof setTaskDoneAction;
+  deleteTask: typeof deleteTaskAction;
+  undoTask: typeof undoTaskAction;
+  schedule: typeof scheduleTaskAction;
 }
 
 interface Open {
@@ -88,6 +123,27 @@ export interface Editor {
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
   refreshed(asOf: number): void;
+  /**
+   * Puts the task on the calendar at `start`, drawn at once; `text` is the success toast. Given
+   * `replaces` (a missed task's block key), that block is hidden until the server moves it.
+   */
+  schedule(
+    task: { id: TaskId; title: string; lifeAreaId: LifeAreaId | null; minutes: number },
+    start: Instant,
+    text: string,
+    replaces?: string,
+  ): void;
+  /** Saves a task change, queued per task (`taskId` null for an add); `text` is the success toast. */
+  taskOp<A extends TaskAction>(
+    action: A,
+    input: TaskInputs[A],
+    taskId: TaskId | null,
+    text: TaskText,
+  ): void;
+  /** A toast with no Undo, for something refused ("That runs past midnight."). */
+  notify(text: string): void;
+  /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
+  hiddenTasks: ReadonlySet<TaskId>;
   zone: TimeZoneId;
   areas: readonly LifeArea[];
   /** New weekly rules' week start, from the profile. */
@@ -100,7 +156,12 @@ interface ViewContext {
 }
 
 const EditorContext = createContext<
-  (Editor & { setView: Dispatch<SetStateAction<ViewContext>> }) | null
+  | (Editor & {
+      setView: Dispatch<SetStateAction<ViewContext>>;
+      /** `hiddenTasks` for a list read at `asOf`: not those saved by then. */
+      hiddenAt(asOf: number): ReadonlySet<TaskId>;
+    })
+  | null
 >(null);
 
 /** A save before it has an id (distributes over the union, unlike Omit). */
@@ -152,10 +213,12 @@ export function EditorProvider({
 }) {
   const [view, setView] = useState<ViewContext>({ zone: "UTC" as TimeZoneId, areas: [] });
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
     asOf: Number.NEGATIVE_INFINITY,
+    undoFailed: false,
   });
   // The current editor for handlers: a second close in the same tick must not save twice.
   const current = useRef<EditorState>(CLOSED);
@@ -182,6 +245,14 @@ export function EditorProvider({
       ),
     [state.asOf, state.saves, pending, zone],
   );
+  const hiddenTasks = useMemo(() => hiddenTasksOf(state.saves), [state.saves]);
+  const hiddenAt = useCallback(
+    (asOf: number) =>
+      asOf > state.asOf
+        ? hiddenTasksOf(state.saves.filter((s) => s.savedAt === undefined || s.savedAt > asOf))
+        : hiddenTasks,
+    [state.asOf, state.saves, hiddenTasks],
+  );
 
   const setEditor = (next: EditorState) => {
     current.current = next;
@@ -205,8 +276,19 @@ export function EditorProvider({
   }
 
   async function run(save: Save) {
+    setNotice(null); // a newer save's toast covers it: it mustn't come back once that one goes
     dispatch({ type: "start", save });
-    const send = actions[save.op] as (input: unknown) => ReturnType<EditorActions[Save["op"]]>;
+    const send = (
+      save.op === "undo"
+        ? save.input.kind.startsWith("task_")
+          ? actions.undoTask
+          : actions.undo
+        : save.op === "task"
+          ? actions[save.action]
+          : actions[save.op]
+    ) as (
+      input: unknown,
+    ) => Promise<ActionResult<{ id?: string; title?: string; undo?: Undo | TaskUndo }>>;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
     const key = keyOf(save);
@@ -217,15 +299,20 @@ export function EditorProvider({
     queue.current.set(key, sent);
     const result = await sent;
     if (queue.current.get(key) === sent) queue.current.delete(key);
-    if (!result.ok) return dispatch({ type: "fail", id: save.id });
+    if (!result.ok)
+      return dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
+    const given: TaskText | undefined = "text" in save ? save.text : undefined;
+    const toastText = typeof given === "function" ? given({ title: result.title ?? "" }) : given;
     const done =
-      save.op !== "undo" && "undo" in result
+      save.op !== "undo" && result.undo
         ? {
             id: save.id,
-            text: ("text" in save && save.text) || DONE_TEXT[save.op],
+            text: toastText || DONE_TEXT[save.op as keyof typeof DONE_TEXT],
             undo: result.undo,
-            // A created event's later saves use its server key (calendar.ts), not the overlay's.
-            key: "id" in result ? `event:${result.id}` : key,
+            // A new event's (or block's) later saves use its server key (calendar.ts), not the
+            // overlay's; an added task's, its id.
+            key: !result.id ? key : save.op === "task" ? `task:${result.id}` : `event:${result.id}`,
+            ...(save.op === "schedule" && { taskKey: key }),
           }
         : null;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });
@@ -302,7 +389,12 @@ export function EditorProvider({
     },
     select(item, from) {
       // A new event isn't editable until the server has it: an edit would have no id to target.
-      if (state.saves.some((s) => s.op === "create" && s.item.key === item.key)) return;
+      if (
+        state.saves.some(
+          (s) => (s.op === "create" || s.op === "schedule") && s.item.key === item.key,
+        )
+      )
+        return;
       openEditor(item, false, item.kind === "due" ? null : draftFrom(item, zone), from);
     },
     createAt(date, minute, from, endMinute) {
@@ -310,25 +402,7 @@ export function EditorProvider({
         endMinute === undefined
           ? newDraft(date, minute, zone)
           : rangeDraft(date, minute, endMinute, zone);
-      const item: CalendarItem = {
-        key: `new:${++ids.current}`,
-        kind: "event",
-        title: "",
-        timing: timingOf(draft, zone),
-        lifeAreaId: null,
-        origin: null,
-        sourceColor: null,
-        location: null,
-        notes: null,
-        meetingLink: null,
-        busy: true,
-        ref: null,
-        repeat: null,
-        rule: null,
-        firstOfSeries: false,
-        overdue: false,
-      };
-      openEditor(item, true, draft, from);
+      openEditor(blankItem(`new:${++ids.current}`, timingOf(draft, zone)), true, draft, from);
     },
     change(next) {
       const e = current.current;
@@ -355,11 +429,15 @@ export function EditorProvider({
         setEditor(CLOSED);
         opener.current?.focus();
         if (!ref) return;
+        // shortcut: an open Canvas task's block also says "Back in your Inbox" (the item has no
+        // task source), until CalendarItem.task carries one.
         start({
           op: "delete",
           input: scope ? { target: ref, scope } : { target: ref },
           item,
-          ...(scope && { text: SCOPE_TEXT.delete[scope] }),
+          ...(scope
+            ? { text: SCOPE_TEXT.delete[scope] }
+            : item.task && { text: item.task.done ? "Unscheduled" : "Back in your Inbox" }),
         });
       });
     },
@@ -398,6 +476,26 @@ export function EditorProvider({
     },
     withPending,
     refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
+    schedule(task, at, text, replaces) {
+      const end = canonicalInstant(Date.parse(at) + task.minutes * 60_000);
+      // Drawn like a new event: a temporary key, no ref, so it can't be opened until saved.
+      const item: CalendarItem = {
+        ...blankItem(`new:${++ids.current}`, { kind: "timed", start: at, end }),
+        title: task.title,
+        lifeAreaId: task.lifeAreaId,
+        task: { id: task.id, done: false, blockStart: at, missed: false },
+      };
+      const input = { taskId: task.id, start: at };
+      start({ op: "schedule", input, item, text, ...(replaces && { replaces }) });
+    },
+    taskOp(action, input, taskId, text) {
+      start({ op: "task", action, input, taskId, text, item: null });
+    },
+    notify(text) {
+      dispatch({ type: "hide" }); // the older success's Undo goes with its toast
+      setNotice({ id: ++ids.current, text });
+    },
+    hiddenTasks,
     zone,
     areas,
     weekStart: ruleWeekStart(weekStartsOn),
@@ -427,7 +525,7 @@ export function EditorProvider({
   const { done } = state;
 
   return (
-    <EditorContext.Provider value={{ ...editorValue, setView }}>
+    <EditorContext.Provider value={{ ...editorValue, setView, hiddenAt }}>
       <Suspense fallback={null}>
         <RouteWatcher onChange={closeAndSave} />
       </Suspense>
@@ -436,14 +534,21 @@ export function EditorProvider({
         toast={
           state.saves.some((s) => s.failed)
             ? { kind: "failed" }
-            : done && { kind: "done", id: done.id, text: done.text }
+            : state.undoFailed
+              ? { kind: "undoFailed" }
+              : done
+                ? { kind: "done", id: done.id, text: done.text }
+                : notice && { kind: "notice", ...notice }
         }
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
           start({ op: "undo", input: done.undo, item: null, key: done.key });
         }}
-        onHide={() => dispatch({ type: "hide" })}
+        onHide={() => {
+          setNotice(null);
+          dispatch({ type: "hide" });
+        }}
         onRetry={() => void retry()}
         onDismiss={() => dispatch({ type: "dismiss" })}
       />
@@ -457,6 +562,29 @@ export function EditorProvider({
       />
     </EditorContext.Provider>
   );
+}
+
+/** A new, unsaved event: drawn by the overlay until the server has it. */
+function blankItem(key: string, timing: CalendarItem["timing"]): CalendarItem {
+  return {
+    key,
+    task: null,
+    kind: "event",
+    title: "",
+    timing,
+    lifeAreaId: null,
+    origin: null,
+    sourceColor: null,
+    location: null,
+    notes: null,
+    meetingLink: null,
+    busy: true,
+    ref: null,
+    repeat: null,
+    rule: null,
+    firstOfSeries: false,
+    overdue: false,
+  };
 }
 
 /** Saves and closes on a route or search-param change (e.g. "next day" while a card is open). */
@@ -491,6 +619,22 @@ export function usePendingDays(days: readonly CalendarDay[], asOf: number): Cale
   // otherwise see a create's overlay beside its server copy for one commit.
   // The same days and saves give the same days back, so useFlip measures nothing.
   return useMemo(() => withPending(days, asOf), [withPending, days, asOf]);
+}
+
+/**
+ * `list` (read at `asOf`) without the tasks a save is taking out of it, until a list read after the
+ * save shows it; like `usePendingDays`, it reports `asOf`.
+ */
+export function useTaskList<T extends { id: TaskId }>(list: readonly T[], asOf: number): T[] {
+  const editor = useContext(EditorContext);
+  if (!editor) throw new Error("useTaskList needs an EditorProvider above it");
+  const { hiddenAt, refreshed } = editor;
+  const report = useEffectEvent(() => refreshed(asOf));
+  useLayoutEffect(() => report(), [asOf]);
+  return useMemo(() => {
+    const hidden = hiddenAt(asOf);
+    return list.filter((task) => !hidden.has(task.id));
+  }, [hiddenAt, list, asOf]);
 }
 
 /** Views call this so the layout-level provider knows the profile zone and areas. */

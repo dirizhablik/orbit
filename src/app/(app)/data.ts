@@ -15,9 +15,11 @@ import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repositor
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
 import { SupabaseImportRepository } from "@/infrastructure/db/import-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
+import { SupabaseTaskRepository } from "@/infrastructure/db/task-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
+import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
@@ -38,6 +40,7 @@ export async function deps() {
     items: new SupabaseSyncedItemRepository(db),
     events: new SupabaseEventRepository(db),
     imports: new SupabaseImportRepository(db),
+    tasks: new SupabaseTaskRepository(db),
   };
 }
 
@@ -126,6 +129,18 @@ export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, no
   const [actor, d] = [await getActor(), await deps()];
   const asOf = Date.now();
   return { ...(await getCalendar(actor, range, now, d)), asOf };
+}
+
+/** The Inbox with a suggested slot for each task; `asOf` as in loadCalendar. */
+export async function loadTaskList(now: Instant) {
+  const [actor, d] = [await getActor(), await deps()];
+  const asOf = Date.now();
+  return { ...(await getTaskList(actor, now, d)), asOf };
+}
+
+/** How many tasks wait in the Inbox, for its tab badge. */
+export async function loadInboxCount(now: Instant) {
+  return countInbox(await getActor(), now, await deps());
 }
 
 export async function loadLifeAreas() {

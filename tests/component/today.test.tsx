@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,8 +10,17 @@ vi.mock("next/navigation", () => ({
 import { TodayView } from "@/components/calendar/today-view";
 import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
-import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
-import { makeArea } from "../unit/fixtures";
+import {
+  TaskIdSchema,
+  type EventId,
+  type Instant,
+  type LifeAreaId,
+  type LocalDate,
+  type TaskId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { Task } from "@/modules/tasks/domain";
+import { makeArea, makeTask } from "../unit/fixtures";
 
 const NY = "America/New_York" as TimeZoneId;
 const DATE = "2026-12-07" as LocalDate;
@@ -30,6 +39,7 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  task: null,
   ref: null,
   repeat: null,
   rule: null,
@@ -39,16 +49,46 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
 });
 const empty = (date: LocalDate = DATE): CalendarDay => ({ date, allDay: [], timed: [], due: [] });
 
-function renderToday(day: CalendarDay, dueItems: CalendarItem[] = []) {
+interface TaskList {
+  needsTime: Task[];
+  slots: Record<TaskId, Instant | null>;
+  canvas: Task[];
+  asOf: number;
+}
+const NO_TASKS: TaskList = { needsTime: [], slots: {}, canvas: [], asOf: 0 };
+
+function fakeActions() {
+  return {
+    schedule: vi.fn(async () => ({
+      ok: true as const,
+      savedAt: 1,
+      id: EV as never,
+      undo: { kind: "delete" as const, eventId: EV },
+    })),
+    setTaskDone: vi.fn(async () => ({
+      ok: true as const,
+      savedAt: 1,
+      undo: { kind: "task_patch" as const, taskId: tid(1), fields: { status: "todo" } },
+    })),
+  } as unknown as EditorActions & Record<"schedule" | "setTaskDone", ReturnType<typeof vi.fn>>;
+}
+
+function renderToday(
+  day: CalendarDay,
+  dueItems: CalendarItem[] = [],
+  tasks: TaskList = NO_TASKS,
+  actions: EditorActions = {} as EditorActions,
+) {
   return render(
-    <EditorProvider actions={{} as EditorActions}>
+    <EditorProvider actions={actions}>
       <TodayView
         date={DATE}
         today={DATE}
         now={Date.now()}
         day={day}
-        dueItems={dueItems}
+        dueDays={[{ ...empty(), due: dueItems }]}
         showDue={dueItems.length > 0}
+        tasks={tasks}
         areas={AREAS}
         asOf={0}
         zone={NY}
@@ -102,11 +142,9 @@ describe("TodayView", () => {
       due("Systems problem set", "2026-12-12T04:59:00Z", "2026-12-11", false),
     ]);
     const list = screen.getByRole("region", { name: "Due from Canvas" });
-    const quiz = within(list).getByRole("button", { name: /Algorithms reading quiz/ });
-    expect(quiz).toHaveTextContent("Overdue");
-    expect(within(list).getByRole("button", { name: /Systems problem set/ })).toHaveTextContent(
-      "Fri 11:59pm",
-    );
+    const row = (title: string) => within(list).getByRole("button", { name: title }).closest("li");
+    expect(row("Algorithms reading quiz")).toHaveTextContent("Overdue");
+    expect(row("Systems problem set")).toHaveTextContent("Fri 11:59pm");
   });
 
   it("clicking a block opens its card; Escape closes it and focus is back on the block", async () => {
@@ -139,5 +177,136 @@ describe("TodayView", () => {
   it("shows the Now strip on today only", () => {
     renderToday(empty());
     expect(screen.getByText("Nothing else today.")).toBeInTheDocument();
+  });
+});
+
+const tid = (n: number) => TaskIdSchema.parse(`00000000-0000-4000-8000-00000000000${n}`);
+const EV = "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a" as EventId;
+const EV_OLD = "8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f" as EventId;
+const THU_9AM = "2026-12-10T14:00:00Z" as Instant;
+const THU_11AM = "2026-12-10T16:00:00Z" as Instant;
+const groceries = makeTask({ id: tid(1), title: "Buy groceries", estimateMinutes: 30 });
+// Canvas: one with a work block Thursday 3pm (ahead), one whose block last Tuesday 3pm ended.
+const pset = makeTask({
+  id: tid(2),
+  title: "Systems problem set",
+  source: "canvas",
+  estimateMinutes: null,
+  block: {
+    eventId: EV,
+    start: "2026-12-10T20:00:00Z" as Instant,
+    end: "2026-12-10T21:00:00Z" as Instant,
+  },
+});
+const quiz = makeTask({
+  id: tid(3),
+  title: "Algorithms reading quiz",
+  source: "canvas",
+  estimateMinutes: null,
+  block: {
+    eventId: EV_OLD,
+    start: "2026-12-01T20:00:00Z" as Instant,
+    end: "2026-12-01T21:00:00Z" as Instant,
+  },
+});
+const dueOf = (task: Task, at: string, date: string, missed: boolean): CalendarItem =>
+  base({
+    key: `task:${task.id}`,
+    kind: "due",
+    title: task.title,
+    origin: { provider: "canvas", calendarName: "Canvas" },
+    busy: false,
+    lifeAreaId: SCHOOL,
+    timing: { kind: "due", at: at as Instant, date: date as LocalDate },
+    task: { id: task.id, done: false, blockStart: task.block?.start ?? null, missed },
+  });
+const psetDue = dueOf(pset, "2026-12-12T04:59:00Z", "2026-12-11", false);
+const quizDue = dueOf(quiz, "2026-12-10T04:59:00Z", "2026-12-09", true);
+const TASKS: TaskList = {
+  needsTime: [groceries],
+  slots: { [tid(1)]: THU_9AM, [tid(3)]: THU_11AM },
+  canvas: [pset, quiz],
+  asOf: 0,
+};
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+const rowOf = (title: string) => screen.getByRole("button", { name: title }).closest("li")!;
+
+describe("Today's side column", () => {
+  it("shows Not scheduled yet, then Due from Canvas, with their rows", () => {
+    renderToday(empty(), [psetDue, quizDue], TASKS);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Not scheduled yet", "Due from Canvas"]);
+    const list = screen.getByRole("region", { name: "Not scheduled yet" });
+    expect(
+      within(list).getByText(
+        "Drag into a free slot, or press Schedule to take the first one that fits.",
+      ),
+    ).toBeInTheDocument();
+    const row = rowOf("Buy groceries");
+    expect(list).toContainElement(row);
+    expect(within(row).getByText("30 min")).toBeInTheDocument();
+    expect(within(row).getByRole("img", { name: "Drag Buy groceries onto the calendar" }));
+    expect(within(row).getByRole("button", { name: "Schedule" })).toBeInTheDocument();
+  });
+
+  it("says so when everything has a time", () => {
+    renderToday(empty());
+    expect(screen.getByText("Everything has a time.")).toBeInTheDocument();
+  });
+
+  it("Schedule takes the row's slot, and the row leaves the list", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const actions = fakeActions();
+    renderToday(empty(), [], TASKS, actions);
+    await user.click(within(rowOf("Buy groceries")).getByRole("button", { name: "Schedule" }));
+    expect(actions.schedule).toHaveBeenCalledWith({ taskId: tid(1), start: THU_9AM });
+    expect(screen.queryByRole("button", { name: "Buy groceries" })).toBeNull();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Scheduled: Buy groceries, Thu 9am");
+  });
+
+  it("a Canvas row with a block ahead reads Working on it, without Schedule or grip", () => {
+    renderToday(empty(), [psetDue], TASKS);
+    const row = rowOf("Systems problem set");
+    expect(within(row).getByText("Working on it Thu 3pm")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Schedule" })).toBeNull();
+    expect(within(row).queryByRole("img")).toBeNull();
+  });
+
+  it("a missed Canvas row reads Was planned and schedules again over its old block", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const actions = fakeActions();
+    renderToday(empty(), [quizDue], TASKS, actions);
+    const row = rowOf("Algorithms reading quiz");
+    expect(within(row).getByText("Was planned Tue 3pm")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Schedule" }));
+    expect(actions.schedule).toHaveBeenCalledWith({ taskId: tid(3), start: THU_11AM });
+    // Pending, the row already reads as scheduled.
+    expect(within(rowOf("Algorithms reading quiz")).getByText("Working on it Thu 11am"));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Scheduled: Algorithms reading quiz, Thu 11am",
+    );
+  });
+
+  it("checking a Canvas row off sets it done and takes it off the list", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const actions = fakeActions();
+    renderToday(empty(), [psetDue], TASKS, actions);
+    await user.click(screen.getByRole("button", { name: "Done: Systems problem set" }));
+    expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: tid(2), done: true });
+    expect(screen.queryByRole("button", { name: "Systems problem set" })).toBeNull();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Done: Systems problem set");
+  });
+
+  it("clicking a Canvas row opens its task card", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderToday(empty(), [psetDue], TASKS);
+    await user.click(within(rowOf("Systems problem set")).getByText("Working on it Thu 3pm"));
+    const card = screen.getByRole("dialog", { name: "Edit task" });
+    expect(within(card).getByText("Systems problem set")).toBeInTheDocument();
+    // The area the Due row resolved (its calendar's default here), not the task's own null.
+    expect(within(card).getByLabelText("Area")).toHaveValue(SCHOOL);
   });
 });
