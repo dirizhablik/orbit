@@ -44,6 +44,10 @@ describe("readAddText", () => {
     ["piano 12h", { minutes: 480 }],
     ["tomorrow 3pm", { title: "Tomorrow 3pm", day: "2026-12-10", minute: 900 }],
     ["every monday yoga", { title: "Every monday yoga", day: null }],
+    ["party 12am", { title: "Party", day: "2026-12-09", minute: 1440 }],
+    ["party sunday 12am", { day: "2026-12-13", minute: 1440 }],
+    ["read at 9 tonight", { title: "Read", day: "2026-12-09", minute: 1260 }],
+    ["essay due fri by 5pm", { title: "Essay", day: null, minute: null }],
   ])("%s", (text, expected) => {
     expect(read(text)).toMatchObject(expected);
   });
@@ -61,6 +65,15 @@ describe("readAddText", () => {
     });
     expect(read("essay due dec 18")).toMatchObject({
       due: { kind: "date", date: "2026-12-18" },
+    });
+    expect(read("essay due fri by 5pm").due).toEqual({
+      kind: "instant",
+      at: "2026-12-11T22:00:00Z",
+    });
+    expect(read("due friday 12am").due).toEqual(read("due friday midnight").due);
+    expect(read("due friday midnight").due).toEqual({
+      kind: "instant",
+      at: "2026-12-12T05:00:00Z",
     });
     expect(read("due wednesday").due).toEqual({ kind: "date", date: "2026-12-09", timeZone: NY });
   });
@@ -156,6 +169,15 @@ describe("readAddText across time", () => {
     // Thursday 5am in Tokyo.
     expect(at("2026-12-09T20:00:00Z", "tomorrow", zone("Asia/Tokyo")).day).toBe("2026-12-11");
     expect(at("2026-12-09T20:00:00Z", "gym at 7", zone("Asia/Tokyo")).day).toBe("2026-12-10");
+  });
+
+  it("reads a bare hour before tonight as evening", () => {
+    // Wednesday 7am in New York.
+    expect(at("2026-12-09T12:00:00Z", "dinner at 8 tonight")).toMatchObject({
+      title: "Dinner",
+      day: "2026-12-09",
+      minute: 1200,
+    });
   });
 
   it("reads next sunday across a month end", () => {

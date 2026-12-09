@@ -66,7 +66,10 @@ const TIME =
   "|\\b(?<word>noon|midnight)\\b" +
   `|(?<=\\bat\\s+)(?<bh>${H})(?::(?<bm>${MM}))?(?![:\\d]))`;
 
-const DUE_RE = new RegExp(`\\bdue\\s+(?:by\\s+|on\\s+)?${DAY}(?:\\s+(?:at\\s+)?${TIME})?`, "i");
+const DUE_RE = new RegExp(
+  `\\bdue\\s+(?:by\\s+|on\\s+)?${DAY}(?:\\s+(?:(?:at|by)\\s+)?${TIME})?`,
+  "i",
+);
 const DAY_RE = new RegExp(DAY, "i");
 const TIME_RE = new RegExp(`(?:\\bat\\s+)?${TIME}`, "i");
 const LENGTH_RE =
@@ -82,7 +85,7 @@ const toMinute = (h: string | undefined, mm: string | undefined, meridiem: strin
 const toLength = (minutes: number) => Math.min(480, Math.max(15, Math.round(minutes / 15) * 15));
 
 /** The time a match names, and the length when it is a range. */
-function timeOf(g: Groups): { minute: number; length?: number } | null {
+function timeOf(g: Groups, evening = false): { minute: number; length?: number } | null {
   if (g.re !== undefined && g.rea !== undefined) {
     const end = toMinute(g.re, g.rem, g.rea);
     // "11-1pm": a start without am/pm takes whichever meridiem gives the shorter block.
@@ -93,11 +96,16 @@ function timeOf(g: Groups): { minute: number; length?: number } | null {
     const i = lengths.indexOf(Math.min(...lengths));
     return { minute: starts[i]!, length: lengths[i]! };
   }
-  if (g.ch !== undefined && g.ca !== undefined) return { minute: toMinute(g.ch, g.cm, g.ca) };
+  if (g.ch !== undefined && g.ca !== undefined) {
+    // "12am" alone is midnight, the end of the day, like "midnight".
+    const midnight = num(g.ch) === 12 && num(g.cm) === 0 && g.ca.toLowerCase() === "am";
+    return { minute: midnight ? 1440 : toMinute(g.ch, g.cm, g.ca) };
+  }
   if (g.word !== undefined) return { minute: g.word.toLowerCase() === "noon" ? 720 : 1440 };
   if (g.bh !== undefined) {
     const h = num(g.bh);
-    return { minute: (h <= 7 ? h + 12 : h) * 60 + num(g.bm) }; // 1–7 pm, 8–11 am, 12 noon
+    const pm = h < 12 && (evening || h <= 7); // 1–7 pm, 8–11 am, 12 noon; any hour tonight is pm
+    return { minute: (pm ? h + 12 : h) * 60 + num(g.bm) };
   }
   if (g.th !== undefined) return { minute: (num(g.th) + 12) * 60 + num(g.tm) }; // "tonight 9" is 9pm
   return null;
@@ -191,7 +199,7 @@ export function readAddText(
   if (time !== null) matched.time = dayGroups?.tt;
   else {
     const timeMatch = find(TIME_RE);
-    time = timeMatch && timeOf(timeMatch.g);
+    time = timeMatch && timeOf(timeMatch.g, dayGroups?.tonight !== undefined);
     if (timeMatch && time) matched.time = timeMatch.cut();
   }
   const minute = time?.minute ?? null;
