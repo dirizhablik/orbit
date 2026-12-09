@@ -304,21 +304,17 @@ export function useBlockDrag(
         )
           return;
         const newDay = localDateAt(Date.parse(next.start), zone) as LocalDate;
-        const text = dropText(
-          {
-            kind: mode,
-            title: item.title,
-            timing: next,
-            newDay: newDay === localDateAt(Date.parse(timing.start), zone) ? null : newDay,
-            // Every loaded day: a timing past midnight may overlap the next day's events.
-            overlap: firstOverlap(item.key, next, latest.current),
-          },
-          zone,
-          timeFormat,
-        );
+        const drop = {
+          kind: mode,
+          title: item.title,
+          timing: next,
+          newDay: newDay === localDateAt(Date.parse(timing.start), zone) ? null : newDay,
+          // Every loaded day: a timing past midnight may overlap the next day's events.
+          overlap: firstOverlap(item.key, next, latest.current),
+        };
         store.drop = dropped; // read by the next commit only (useFlip), then cleared
         const now = latest.current.flatMap((d) => d.timed).find((i) => i.key === item.key);
-        reschedule(now ?? item, next, () => text);
+        reschedule(now ?? item, next, (scope) => dropText(drop, zone, timeFormat, scope));
       },
       onCancel: putBack,
       onHoldRelease: putBack,

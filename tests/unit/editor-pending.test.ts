@@ -261,6 +261,48 @@ describe("saves", () => {
     expect(pendingOf(back.saves).updated.get(a.key)).toEqual({ title: "X" });
   });
 
+  it("a held save stales no Undo: an older save that succeeds while it waits brings its Undo", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const state = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "hold", save: update(2, { title: "Y" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(state.done).toEqual(done);
+  });
+
+  it("starting a held save makes it a new save: it strips older fields and stales the older Undo", () => {
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const held = savesReducer(
+      run(
+        { type: "start", save: update(1, { title: "X", location: "Lab" }) },
+        { type: "fail", id: 1 },
+        { type: "start", save: update(2, { busy: false }, b) },
+      ),
+      { type: "hold", save: update(3, { title: "Y" }) },
+    );
+    const waiting = { ...held, done };
+    const chosen = savesReducer(waiting, { type: "start", save: update(3, { title: "Y" }) });
+    expect(chosen.saves.map((s) => [s.id, s.held])).toEqual([
+      [1, undefined],
+      [2, undefined],
+      [3, undefined],
+    ]);
+    expect(chosen.saves[0]).toMatchObject({ input: { patch: { location: "Lab" } } });
+    expect(chosen.saves[0]).not.toMatchObject({ input: { patch: { title: "X" } } });
+    expect(chosen.done).toBeNull();
+  });
+
   it("saves of two occurrences of one series share a key", () => {
     const SERIES = "22222222-2222-4222-8222-222222222222";
     const occurrence = (start: string) =>

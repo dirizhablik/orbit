@@ -113,4 +113,42 @@ describe("dropText", () => {
       "Moved Gym to 3:15pm. It overlaps (No title).",
     );
   });
+  it("a repeating event's scope: every move and resize line, titled and untitled, with the overlap", () => {
+    const thu = "2026-12-10" as LocalDate;
+    const three = timed("15:00", "16:00");
+    const lines = (kind: "move" | "resize", title: string, newDay: LocalDate | null) =>
+      (["this", "following", "all"] as const).map((scope) =>
+        dropText(move({ kind, title, timing: three, newDay }), NY, "12h", scope),
+      );
+    expect(lines("move", "Gym", null)).toEqual([
+      "Moved Gym to 3pm",
+      "Moved this and following Gym events to 3pm",
+      "Moved all Gym events to 3pm",
+    ]);
+    expect(dropText(move({ newDay: thu }), NY, "12h", "all")).toBe(
+      "Moved all Gym events to Thu 3:15pm",
+    );
+    expect(lines("move", "", null)).toEqual([
+      "Moved it to 3pm",
+      "Moved this and following events to 3pm",
+      "Moved all events to 3pm",
+    ]);
+    expect(lines("resize", "Databases", null)).toEqual([
+      "Databases now ends at 4pm",
+      "This and following Databases events now end at 4pm",
+      "All Databases events now end at 4pm",
+    ]);
+    expect(lines("resize", "", null)).toEqual([
+      "It now ends at 4pm",
+      "This and following events now end at 4pm",
+      "All events now end at 4pm",
+    ]);
+    const db = item("db", { title: "Databases" });
+    expect(dropText(move({ overlap: db }), NY, "12h", "following")).toBe(
+      "Moved this and following Gym events to 3:15pm. It overlaps Databases.",
+    );
+    expect(
+      dropText(move({ kind: "resize", title: "", timing: three, overlap: db }), NY, "12h", "all"),
+    ).toBe("All events now end at 4pm. It overlaps Databases.");
+  });
 });

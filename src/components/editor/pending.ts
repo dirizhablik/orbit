@@ -63,7 +63,10 @@ export interface Saves {
 
 export type SaveEvent =
   | { type: "start"; save: Save }
-  /** Like start, but only shown: it strips nothing and stales no Undo, so unhold leaves no trace. */
+  /**
+   * Like start, but only shown: it strips nothing and stales no Undo, so unhold leaves no trace.
+   * A start with its id later sends it as a new save.
+   */
   | { type: "hold"; save: Save }
   | { type: "unhold"; id: number }
   | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number }
@@ -78,12 +81,15 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
   switch (event.type) {
     case "start": {
       const save = { ...event.save, failed: false };
-      if (saves.some((s) => s.id === save.id)) {
+      const same = saves.find((s) => s.id === save.id);
+      // A retry keeps its place; a held save, once answered, starts as a new save.
+      if (same && !same.held) {
         return { ...state, saves: saves.map((s) => (s.id === save.id ? save : s)) };
       }
+      const others = saves.filter((s) => s.id !== save.id);
       return {
         ...state,
-        saves: [...withoutCovered(saves, save), save],
+        saves: [...withoutCovered(others, save), save],
         // A newer save of the item makes its Undo stale: undoing it would write over the newer one.
         done: state.done?.key === keyOf(save) ? null : state.done,
       };
@@ -95,9 +101,10 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
     case "succeed": {
       // A success toast never replaces a failure toast.
       const failing = saves.some((s) => s.failed);
-      // Nor does an Undo that a newer save of the same item already made stale.
+      // Nor does an Undo that a newer save of the same item already made stale (a held one hasn't).
       const stale =
-        event.done !== null && saves.some((s) => s.id > event.id && keyOf(s) === event.done?.key);
+        event.done !== null &&
+        saves.some((s) => !s.held && s.id > event.id && keyOf(s) === event.done?.key);
       // Days already shown that were read after the write hold it: nothing left to show over them.
       const shown = event.savedAt <= state.asOf;
       return {
