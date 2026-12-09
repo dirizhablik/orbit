@@ -356,6 +356,34 @@ function* fromStart(rule: RepeatRule, first: LocalDate): Generator<LocalDate> {
   for (const date of candidateDates(rule, first)) if (date > first) yield date;
 }
 
+/**
+ * First date >= `from` that `rule` generates for a series anchored at `anchor`. Unlike `occurrences`
+ * it does not treat the anchor as an occurrence, and it ignores `rule.end`.
+ */
+export function firstRuleDate(
+  rule: RepeatRule,
+  anchor: LocalDate,
+  from: LocalDate,
+): LocalDate | null {
+  for (const date of candidateDates(rule, anchor)) if (date >= from) return date;
+  return null;
+}
+
+/** How many occurrences the series generates on dates before `cut` (the start included). */
+export function countBefore(
+  series: { timing: EventTiming; rule: RepeatRule },
+  cut: LocalDate,
+): number {
+  const { rule } = series;
+  const limit = rule.end.kind === "count" ? rule.end.count : Infinity;
+  let n = 0;
+  for (const date of fromStart(rule, startDate(series.timing) as LocalDate)) {
+    if (date >= cut || n >= limit) break;
+    n++;
+  }
+  return n;
+}
+
 /** Local dates the rule generates, ascending, from `first` (the series' first local date). */
 function* candidateDates(rule: RepeatRule, first: LocalDate): Generator<LocalDate> {
   const base = Date.parse(first);
