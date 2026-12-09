@@ -489,6 +489,23 @@ describe("Repeats", () => {
     expect(actions.update).not.toHaveBeenCalled();
   });
 
+  it("Custom… shows the series' end date as stored; Done unchanged asks nothing and sends nothing", async () => {
+    // buildCalendar gives the until as the date in the series' zone, whatever the profile's.
+    const series = {
+      ...biweekly,
+      rule: { ...biweekly.rule, end: { kind: "until", until: "2027-01-31" as LocalDate } },
+    } as CalendarItem;
+    const { actions, user } = renderToday([series]);
+    await user.click(block("Standup"));
+    await user.selectOptions(field("Repeats"), "Custom…");
+    expect(inCustom("End date")).toHaveValue("2027-01-31");
+    await user.click(within(custom()).getByRole("button", { name: "Done" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
   it("arrowing onto Custom… doesn't open it; Enter, Space or a pointer pick does", async () => {
     const { user } = renderToday();
     await user.click(block("Lecture"));

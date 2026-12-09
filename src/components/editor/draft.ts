@@ -17,7 +17,6 @@ import {
 } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
-  LocalDateSchema,
   canonicalInstant,
   localDateAt,
   zoneOffsetMs,
@@ -72,7 +71,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
     meetingLink: item.meetingLink ?? "",
     notes: item.notes ?? "",
     busy: item.busy,
-    rule: item.rule && localUntil(item.rule, zone),
+    rule: item.rule,
   };
   if (t.kind === "all_day") {
     return {
@@ -145,20 +144,6 @@ export function rangeDraft(
     endDate: end.date,
     endMinute: end.minute,
     startAt,
-  };
-}
-
-/**
- * A stored timed `until` as the local date it falls on.
- * shortcut: the card knows only the profile zone, not the event's; they differ only for an event
- * authored in another zone, and then only when its until is changed (Custom, Task 6).
- */
-function localUntil(rule: RepeatRule, zone: TimeZoneId): RepeatRule {
-  const { end } = rule;
-  if (end.kind !== "until" || LocalDateSchema.safeParse(end.until).success) return rule;
-  return {
-    ...rule,
-    end: { kind: "until", until: localDateAt(Date.parse(end.until), zone) as LocalDate },
   };
 }
 

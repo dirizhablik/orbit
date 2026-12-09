@@ -301,19 +301,17 @@ describe("the draft's repeat rule", () => {
     end: RepeatRule["end"] = never,
   ) => ({ freq: "weekly", interval: 1, days, weekStart: "MO", end }) as RepeatRule;
   const daily: RepeatRule = { freq: "daily", interval: 1, end: never };
-  // Dec 31 at 23:59:59 in New York: a stored timed UNTIL.
-  const stored = weekly(["TU", "TH"], { kind: "until", until: at("2027-01-01T04:59:59Z") });
+  // buildCalendar gives a timed UNTIL as its date in the series' zone.
+  const stored = weekly(["TU", "TH"], { kind: "until", until: d("2026-12-31") });
   const series = item({ rule: stored, repeat: "Weekly on Tuesday and Thursday" });
 
-  it("a stored until is shown as the local date it falls on; a one-off has no rule", () => {
-    expect(draftFrom(series, NY).rule).toEqual(
-      weekly(["TU", "TH"], { kind: "until", until: d("2026-12-31") }),
-    );
+  it("the draft takes the series' rule as the calendar gives it; a one-off has no rule", () => {
+    expect(draftFrom(series, NY).rule).toEqual(stored);
     expect(draftFrom(item(), NY).rule).toBeNull();
     expect(newDraft(d("2026-12-08"), 600, NY).rule).toBeNull();
   });
 
-  it("an unchanged rule isn't sent, whatever the order of its days or its until's form", () => {
+  it("an unchanged rule isn't sent, whatever the order of its days", () => {
     const before = draftFrom(series, NY);
     expect(patchOf(before, { ...before }, NY)).toBeNull();
     const reordered = weekly(["TH", "TU"], { kind: "until", until: d("2026-12-31") });

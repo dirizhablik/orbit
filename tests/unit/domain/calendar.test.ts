@@ -728,6 +728,38 @@ describe("buildCalendar: edit targets", () => {
     ]);
   });
 
+  it("a London series seen from New York gets its until as the London date", () => {
+    // Wednesdays 02:00 London (Tuesday 21:00 New York), until the end of Wed Nov 11 in London.
+    const series = event(
+      "Call",
+      {
+        kind: "timed",
+        start: instant("2026-11-04T02:00:00Z"),
+        end: instant("2026-11-04T03:00:00Z"),
+        timeZone: zone("Europe/London"),
+      },
+      {
+        rule: {
+          freq: "weekly",
+          interval: 1,
+          days: ["WE"],
+          weekStart: "MO",
+          end: { kind: "until", until: instant("2026-11-11T23:59:59Z") },
+        },
+      },
+    );
+    const days = calendar({
+      series: [series],
+      from: "2026-11-01",
+      to: "2026-11-15",
+      zone: newYork,
+    });
+    expect(days.flatMap((d) => d.timed.map((i) => i.rule?.end))).toEqual([
+      { kind: "until", until: "2026-11-11" },
+      { kind: "until", until: "2026-11-11" },
+    ]);
+  });
+
   it("rule is null when the series isn't loaded", () => {
     const series = weekly();
     const exception = timed("Moved", "2026-11-02T18:00:00Z", "2026-11-02T19:00:00Z", {
