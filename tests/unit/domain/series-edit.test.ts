@@ -1068,6 +1068,24 @@ describe("planSeriesEdit, This and following", () => {
     ]);
   });
 
+  it("a move before the series start leaves no old occurrence: it plans as All events", () => {
+    // Daily from Wed Dec 9; Thu Dec 10 dragged to Mon Dec 7.
+    const s = series("Standup", timed("2026-12-09T14:00:00Z", "2026-12-09T15:00:00Z"), daily);
+    const change = {
+      kind: "update",
+      fields: { timing: timed("2026-12-07T14:00:00Z", "2026-12-07T15:00:00Z") },
+    } as const;
+    const writes = follow(s, [], "2026-12-10T14:00:00Z", change);
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: s.id,
+        fields: { timing: timed("2026-12-06T14:00:00Z", "2026-12-06T15:00:00Z") },
+      },
+    ]);
+    expect(writes).toEqual(plan(s, [], "2026-12-10T14:00:00Z", change));
+  });
+
   it("on the first occurrence it plans as All events", () => {
     const change = {
       kind: "update",
