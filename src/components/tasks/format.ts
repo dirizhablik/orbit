@@ -10,7 +10,7 @@ export function lengthText(minutes: number): string {
 }
 
 /** A local date as "Today", "Tomorrow", "Thu" within 6 days, else "Thu Dec 17". */
-function dateLabel(date: string, today: string): string {
+export function dateLabel(date: string, today: string): string {
   const days = Math.round((Date.parse(date) - Date.parse(today)) / DAY_MS);
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";

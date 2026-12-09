@@ -122,7 +122,8 @@ export type SaveEvent =
    */
   | { type: "hold"; save: Save }
   | { type: "unhold"; id: number }
-  | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number }
+  /** `unplaced`: a bar add the server filed in the Inbox, so its block has nothing to show. */
+  | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number; unplaced?: boolean }
   /** A view shows server days read at `asOf`: saves written by then are in them. */
   | { type: "refreshed"; asOf: number }
   | { type: "fail"; id: number }
@@ -161,7 +162,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       const stale =
         done !== null && saves.some((s) => !s.held && s.id > event.id && isOf(done, keyOf(s)));
       // Days already shown that were read after the write hold it: nothing left to show over them.
-      const shown = event.savedAt <= state.asOf;
+      const shown = event.unplaced || event.savedAt <= state.asOf;
       return {
         ...state,
         saves: shown

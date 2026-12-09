@@ -1339,6 +1339,24 @@ describe("EditorProvider", () => {
       expect(titles()).toEqual(["Lecture"]);
     });
 
+    it("a bar add sent with a start that the server files in the Inbox leaves no block", async () => {
+      const actions = fakeActions();
+      actions.addFromBar.mockResolvedValueOnce({
+        ok: true,
+        savedAt: 5, // after the days shown (read at 0): a saved block would stay until a refresh
+        id: TASK_ID,
+        title: "Gym",
+        start: null,
+        eventId: null as never,
+        undo: { kind: "task_delete", taskId: TASK_ID } as never,
+      });
+      renderTasks(actions);
+      click("add from bar at");
+      expect(titles()).toEqual(["Lecture", "Gym"]);
+      expect(await screen.findByText("Scheduled: Gym, null")).toBeInTheDocument();
+      expect(titles()).toEqual(["Lecture"]);
+    });
+
     it("a failed bar add says Couldn't save; Dismiss removes its block", async () => {
       const actions = fakeActions();
       actions.addFromBar.mockResolvedValueOnce({ ok: false } as never);
