@@ -110,6 +110,10 @@ The Stage 3 spec §5.2 rules, made exact:
     Thursday becomes "2nd Thursday". Exceptions are re-keyed to where their occurrence now falls (a
     time change moves every key; a weekday change moves only that weekday's keys) and keep their own
     moved times. When two days merge, the dragged day's exceptions are dropped.
+    *(Amended during the build:)* re-keying is kept for time changes and daily/weekly day moves; a
+    monthly or yearly day change is treated as a shape change, so its exceptions are dropped. A
+    monthly or yearly move onto a day a month lacks (the 31st, Feb 29) rolls forward to the next month
+    (year) that has it.
   - A new repeat rule (or an All day switch) replaces the series' shape: exceptions are dropped
     (Stage 3 spec: "changing the days of the week removes them"). If the new rule doesn't produce the
     series' start date (Tuesday practice changed to Wednesdays), the start moves to the first date the
