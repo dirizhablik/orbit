@@ -417,13 +417,121 @@ describe("Repeats", () => {
     expect(field("Repeats")).toHaveDisplayValue("Every 2 weeks on Tuesday");
   });
 
-  it("Custom… keeps the current choice (its dialog comes next) and saves nothing", async () => {
+  const custom = () => screen.getByRole("dialog", { name: "Custom recurrence" });
+  const inCustom = (label: string) => within(custom()).getByLabelText(label);
+  const repeats = () =>
+    within(screen.getByRole("dialog", { name: "Edit event" })).getByLabelText("Repeats");
+
+  it("Custom… then Done selects the new rule's describeRule text and the close saves it", async () => {
     const { actions, user } = renderToday();
     await user.click(block("Lecture"));
     await user.selectOptions(field("Repeats"), "Custom…");
-    expect(field("Repeats")).toHaveDisplayValue("Does not repeat");
+    fireEvent.change(inCustom("Repeat every"), { target: { value: "2" } });
+    await user.click(within(custom()).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog", { name: "Custom recurrence" })).toBeNull();
+    expect(field("Repeats")).toHaveDisplayValue("Every 2 weeks on Tuesday");
+    expect(actions.update).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(actions.update).toHaveBeenCalledWith({
+      target: lecture.ref,
+      patch: {
+        rule: {
+          freq: "weekly",
+          interval: 2,
+          days: ["TU"],
+          weekStart: "MO",
+          end: { kind: "never" },
+        },
+      },
+    });
+    expect(await screen.findByText("Event now repeats")).toBeInTheDocument();
+  });
+
+  it("Custom… then Cancel keeps the previous choice", async () => {
+    const { actions, user } = renderToday([weeklySeries]);
+    await user.click(block("Standup"));
+    await user.selectOptions(field("Repeats"), "Custom…");
+    fireEvent.change(inCustom("Repeat every"), { target: { value: "3" } });
+    await user.click(within(custom()).getByRole("button", { name: "Cancel" }));
+    expect(field("Repeats")).toHaveDisplayValue("Weekly on Tuesday");
     await user.keyboard("{Escape}");
     expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it("Escape in Custom… closes only it; focus is back on Repeats and the card stays open", async () => {
+    const { actions, user } = renderToday();
+    await user.click(block("Lecture"));
+    await user.selectOptions(field("Repeats"), "Custom…");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Custom recurrence" })).toBeNull();
+    expect(repeats()).toHaveDisplayValue("Does not repeat");
+    expect(repeats()).toHaveFocus();
+    expect(actions.update).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it("Custom… then Done unchanged sends no rule on close", async () => {
+    const series = {
+      ...biweekly,
+      rule: {
+        ...biweekly.rule,
+        weekStart: "SU",
+        end: { kind: "until", until: "2027-02-01T04:59:59Z" as Instant },
+      } as RepeatRule,
+    };
+    const { actions, user } = renderToday([series]);
+    await user.click(block("Standup"));
+    await user.selectOptions(field("Repeats"), "Custom…");
+    await user.click(within(custom()).getByRole("button", { name: "Done" }));
+    await user.keyboard("{Escape}");
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it("arrowing onto Custom… doesn't open it; Enter, Space or a pointer pick does", async () => {
+    const { user } = renderToday();
+    await user.click(block("Lecture"));
+    // A closed native select fires change on the arrow keys in some browsers.
+    fireEvent.keyDown(field("Repeats"), { key: "ArrowDown" });
+    fireEvent.change(field("Repeats"), { target: { value: "custom" } });
+    expect(screen.queryByRole("dialog", { name: "Custom recurrence" })).toBeNull();
+    expect(field("Repeats")).toHaveDisplayValue("Custom…");
+    fireEvent.keyDown(field("Repeats"), { key: "Enter" });
+    expect(custom()).toBeVisible();
+    await user.click(within(custom()).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.keyDown(repeats(), { key: "End" });
+    fireEvent.change(repeats(), { target: { value: "custom" } });
+    expect(screen.queryByRole("dialog", { name: "Custom recurrence" })).toBeNull();
+    fireEvent.keyDown(repeats(), { key: " " });
+    expect(custom()).toBeVisible();
+    await user.click(within(custom()).getByRole("button", { name: "Cancel" }));
+
+    // Arrowing on past it to a preset applies the preset; leaving Custom… unconfirmed resets it.
+    fireEvent.keyDown(repeats(), { key: "ArrowDown" });
+    fireEvent.change(repeats(), { target: { value: "custom" } });
+    fireEvent.blur(repeats());
+    expect(repeats()).toHaveDisplayValue("Does not repeat");
+
+    fireEvent.keyDown(repeats(), { key: "ArrowDown" });
+    await user.selectOptions(repeats(), "Custom…");
+    expect(custom()).toBeVisible();
+  });
+
+  it("Custom… works from the side panel, and its Escape keeps the panel open", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({ matches: query === "(max-width: 760px)", media: query })),
+    );
+    const { user } = renderToday();
+    await user.click(block("Lecture"));
+    const panel = screen.getByRole("region", { name: "Event details" });
+    await user.selectOptions(within(panel).getByLabelText("Repeats"), "Custom…");
+    expect(custom()).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Custom recurrence" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Event details" })).toBeInTheDocument();
   });
 });
 

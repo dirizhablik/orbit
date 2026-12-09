@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { fromText } from "@/components/calendar/event-panel";
 import {
@@ -15,6 +15,7 @@ import {
 import { LocalDateSchema, type LifeAreaId } from "@/modules/shared/domain";
 import { invalidFields, isMeetingLink, timingOf, withStart } from "./draft";
 import { useEditor } from "./editor-provider";
+import { RepeatDialog } from "./repeat-dialog";
 
 const INPUT =
   "h-8 min-w-0 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
@@ -37,19 +38,14 @@ function FieldError({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-/**
- * Every field of the open event, edited in place; the card and the side panel share it.
- * `onCustom` opens the Custom recurrence dialog; until then "Custom…" keeps the current choice.
- */
-export function EventForm({
-  variant,
-  onCustom,
-}: {
-  variant: "card" | "panel";
-  onCustom?: () => void;
-}) {
+/** Every field of the open event, edited in place; the card and the side panel share it. */
+export function EventForm({ variant }: { variant: "card" | "panel" }) {
   const { open, draft, change, showDetails, remove, zone, areas, weekStart } = useEditor();
   const id = useId();
+  const [customOpen, setCustomOpen] = useState(false);
+  // Custom… reached with the arrow keys waits for Enter or Space; the select shows it meanwhile.
+  const [customPending, setCustomPending] = useState(false);
+  const stepping = useRef(false);
   if (!open || !draft) return null;
   const { item, isNew } = open;
   const invalid = invalidFields(draft, zone);
@@ -187,10 +183,28 @@ export function EventForm({
             </label>
             <select
               id={ids.repeats}
-              value={customText ? "custom-current" : preset}
+              value={customPending ? "custom" : customText ? "custom-current" : preset}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  if (!customPending) return;
+                  e.preventDefault(); // Space would open the native list
+                  setCustomPending(false);
+                  setCustomOpen(true);
+                  return;
+                }
+                // A closed select's arrow and letter keys change it within this keydown; a pick
+                // from its open list comes later, after the timer.
+                stepping.current = true;
+                setTimeout(() => (stepping.current = false));
+              }}
+              onBlur={() => setCustomPending(false)}
               onChange={(e) => {
                 const value = e.target.value;
-                if (value === "custom") return onCustom?.();
+                setCustomPending(value === "custom" && stepping.current);
+                if (value === "custom") {
+                  if (!stepping.current) setCustomOpen(true);
+                  return;
+                }
                 const picked = presets.find((p) => p.id === value);
                 if (picked) change({ rule: picked.rule });
               }}
@@ -204,6 +218,17 @@ export function EventForm({
               {customText && <option value="custom-current">{customText}</option>}
               <option value="custom">Custom…</option>
             </select>
+            <RepeatDialog
+              open={customOpen}
+              start={draft.startDate}
+              rule={draft.rule}
+              weekStart={weekStart}
+              onDone={(rule) => {
+                setCustomOpen(false);
+                change({ rule });
+              }}
+              onCancel={() => setCustomOpen(false)}
+            />
           </>
         )}
 
