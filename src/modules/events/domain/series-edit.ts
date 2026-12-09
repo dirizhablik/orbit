@@ -157,8 +157,11 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
   const next = reshape(chosen.timing, rule, chosenDate, shown, target, given, true);
   const first = dateOf(startOf(next.timing), zoneOf(next.timing));
   const cut = first < chosenDate ? first : chosenDate;
+  // A cut at or before the series start would leave the old row with no occurrence.
+  const before = countBefore({ timing: series.timing, rule }, cut);
+  if (before === 0) return planSeriesEdit({ ...edit, scope: "all" });
   if (!given && rule.end.kind === "count") {
-    const count = rule.end.count - countBefore({ timing: series.timing, rule }, cut);
+    const count = rule.end.count - before;
     next.rule = { ...next.rule, end: { kind: "count", count } };
   }
 
