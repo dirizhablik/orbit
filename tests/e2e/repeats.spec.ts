@@ -46,7 +46,7 @@ test.describe("drags", () => {
     const owner = await signInInNewYork(page);
     const monday = nextMonday();
     const [wednesday, thursday] = [2, 3].map((d) => addDays(monday, d));
-    await seed(owner, "Gym", monday, "19:00", "20:00", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE");
+    await seed(owner, "Gym", monday, "14:00", "15:00", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE");
 
     await page.goto(`/week?start=${monday}`);
     await calendarHydrated(page);
@@ -71,7 +71,7 @@ test.describe("drags", () => {
     const owner = await signInInNewYork(page);
     const today = dateIn(ZONE);
     const date = tomorrow(); // not the series' first date, so This and following is offered
-    await seed(owner, "Gym", today, "19:00", "20:00", DAILY);
+    await seed(owner, "Gym", today, "14:00", "15:00", DAILY);
 
     await openToday(page, date);
     await dragGymAnHourLater(page, date);
@@ -95,7 +95,7 @@ test.describe("drags", () => {
   test("Cancel puts the block back and a reload shows nothing changed", async ({ page }) => {
     const owner = await signInInNewYork(page);
     const date = tomorrow();
-    await seed(owner, "Gym", dateIn(ZONE), "19:00", "20:00", DAILY);
+    await seed(owner, "Gym", dateIn(ZONE), "14:00", "15:00", DAILY);
     await openToday(page, date);
     // Listening from here: every page load sends its own action (the stale-connection sync).
     const actions: string[] = [];
@@ -125,7 +125,7 @@ test("Delete This and following: the chosen and later days are gone, the day bef
   const owner = await signInInNewYork(page);
   const today = dateIn(ZONE);
   const date = tomorrow();
-  await seed(owner, "Gym", today, "19:00", "20:00", DAILY);
+  await seed(owner, "Gym", today, "14:00", "15:00", DAILY);
 
   await page.goto(`/?date=${date}`);
   await calendarHydrated(page);
