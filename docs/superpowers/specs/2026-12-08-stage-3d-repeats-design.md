@@ -138,6 +138,10 @@ The Stage 3 spec §5.2 rules, made exact:
     plus the patch, and its row is dropped.
   - Delete: only the old series' new `UNTIL` and the dropped exceptions; no new series.
   - On the first occurrence it is All events.
+  - *(amended during the build)* A moved exception whose change keeps its shown day stays an exception of
+    the new series on that day, not dropped. A cut on or before the series' first occurrence is planned as
+    All events. A weekly move to a later day starts the new series at the chosen date, so the dates in
+    between stay.
 - **Making a one-off repeat:** the row gets a rule; no dialog. **Stopping a series** ("Does not repeat"): no
   scope question. The series ends the day before the chosen occurrence, which becomes a one-off with the
   card's changes; later dates and their exceptions go, earlier dates stay (they are history).
