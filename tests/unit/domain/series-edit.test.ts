@@ -61,6 +61,7 @@ function row(title: string, timing: EventTiming, extra: Partial<StoredEvent> = {
     cancelled: false,
     lifeAreaId: null,
     areaSetByUser: false,
+    taskId: null,
     rule: null,
     recurringEventId: null,
     originalStart: null,

@@ -40,6 +40,7 @@ const event = (key: string, title: string, start: string, end: string): Calendar
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 });
 
 // New York wall times: Gym 2–3pm, Databases 3–4pm on Tuesday Dec 8.

@@ -47,6 +47,7 @@ const lecture: CalendarItem = {
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 };
 const seminar: CalendarItem = {
   ...lecture,

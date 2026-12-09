@@ -242,6 +242,10 @@ export class FakeSyncedItemRepository implements SyncedItemRepository {
     return this.listAll(ownerId);
   }
 
+  async listByIds(ownerId: UserId, ids: readonly TaskId[]) {
+    return this.tasks.filter((t) => t.ownerId === ownerId && ids.includes(t.id));
+  }
+
   async listAll(ownerId: UserId) {
     return { tasks: this.tasks.filter((t) => t.ownerId === ownerId) };
   }
@@ -600,6 +604,7 @@ export async function seedImported(
         cancelled: false,
         lifeAreaId: null,
         areaSetByUser: false,
+        taskId: null,
         rule: null,
         recurringEventId: null,
         originalStart: null,

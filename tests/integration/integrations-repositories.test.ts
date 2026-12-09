@@ -382,6 +382,7 @@ describe("integration repositories", () => {
           cancelled: false,
           lifeAreaId: null,
           areaSetByUser: false,
+          taskId: null,
           rule: {
             freq: "weekly",
             interval: 1,

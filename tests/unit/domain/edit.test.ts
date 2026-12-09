@@ -92,6 +92,7 @@ describe("UndoSchema", () => {
     cancelled: false,
     lifeAreaId: AREA,
     areaSetByUser: false,
+    taskId: null,
     createdAt: "2026-12-01T00:00:00.000Z",
   };
   const cases = [

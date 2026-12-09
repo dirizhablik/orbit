@@ -76,13 +76,15 @@ export async function getCalendar(
       deps.events.listRange(userId, window),
       deps.items.listRange(userId, window),
     ]);
+  const linked = [...events, ...series].flatMap((e) => (e.taskId ? [e.taskId] : []));
+  const linkedTasks = linked.length ? await deps.items.listByIds(userId, linked) : [];
   const googleConnected = connections.some((c) => c.provider === "google");
   return {
     days: buildCalendar({
       events,
       series,
       exceptionKeys,
-      tasks,
+      tasks: [...tasks, ...linkedTasks.filter((l) => !tasks.some((t) => t.id === l.id))],
       sources,
       areas,
       from: range.from,

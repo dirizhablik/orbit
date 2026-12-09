@@ -27,6 +27,7 @@ const item = (key: string, over: Partial<CalendarItem> = {}): CalendarItem => ({
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
   ...over,
 });
 

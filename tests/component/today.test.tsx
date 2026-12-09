@@ -30,6 +30,7 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  task: null,
   ref: null,
   repeat: null,
   rule: null,

@@ -22,6 +22,7 @@ import {
   InstantSchema,
   LifeAreaIdSchema,
   LocalDateSchema,
+  TaskIdSchema,
   type UserId,
 } from "@/modules/shared/domain";
 import { TaskSchema, type Task } from "@/modules/tasks/domain";
@@ -156,6 +157,7 @@ export function eventFromRow(row: EventRow): StoredEvent {
       cancelled: row.cancelled,
       lifeAreaId: row.life_area_id,
       areaSetByUser: row.area_set_by_user,
+      taskId: row.task_id,
       rule,
       recurringEventId: row.recurring_event_id,
       originalStart,
@@ -185,6 +187,7 @@ export function newEventToJson(event: NewEvent) {
     original_start_at: originalStart !== null && timed ? originalStart : null,
     original_start_date: originalStart !== null && !timed ? originalStart : null,
     area_set_by_user: event.areaSetByUser,
+    task_id: event.taskId,
   };
 }
 
@@ -267,6 +270,7 @@ const StoredEventSchema = z.object({
   cancelled: z.boolean(),
   lifeAreaId: LifeAreaIdSchema.nullable(),
   areaSetByUser: z.boolean(),
+  taskId: TaskIdSchema.nullable(),
   rule: RepeatRuleSchema.nullable(),
   recurringEventId: EventIdSchema.nullable(),
   originalStart: z.union([InstantSchema, LocalDateSchema]).nullable(),

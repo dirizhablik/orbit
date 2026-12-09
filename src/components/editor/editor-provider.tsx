@@ -312,6 +312,7 @@ export function EditorProvider({
           : rangeDraft(date, minute, endMinute, zone);
       const item: CalendarItem = {
         key: `new:${++ids.current}`,
+        task: null,
         kind: "event",
         title: "",
         timing: timingOf(draft, zone),

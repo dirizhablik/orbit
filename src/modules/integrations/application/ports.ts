@@ -10,6 +10,7 @@ import type {
   InstantRange,
   LifeAreaId,
   LocalDate,
+  TaskId,
   TimeZoneId,
   UserId,
 } from "@/modules/shared/domain";
@@ -116,6 +117,8 @@ export interface SyncedItemRepository {
   ): Promise<number>;
   deleteBySource(ownerId: UserId, sourceId: CalendarSourceId): Promise<void>;
   listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: Task[] }>;
+  /** The owner's tasks with these ids, any source (for tasks linked to events). */
+  listByIds(ownerId: UserId, ids: readonly TaskId[]): Promise<Task[]>;
   /** Every synced task of the owner, whatever its dates (for the export). */
   listAll(ownerId: UserId): Promise<{ tasks: Task[] }>;
 }

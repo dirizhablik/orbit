@@ -38,6 +38,7 @@ const lecture: CalendarItem = {
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 };
 
 function fakeActions() {

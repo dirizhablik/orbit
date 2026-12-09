@@ -9,7 +9,13 @@ import {
 import { occurrences } from "@/modules/events/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { Actor } from "@/modules/shared/application";
-import { DomainError, LocalDateSchema, type EventId, type UserId } from "@/modules/shared/domain";
+import {
+  DomainError,
+  LocalDateSchema,
+  TaskIdSchema,
+  type EventId,
+  type UserId,
+} from "@/modules/shared/domain";
 import { BOB, instant, makeArea, makeSource, zone } from "../fixtures";
 import { FakeLifeAreaRepository, FakeProfileRepository, newProfile, NOW, USER_ID } from "./fakes";
 import { makeIntegrationDeps, seedImported, type FakeEventRepository } from "./integrations-fakes";
@@ -42,6 +48,7 @@ const base = {
   cancelled: false,
   lifeAreaId: null,
   areaSetByUser: false,
+  taskId: null,
   rule: null,
   recurringEventId: null,
   originalStart: null,
@@ -60,6 +67,7 @@ const series = (overrides: Partial<Row> = {}): Row => ({
   busy: false,
   lifeAreaId: AREA,
   areaSetByUser: true,
+  taskId: null,
   timing: {
     kind: "timed",
     start: instant("2026-10-05T13:00:00Z"),
@@ -254,6 +262,7 @@ describe("updateEvent", () => {
       busy: false,
       lifeAreaId: AREA,
       areaSetByUser: true,
+      taskId: null,
       rule: null,
       cancelled: false,
       originalStart: NOV_2,
@@ -369,6 +378,7 @@ describe("createEvent", () => {
       meetingLink: null,
       notes: null,
       areaSetByUser: false,
+      taskId: null,
       rule: null,
       recurringEventId: null,
       originalStart: null,
@@ -393,6 +403,12 @@ describe("createEvent", () => {
     await expectCode(createEvent(actor, { ...input, ...extra }, deps), "validation_failed");
     expect(events.rows).toEqual([]);
   });
+
+  it("refuses a taskId from the client", async () => {
+    const taskId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    await expectCode(createEvent(actor, { ...input, taskId }, deps), "validation_failed");
+    expect(events.rows).toEqual([]);
+  });
 });
 
 describe("deleteEvent", () => {
@@ -413,6 +429,15 @@ describe("deleteEvent", () => {
     expect(events.rows).toHaveLength(1);
     expect(events.rows[0]).toMatchObject({ ...stored, updatedAt: expect.any(String) });
     expect(integration.imports.rows[0]!.eventId).toBe(id);
+  });
+
+  it("keeps a task's link through delete and Undo", async () => {
+    const taskId = TaskIdSchema.parse("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
+    events.rows = [oneOff({ taskId })];
+    const { undo } = await deleteEvent(actor, { target: byId(ONE_OFF) }, deps);
+    expect(undo).toMatchObject({ kind: "restore", event: { taskId } });
+    await undoEdit(actor, undo, deps);
+    expect(events.rows[0]).toMatchObject({ id: ONE_OFF, taskId });
   });
 
   it("cancels an exception instead of deleting it; undo un-cancels", async () => {

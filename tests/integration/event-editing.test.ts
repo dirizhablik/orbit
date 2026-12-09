@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
-import { createEvent, undoEdit, updateEvent } from "@/modules/events/application";
+import { createEvent, deleteEvent, undoEdit, updateEvent } from "@/modules/events/application";
 import type { RestorableEvent } from "@/modules/events/domain";
 import type { NewEvent } from "@/modules/events/domain/stored-event";
 import {
@@ -12,6 +12,7 @@ import {
   type EventId,
   type Instant,
   type LifeAreaId,
+  type TaskId,
   type UserId,
 } from "@/modules/shared/domain";
 import { adminClient, createTestUser } from "./helpers";
@@ -53,6 +54,7 @@ function oneOff(id: EventId, extra: Partial<NewEvent> = {}): NewEvent {
     cancelled: false,
     lifeAreaId: null,
     areaSetByUser: false,
+    taskId: null,
     rule: null,
     recurringEventId: null,
     originalStart: null,
@@ -91,7 +93,7 @@ const importRowOf = async (id: string) =>
 
 function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository["get"]>>>) {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, areaSetByUser, createdAt } = row;
+  const { lifeAreaId, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -103,6 +105,7 @@ function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository[
     cancelled,
     lifeAreaId,
     areaSetByUser,
+    taskId,
     createdAt,
   } satisfies RestorableEvent;
 }
@@ -689,6 +692,22 @@ describe("repeat changes through the use cases", () => {
       rule: null,
       timing: { start: "2026-12-08T15:00:00Z" },
     });
+  });
+
+  it("Undo of deleting a task's block keeps events.task_id", async () => {
+    const { user, deps, actor } = await setUp("a");
+    const task = await user.client
+      .from("tasks")
+      .insert({ owner_id: user.id, title: "Write", source: "orbit" })
+      .select("id")
+      .single();
+    expect(task.error).toBeNull();
+    const taskId = task.data!.id as TaskId;
+    const id = await insertOneOff(user, { taskId });
+    const { undo } = await deleteEvent(actor, { target: { kind: "event", id } }, deps);
+    expect((await rawRow(id))?.task_id ?? null).toBeNull();
+    await undoEdit(actor, undo, deps);
+    expect((await rawRow(id))?.task_id).toBe(taskId);
   });
 
   it("a second user can't stop another user's series", async () => {

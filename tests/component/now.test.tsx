@@ -20,6 +20,7 @@ const block = (title: string, start: string, end: string): CalendarItem => ({
   notes: null,
   busy: true,
   overdue: false,
+  task: null,
   ref: null,
   repeat: null,
   rule: null,

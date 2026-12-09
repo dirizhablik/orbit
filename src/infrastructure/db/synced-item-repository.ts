@@ -7,6 +7,7 @@ import {
   type CalendarSourceId,
   type Instant,
   type InstantRange,
+  type TaskId,
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
@@ -112,6 +113,23 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
         .range(from, to),
     );
     return { tasks: tasks.map(taskFromRow) };
+  }
+
+  async listByIds(ownerId: UserId, ids: readonly TaskId[]): Promise<Task[]> {
+    const found: Task[] = [];
+    for (const chunk of chunks(ids)) {
+      const rows = await readAll("tasks read", (from, to) =>
+        this.db
+          .from("tasks")
+          .select(TASK_SELECT)
+          .eq("owner_id", ownerId)
+          .in("id", chunk)
+          .order("id")
+          .range(from, to),
+      );
+      found.push(...rows.map(taskFromRow));
+    }
+    return found;
   }
 
   async listAll(ownerId: UserId): Promise<{ tasks: Task[] }> {

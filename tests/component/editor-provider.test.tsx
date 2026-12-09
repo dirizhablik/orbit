@@ -46,6 +46,7 @@ const lecture: CalendarItem = {
   rule: null,
   firstOfSeries: false,
   overdue: false,
+  task: null,
 };
 const SERIES_ID = "22222222-2222-4222-8222-222222222222";
 /** An occurrence of a weekly series (not in DAYS: the list of titles stays the lecture's). */

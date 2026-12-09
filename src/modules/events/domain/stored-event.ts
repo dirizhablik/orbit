@@ -3,6 +3,7 @@ import type {
   EventId,
   Instant,
   LifeAreaId,
+  TaskId,
   LocalDate,
 } from "@/modules/shared/domain";
 import type { EventTiming } from "./event";
@@ -20,6 +21,8 @@ export interface StoredEvent {
   cancelled: boolean;
   lifeAreaId: LifeAreaId | null;
   areaSetByUser: boolean;
+  /** The task this event is the scheduled block of; set only by task scheduling, never by event edits. */
+  taskId: TaskId | null;
   /** Series only. */
   rule: RepeatRule | null;
   /** Exceptions only: the series this row overrides. */
