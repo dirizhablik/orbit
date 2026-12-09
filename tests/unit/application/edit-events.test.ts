@@ -897,6 +897,29 @@ describe("repeats", () => {
     expect(stored(events.rows)).toEqual(before);
   });
 
+  it("Does not repeat on an exception, targeted by id, stops the series there", async () => {
+    events.rows = [series(), retro()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: byId(EXCEPTION), patch: { rule: null } },
+      deps,
+    );
+    // The end of Sunday Nov 1 in New York (after the fall-back).
+    expect(events.rows.find((e) => e.id === SERIES)!.rule).toMatchObject({
+      end: { kind: "until", until: "2026-11-02T04:59:59Z" },
+    });
+    expect(events.rows.find((e) => e.id === EXCEPTION)).toBeUndefined();
+    expect(events.rows.find((e) => e.id !== SERIES)).toMatchObject({
+      title: "Retro",
+      rule: null,
+      recurringEventId: null,
+      timing: { start: NOV_2 },
+    });
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
   it("Does not repeat on the first occurrence makes the series one event", async () => {
     events.rows = [series(), retro()];
     const before = stored(events.rows);
