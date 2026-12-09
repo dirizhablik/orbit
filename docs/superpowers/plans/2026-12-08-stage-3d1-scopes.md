@@ -63,7 +63,7 @@ migrations with `pnpm exec supabase migration up`, then `pnpm db:types`.
   stay.
 - Deletes: This and following = the old series' `UNTIL` and every exception on or after `cut`
   deleted. All events = every exception, then the series, deleted.
-- Every row `apply_series_edit` inserts or updates counts as edited (`updated_at > created_at`).
+- Every row `apply_series_edit` inserts counts as edited (`updated_at > created_at`); an update counts as edited when it changes a stored value (the existing `events_set_updated_at` trigger keeps a no-op update unedited). *(Amended during the build.)*
   An insert with `createdAt` (Undo) keeps it, as `restore_event` does; an insert with `importIds`
   re-links those `imports` rows (owner's, `event_id is null` only).
 
