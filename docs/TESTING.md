@@ -17,6 +17,10 @@ Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromiu
 Chromium is installed in CI, to keep it fast. Calendar drags (`drag.spec.ts`) use the mouse on
 desktop and CDP touch events (`Input.dispatchTouchEvent`) on Pixel 7 for the hold and the swipe;
 the emulator isn't a phone, so a stage that changes touch gestures is also checked on a real iPhone.
+Repeating events (`repeats.spec.ts`) drag and delete with each scope in the "This event / This and
+following events / All events" dialog; Cancel must slide the block back and send nothing. Shared
+helpers (sign-in in New York, seeding with the service role, drags) live in
+`tests/e2e/helpers/calendar.ts`.
 
 ## Commands
 
