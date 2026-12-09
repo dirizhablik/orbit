@@ -396,6 +396,18 @@ describe("Repeats", () => {
     expect(options().slice(-2)).toEqual(["Every 2 weeks on Tuesday", "Custom…"]);
   });
 
+  it("after picking a preset, the event's own custom rule can be picked back", async () => {
+    const { actions, user } = renderToday([biweekly]);
+    await user.click(block("Standup"));
+    await user.selectOptions(field("Repeats"), "Weekly on Tuesday");
+    expect(options().slice(-2)).toEqual(["Every 2 weeks on Tuesday", "Custom…"]);
+    await user.selectOptions(field("Repeats"), "Every 2 weeks on Tuesday");
+    expect(field("Repeats")).toHaveDisplayValue("Every 2 weeks on Tuesday");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
   it("an occurrence whose series isn't loaded shows read-only text", async () => {
     const { user } = renderToday([standup]);
     await user.click(block("Standup"));
