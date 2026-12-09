@@ -44,6 +44,19 @@ schedule a Canvas assignment from "Due from Canvas", check it off, and Undo. Slo
 the clock, so the E2E matches toasts by prefix ("Scheduled: Buy groceries, ") and opens the week of
 the block it reads back with the service role.
 
+Stage 4b (the add bar that understands you) adds suites at every level. Unit: the word reader's
+table (`tests/unit/domain/add-text.test.ts`: days, times, lengths, due, areas, questions and
+half-typed input), the free-slot search's day window and "tonight" start (`free-slot.test.ts`) and
+the add-from-bar use case with fakes (`add-from-bar.test.ts`: placement, Inbox fallbacks, one Undo).
+Component: the add bar's preview strip and Enter (`add-bar.test.tsx`) and the dashed ghost block
+(`add-ghost.test.tsx`). Integration (`add-from-bar.test.ts`): a scheduled add makes a task plus its
+linked event, and an Inbox add only a task. End-to-end (`add-bar.spec.ts`, browser in Tokyo and
+profile in New York): "gym sunday 10am 1h" shows its strip and ghost, Enter schedules it and Undo
+removes it; Escape, navigating Today and Week, and Enter leave no ghost; "essay due friday" lands in
+the Inbox with its due day; a question gets "Ask Orbit arrives in a later stage." and keeps its text;
+an overlap warns and is scheduled anyway. Day labels are computed in New York, so the run day
+doesn't matter. Week-grid checks are desktop-only.
+
 ## Commands
 
 | Command                 | What it does                                           |

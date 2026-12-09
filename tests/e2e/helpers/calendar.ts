@@ -18,15 +18,30 @@ export function nextMonday(): string {
   return addDays(today, 7 - ((new Date(Date.parse(today)).getUTCDay() + 6) % 7));
 }
 
+/**
+ * Waits until first run has saved the browser zone (Tokyo), then opens Account settings; otherwise
+ * first run can land after (and undo) the test's choice. Polls the database, not the page: a reload
+ * drops first run's request while it waits behind the sync request, so on a slow machine it never goes out.
+ */
+export async function openAccountAfterFirstRun(page: Page, email: string) {
+  setupSupabaseEnv();
+  const name = email.split("@")[0]!; // the sign-up trigger's default name
+  await expect
+    .poll(
+      async () =>
+        (await adminClient().from("profiles").select("time_zone").eq("display_name", name).single())
+          .data?.time_zone,
+      { timeout: 30_000 },
+    )
+    .toBe("Asia/Tokyo");
+  await page.goto("/settings/account");
+}
+
 /** Signs in a new user, sets their profile zone to New York and returns their profile id. */
 export async function signInInNewYork(page: Page): Promise<string> {
   const email = await signIn(page);
-  // First run adopts the browser zone; wait for it, or it can land after (and undo) our choice.
+  await openAccountAfterFirstRun(page, email);
   const zone = page.getByLabel("Time zone");
-  await expect(async () => {
-    await page.goto("/settings/account");
-    await expect(zone).toHaveValue("Asia/Tokyo", { timeout: 1000 });
-  }).toPass();
   await zone.selectOption(ZONE);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();

@@ -55,6 +55,41 @@ export function findFreeSlot(input: {
   return null;
 }
 
+/** The first free half-hour slot on one local day, from `fromMinute` (and now, if today), or null. */
+export function findSlotOnDay(input: {
+  busy: readonly InstantRange[];
+  minutes: number;
+  date: LocalDate;
+  fromMinute: number;
+  now: Instant;
+  zone: TimeZoneId;
+}): Instant | null {
+  const { busy, minutes, date, fromMinute, now, zone } = input;
+  const nowMs = Date.parse(now);
+  const step = SLOT_WINDOW.stepMinutes * MINUTE_MS;
+  const earliestWall =
+    localDateAt(nowMs, zone) === date
+      ? Math.ceil((nowMs + zoneOffsetMs(nowMs, zone)) / step) * step
+      : -Infinity;
+  const [y = 0, mo = 0, d = 0] = date.split("-").map(Number);
+  for (
+    let minute = SLOT_WINDOW.startMinute;
+    minute + minutes <= SLOT_WINDOW.endMinute;
+    minute += SLOT_WINDOW.stepMinutes
+  ) {
+    if (minute < fromMinute) continue;
+    const wall = utcMs(y, mo, d, 0, 0, 0) + minute * MINUTE_MS;
+    if (wall < earliestWall) continue;
+    const start = wallTimeToInstant(date, minute, zone);
+    const startMs = Date.parse(start);
+    // A wall time in the spring-forward gap comes back shifted; skip it.
+    if (startMs + zoneOffsetMs(startMs, zone) !== wall) continue;
+    const slot = { start, end: canonicalInstant(startMs + minutes * MINUTE_MS) };
+    if (!busy.some((range) => rangesOverlap(slot, range))) return start;
+  }
+  return null;
+}
+
 /** Greedy: each item takes the first free slot, which is then busy for the items after it. */
 export function assignSlots<T>(
   items: readonly T[],

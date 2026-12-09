@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { requireActor } from "@/modules/shared/application";
+import type { EventEditRepository } from "@/modules/events/application/ports";
+import { requireActor, requireOwned } from "@/modules/shared/application";
 import type { Actor } from "@/modules/shared/application";
 import {
   DomainError,
@@ -142,9 +143,23 @@ export async function deleteTask(
   };
 }
 
-export async function undoTask(actor: Actor | null, input: unknown, deps: TaskDeps): Promise<void> {
-  const { userId } = requireActor(actor);
+export async function undoTask(
+  actor: Actor | null,
+  input: unknown,
+  deps: TaskDeps & { events: Pick<EventEditRepository, "get" | "remove"> },
+): Promise<void> {
+  const owner = requireActor(actor);
+  const { userId } = owner;
   const undo = parse(TaskUndoSchema, input, "undo");
+  if (undo.kind === "task_add_scheduled") {
+    const task = await load(userId, undo.taskId, deps);
+    if (task.source !== "orbit") throw invalid("This task can't be deleted");
+    const event = requireOwned(owner, await deps.events.get(undo.eventId));
+    if (event.taskId !== task.id) throw new DomainError("not_found", "Resource not found");
+    await deps.events.remove(userId, event.id);
+    // With its block gone, the task takes the task_delete path.
+    return undoTask(actor, { kind: "task_delete", taskId: task.id }, deps);
+  }
   if (undo.kind === "task_restore") {
     await checkArea(userId, undo.task.lifeAreaId, true, deps);
     try {

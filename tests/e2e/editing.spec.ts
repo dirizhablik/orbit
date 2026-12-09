@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import setupSupabaseEnv from "../integration/global-setup";
 import { adminClient } from "../integration/helpers";
-import { newYorkTime, openEditor } from "./helpers/calendar";
+import { newYorkTime, openAccountAfterFirstRun, openEditor } from "./helpers/calendar";
 import { calendarHydrated } from "./helpers/hydrated";
 import { signIn } from "./helpers/sign-in";
 
@@ -21,12 +21,8 @@ const dateIn = (zone: string, ms = Date.now()) =>
 /** Signs in a new user and sets their profile zone to New York through Account settings. */
 async function signInInNewYork(page: Page): Promise<string> {
   const email = await signIn(page);
-  // First run adopts the browser zone; wait for it, or it can land after (and undo) our choice.
+  await openAccountAfterFirstRun(page, email);
   const zone = page.getByLabel("Time zone");
-  await expect(async () => {
-    await page.goto("/settings/account");
-    await expect(zone).toHaveValue("Asia/Tokyo", { timeout: 1000 });
-  }).toPass();
   await zone.selectOption(ZONE);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();

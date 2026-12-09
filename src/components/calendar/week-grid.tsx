@@ -12,7 +12,7 @@ import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domai
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
-import { createDragStore, DragGhost } from "./drag-ghost";
+import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
 import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
@@ -155,6 +155,14 @@ export function WeekGrid({
               date={day.date}
               timelineStart={start}
               pxPerMinute={PX_PER_MINUTE}
+              compact
+            />
+            <AddGhost
+              date={day.date}
+              timelineStart={start}
+              pxPerMinute={PX_PER_MINUTE}
+              timeFormat={timeFormat}
+              areaColors={areaColors}
               compact
             />
             <NowLine

@@ -2,6 +2,9 @@
 
 import { type CSSProperties, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
+import { useEditor } from "@/components/editor/editor-provider";
+import { NO_AREA_COLOR } from "./color";
+import { clockOfMinute, type TimeFormat } from "./format";
 import type { LocalDate } from "@/modules/shared/domain";
 
 /** What a drag shows in flight: minutes of `date`'s column and their "2pm to 3:15pm" label. */
@@ -46,6 +49,12 @@ export function createDragStore(): DragStore {
 
 const none = () => null;
 
+/** Where minutes `start`..`end` sit in a column whose first minute is `timelineStart`. */
+const boxOf = (start: number, end: number, timelineStart: number, pxPerMinute: number) => ({
+  top: `${(start - timelineStart) * pxPerMinute}px`,
+  height: `${(end - start) * pxPerMinute}px`,
+});
+
 /** The outline of the range being dragged, drawn in its own day's column. */
 export function DragGhost({
   store,
@@ -77,13 +86,54 @@ export function DragGhost({
       style={
         {
           "--c": lift?.color,
-          top: `${(ghost.start - timelineStart) * pxPerMinute}px`,
-          height: `${(ghost.end - ghost.start) * pxPerMinute}px`,
+          ...boxOf(ghost.start, ghost.end, timelineStart, pxPerMinute),
         } as CSSProperties
       }
     >
       {lift && <span className="mr-1.5 font-medium">{lift.title || "(No title)"}</span>}
       {ghost.label}
+    </div>
+  );
+}
+
+/** Where the add bar's typed task would go: a dashed block in `date`'s column, above the others. */
+export function AddGhost({
+  date,
+  timelineStart,
+  pxPerMinute,
+  timeFormat,
+  areaColors,
+  compact = false,
+}: {
+  date: LocalDate;
+  timelineStart: number;
+  pxPerMinute: number;
+  timeFormat: TimeFormat;
+  areaColors: ReadonlyMap<string, string>;
+  compact?: boolean;
+}) {
+  const { proposal } = useEditor();
+  if (proposal?.date !== date) return null;
+  return (
+    <div
+      data-add-ghost=""
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute z-[5] truncate rounded-md border-[1.5px] border-dashed px-2 py-0.5 text-xs tabular-nums",
+        compact ? "inset-x-[3px]" : "inset-x-0",
+      )}
+      style={
+        {
+          "--c": (proposal.lifeAreaId && areaColors.get(proposal.lifeAreaId)) || NO_AREA_COLOR,
+          borderColor: "var(--c)",
+          background: "color-mix(in srgb, var(--c) 12%, transparent)",
+          color: "color-mix(in srgb, var(--c) 35%, #111)",
+          ...boxOf(proposal.start, proposal.end, timelineStart, pxPerMinute),
+        } as CSSProperties
+      }
+    >
+      <span className="mr-1.5 font-medium">{proposal.title}</span>
+      {clockOfMinute(proposal.start, timeFormat)} to {clockOfMinute(proposal.end, timeFormat)}
     </div>
   );
 }

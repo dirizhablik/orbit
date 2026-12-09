@@ -56,6 +56,8 @@ function fakeActions() {
       id: EV as never,
       undo: { kind: "delete" as const, eventId: EV },
     })),
+    addFromBar: vi.fn(),
+    previewAdd: vi.fn(),
   };
 }
 

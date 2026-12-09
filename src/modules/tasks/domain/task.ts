@@ -39,7 +39,7 @@ export type TaskBlock = z.infer<typeof TaskBlockSchema>;
 
 export const TaskTitleSchema = z.string().trim().min(1).max(500);
 
-const EstimateSchema = z.number().int().min(15).max(480).multipleOf(15);
+export const EstimateSchema = z.number().int().min(15).max(480).multipleOf(15);
 
 export const TaskSchema = z.object({
   id: TaskIdSchema,
@@ -105,7 +105,10 @@ export function byUrgency(a: Task, b: Task): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Add-bar defaults: a capitalized title, an area from its keywords, 30 minutes for quick asks. */
+/**
+ * Add-bar defaults: a capitalized title, an area from its keywords, 30 minutes for quick asks.
+ * Also the add bar reader's no-match path (`readAddText` runs what is left of the text through it).
+ */
 export function taskFromText(
   text: string,
   areas: readonly LifeArea[],
@@ -192,5 +195,11 @@ export const TaskUndoSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("task_delete"), taskId: TaskIdSchema }),
   z.strictObject({ kind: z.literal("task_restore"), task: RestorableTaskSchema }),
+  /** An add-bar task with its block: deletes the block, then the task. */
+  z.strictObject({
+    kind: z.literal("task_add_scheduled"),
+    taskId: TaskIdSchema,
+    eventId: EventIdSchema,
+  }),
 ]);
 export type TaskUndo = z.infer<typeof TaskUndoSchema>;
