@@ -108,6 +108,22 @@ describe("RepeatDialog", () => {
     expect(screen.getByLabelText("Occurrences")).toBeEnabled();
   });
 
+  it("Ends On starts at the rule's first date until a date is picked", async () => {
+    const { user } = setup(null);
+    expect(screen.getByLabelText("End date")).toHaveValue("2026-12-08");
+    // A Tuesday made Mon/Wed starts Wednesday.
+    await user.click(day("Tuesday"));
+    await user.click(day("Monday"));
+    await user.click(day("Wednesday"));
+    await user.click(screen.getByRole("radio", { name: "On" }));
+    expect(screen.getByLabelText("End date")).toHaveValue("2026-12-09");
+    expect(screen.queryByText("Must end on or after the start.")).toBeNull();
+    expect(done()).toBeEnabled();
+    // A cleared field is an error, not the default again.
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "" } });
+    expect(screen.getByText("Must end on or after the start.")).toBeInTheDocument();
+  });
+
   it("Done returns monthly on the last Tuesday after 5 occurrences, in the schema's key order", async () => {
     const { onDone, user } = setup(null, LAST_TUE);
     await user.selectOptions(unit(), "month");

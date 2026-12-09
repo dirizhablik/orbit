@@ -108,22 +108,16 @@ function RepeatForm({
     ),
   );
   const [endKind, setEndKind] = useState<RuleEnd["kind"]>(rule?.end.kind ?? "never");
-  const [until, setUntil] = useState<string>(
-    (rule?.end.kind === "until" && LocalDateSchema.safeParse(rule.end.until).data) || start,
+  // null until a date is picked: the field then shows the rule's first date.
+  const [until, setUntil] = useState<string | null>(
+    (rule?.end.kind === "until" && LocalDateSchema.safeParse(rule.end.until).data) || null,
   );
   const [count, setCount] = useState(String(rule?.end.kind === "count" ? rule.end.count : 13));
 
   const interval = wholeUpTo(every, 999);
   const times = wholeUpTo(count, 5000);
-  const untilDate = LocalDateSchema.safeParse(until).data;
-  // Keys in the schema's order, so a rule compared as JSON reads the same as a stored one.
-  const end: RuleEnd =
-    endKind === "until" && untilDate
-      ? { kind: "until", until: untilDate }
-      : endKind === "count" && times
-        ? { kind: "count", count: times }
-        : { kind: "never" };
-  const built: RepeatRule | null = !interval
+  const never = { kind: "never" } as const;
+  const pattern: RepeatRule | null = !interval
     ? null
     : freq === "weekly"
       ? days.length === 0
@@ -133,13 +127,23 @@ function RepeatForm({
             interval,
             days: WEEKDAYS.filter((d) => days.includes(d)),
             weekStart: rule?.freq === "weekly" ? rule.weekStart : weekStart,
-            end,
+            end: never,
           }
       : freq === "monthly"
-        ? { freq, interval, on: monthly[onIndex]!.on, end }
-        : { freq, interval, end };
+        ? { freq, interval, on: monthly[onIndex]!.on, end: never }
+        : { freq, interval, end: never };
   // The end is checked against the first date the rule really makes: Mon/Wed from a Tuesday starts Wednesday.
-  const firstDate = (built && firstRuleDate(built, start, start)) ?? start;
+  const firstDate = (pattern && firstRuleDate(pattern, start, start)) ?? start;
+  const untilText = until ?? firstDate;
+  const untilDate = LocalDateSchema.safeParse(untilText).data;
+  const end: RuleEnd =
+    endKind === "until" && untilDate
+      ? { kind: "until", until: untilDate }
+      : endKind === "count" && times
+        ? { kind: "count", count: times }
+        : never;
+  // `end` last, in the schema's key order, so a rule compared as JSON reads the same as a stored one.
+  const built: RepeatRule | null = pattern && { ...pattern, end };
   const errors = {
     interval: interval === null,
     days: freq === "weekly" && days.length === 0,
@@ -261,7 +265,7 @@ function RepeatForm({
             type="date"
             aria-label="End date"
             disabled={endKind !== "until"}
-            value={until}
+            value={untilText}
             onChange={(e) => setUntil(e.target.value)}
             className={INPUT}
             {...invalid(errors.until, ids.untilError)}
