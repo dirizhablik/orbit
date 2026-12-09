@@ -118,6 +118,8 @@ on/off, export, delete account).
 **Add bar + Ask Orbit**
 - Add bar parses "gym sunday 10am 1h", "reply to dance captain", questions ("what should I do with
   my free time?") and shows a live preview of where it will go before Enter.
+  The preview also draws the proposed block on the calendar when its day is shown. A typed time
+  that overlaps an event is scheduled anyway, with an "Overlaps …" warning. (Amended by the Stage 4b spec §7.)
 - Ask Orbit answers with actions the student can apply in one tap (free-time picker: 3 options for a
   slot and mood, each with a reason, plus what doesn't fit and why).
 - With an API key and Ask Orbit on: LLM understands free-form text. Without: rules-based parser and
@@ -293,6 +295,7 @@ after the developer approves it. Each stage gets its own plan (superpowers:writi
    motion. *Usable:* Orbit replaces Google Calendar for looking at your week.
 4. **Tasks and Inbox.** Tasks, Not scheduled yet, Due from Canvas, Inbox with suggested slots,
    drag/Schedule, rules-based add bar with live preview. *Usable:* plan your week in Orbit.
+   (Amended by the Stage 4b spec §7: the add bar creates tasks only; plain events from it are not in v1's Stage 4.)
 5. **Autopilot and notices.** Routine and Places settings, `planBasics`, overrides, From Orbit
    notices, Slipping. *Usable:* meals and leave times show up and move by themselves.
 6. **Ask Orbit, Areas, Me.** Free-time picker, LLM adapter behind the switch (lights up when a key
