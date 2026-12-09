@@ -20,7 +20,6 @@ const PAGE = 1000;
 /** Ids per `in.(…)` filter, keeping the request URL well under proxy limits. */
 const CHUNK = 100;
 const DAY_MS = 86_400_000;
-const ON_CONFLICT = "owner_id,calendar_source_id,external_id";
 
 type Result<T> = { data: T[] | null; error: { code: string } | null };
 
@@ -65,12 +64,11 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
   ): Promise<number> {
     const unique = lastPerExternalId(drafts);
     if (unique.length === 0) return 0;
-    const { count, error } = await this.db.from("tasks").upsert(
-      unique.map((draft) => taskToRow(ownerId, source, draft)),
-      { onConflict: ON_CONFLICT, count: "exact" },
-    );
+    const { data, error } = await this.db.rpc("upsert_synced_tasks", {
+      p_rows: unique.map((draft) => taskToRow(ownerId, source, draft)),
+    });
     if (error) throw new DomainError("storage_failed", `tasks upsert failed: ${error.code}`);
-    return count ?? unique.length;
+    return data ?? unique.length;
   }
 
   /** "Upcoming" matches the fake: due at/after `now`, or on/after its UTC date. */

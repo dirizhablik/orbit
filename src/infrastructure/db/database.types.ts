@@ -85,14 +85,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                    "area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"task_id": string | null,"time_zone": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -100,6 +100,12 @@ isOneToOne: false
       columns: ["owner_id","life_area_id"]
 isOneToOne: false
       referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "events_owner_id_task_id_fkey"
+      columns: ["owner_id","task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
       referencedColumns: ["owner_id","id"]
     },{
       foreignKeyName: "events_recurring_event_fkey"
@@ -165,14 +171,14 @@ isOneToOne: false
                   ]
                 },"tasks": {
                   Row: {
-                    "calendar_source_id": string | null,"completed_at": string | null,"created_at": string,"due_at": string | null,"due_date": string | null,"due_time_zone": string | null,"external_id": string | null,"id": string,"life_area_id": string | null,"owner_id": string,"source": string,"status": string,"title": string,"updated_at": string
+                    "calendar_source_id": string | null,"completed_at": string | null,"created_at": string,"due_at": string | null,"due_date": string | null,"due_time_zone": string | null,"estimate_minutes": number | null,"external_id": string | null,"id": string,"life_area_id": string | null,"owner_id": string,"source": string,"status": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_source_id"?: string | null,"completed_at"?: string | null,"created_at"?: string,"due_at"?: string | null,"due_date"?: string | null,"due_time_zone"?: string | null,"external_id"?: string | null,"id"?: string,"life_area_id"?: string | null,"owner_id": string,"source": string,"status"?: string,"title": string,"updated_at"?: string
+                    "calendar_source_id"?: string | null,"completed_at"?: string | null,"created_at"?: string,"due_at"?: string | null,"due_date"?: string | null,"due_time_zone"?: string | null,"estimate_minutes"?: number | null,"external_id"?: string | null,"id"?: string,"life_area_id"?: string | null,"owner_id": string,"source": string,"status"?: string,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "calendar_source_id"?: string | null,"completed_at"?: string | null,"created_at"?: string,"due_at"?: string | null,"due_date"?: string | null,"due_time_zone"?: string | null,"external_id"?: string | null,"id"?: string,"life_area_id"?: string | null,"owner_id"?: string,"source"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                    "calendar_source_id"?: string | null,"completed_at"?: string | null,"created_at"?: string,"due_at"?: string | null,"due_date"?: string | null,"due_time_zone"?: string | null,"estimate_minutes"?: number | null,"external_id"?: string | null,"id"?: string,"life_area_id"?: string | null,"owner_id"?: string,"source"?: string,"status"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -203,6 +209,9 @@ isOneToOne: false
                            },
 "restore_event":
 { Args: { "p_event": Json,"p_import_id": string }; Returns: undefined
+                           },
+"upsert_synced_tasks":
+{ Args: { "p_rows": Json }; Returns: number
                            }
           }
           Enums: {
