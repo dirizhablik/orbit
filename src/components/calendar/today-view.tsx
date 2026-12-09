@@ -89,8 +89,8 @@ export function TodayView({
 
   return (
     <NowProvider now={now}>
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3">
+      <div className="grid gap-8 lg:h-full lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
           <CalendarHeader
             title={formatDayTitle(date)}
             meta={
@@ -121,7 +121,7 @@ export function TodayView({
             dropTarget={dropTarget}
           />
         </div>
-        <aside className="flex min-w-0 flex-col gap-6 lg:pt-14">
+        <aside className="flex min-w-0 flex-col gap-6 lg:-mx-1 lg:min-h-0 lg:overflow-y-auto lg:px-1 lg:pt-14 lg:pb-6">
           <DropTargetContext.Provider value={dropTarget}>
             <SelectedEventPanel areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
             <NotScheduledList

@@ -132,3 +132,35 @@ test.describe("Due from Canvas", () => {
     await expect(row).toContainText("Working on it ");
   });
 });
+
+test.describe("Today's layout", () => {
+  test.use({ timezoneId: "Asia/Tokyo", viewport: { width: 1440, height: 900 } });
+
+  test("the timeline fills the page height and a long side column scrolls on its own", async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-chromium", "the two-column layout is desktop");
+    const owner = await signInInNewYork(page);
+    const rows = Array.from({ length: 14 }, (_, i) => ({
+      owner_id: owner,
+      title: `Layout task ${i + 1}`,
+      status: "todo",
+      source: "orbit",
+    }));
+    expect((await adminClient().from("tasks").insert(rows)).error).toBeNull();
+
+    await page.goto("/");
+    await calendarHydrated(page);
+    await expect(page.getByText("Layout task 14")).toBeAttached();
+    const box = (await timeline(page).boundingBox())!;
+    const addBar = (await page.getByLabel("Add something or ask Orbit").boundingBox())!;
+    // The timeline runs down to just above the add bar, and the page itself doesn't scroll.
+    expect(addBar.y - (box.y + box.height)).toBeLessThan(40);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1),
+    ).toBe(true);
+    const side = page.locator("aside").filter({ hasText: "Not scheduled yet" });
+    expect(await side.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("today-layout.png") });
+  });
+});

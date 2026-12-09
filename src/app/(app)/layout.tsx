@@ -62,7 +62,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (!(await isSignedIn())) redirect("/sign-in");
   const { weekStartsOn } = (await loadProfileOrSignIn()).preferences;
   return (
-    <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col">
+    <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col lg:h-dvh">
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
@@ -76,7 +76,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <main
           id="main"
           tabIndex={-1}
-          className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px]"
+          className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px] lg:min-h-0 lg:overflow-y-auto"
         >
           {children}
         </main>

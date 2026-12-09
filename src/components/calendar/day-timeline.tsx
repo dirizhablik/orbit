@@ -108,7 +108,7 @@ export function DayTimeline({
       ref={scroller}
       // Focusable so keyboard users can scroll an empty day (no blocks to tab to).
       tabIndex={0}
-      className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-y-auto rounded-[10px] border bg-card"
+      className="max-h-[calc(100dvh-15rem)] min-h-80 overflow-y-auto rounded-[10px] border bg-card lg:max-h-none lg:flex-1"
     >
       {empty && (
         <p className="pointer-events-none sticky top-3 z-[2] -mb-5 h-5 text-center text-sm text-muted-foreground">
