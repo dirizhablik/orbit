@@ -240,6 +240,12 @@ describe("getTaskList", () => {
     expect(list.slots[T1]).toBeUndefined();
     expect(list.slots[T2]).toBe("2026-12-09T15:00:00Z"); // 10:00 EST, now
   });
+
+  it("still gives a past-due Orbit task a slot: the Inbox shows it", async () => {
+    seed({ id: T1, due: { kind: "date", date: "2026-11-09" as never, timeZone: NY } });
+    const list = await getTaskList(actor, NOW, deps);
+    expect(list.slots[T1]).toBe("2026-12-09T15:00:00Z");
+  });
 });
 
 describe("countInbox", () => {

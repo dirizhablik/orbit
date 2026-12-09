@@ -62,6 +62,16 @@ describe("pastDue", () => {
     expect(on("2026-12-10")).toBe(false);
     expect(on("2026-12-09")).toBe(true);
   });
+  it("ends a date due at the next local midnight, on a DST day and in another zone", () => {
+    // 2026-03-08 is 23 hours in New York: its day ends at 2026-03-09 04:00Z (EDT midnight).
+    const spring = makeTask({ due: { kind: "date", date: "2026-03-08" as never, timeZone: ny } });
+    expect(pastDue(spring, instant("2026-03-09T03:59:00Z"))).toBe(false);
+    expect(pastDue(spring, instant("2026-03-09T04:00:00Z"))).toBe(true);
+    const tokyo = zone("Asia/Tokyo");
+    const due = makeTask({ due: { kind: "date", date: "2026-12-10" as never, timeZone: tokyo } });
+    expect(pastDue(due, instant("2026-12-10T14:59:00Z"))).toBe(false); // 23:59 in Tokyo
+    expect(pastDue(due, instant("2026-12-10T15:00:00Z"))).toBe(true);
+  });
   it("is past from an instant due's exact time, and never without a due", () => {
     const at = (iso: string) =>
       pastDue(makeTask({ due: { kind: "instant", at: instant(iso) } }), now);
