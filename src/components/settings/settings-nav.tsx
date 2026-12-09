@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { cn } from "@/lib/utils";
 
 const SECTIONS = [
+  { href: "/settings/routine", label: "Routine" },
   { href: "/settings/account", label: "Account" },
   { href: "/settings/connections", label: "Connections" },
   { href: "/settings/privacy", label: "Data and privacy" },

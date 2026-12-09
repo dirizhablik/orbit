@@ -1,0 +1,64 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
+
+const saveRoutineAction = vi.fn(async (_: unknown) => ({ ok: true as const, savedAt: 1 }));
+vi.mock("@/app/(app)/settings/routine-action", () => ({
+  saveRoutineAction: (input: unknown) => saveRoutineAction(input),
+}));
+
+import { RoutineForm } from "@/components/settings/routine-form";
+
+describe("RoutineForm", () => {
+  it("shows the lede, groups, rows and hints", () => {
+    render(<RoutineForm routine={DEFAULT_ROUTINE} />);
+    expect(
+      screen.getByText(
+        "Orbit plans meals, walks and sleep around your calendar from these. Change anything and the rest of the week re-plans.",
+      ),
+    ).toBeInTheDocument();
+    for (const t of ["Meals", "Sleep and energy"]) expect(screen.getByText(t)).toBeInTheDocument();
+    for (const hint of [
+      "Orbit tells you when a plan would push a meal out.",
+      "Orbit keeps the hour before free to wind down.",
+      "Orbit won't plan breakfast earlier.",
+      "Orbit won't plan studying or calls later than this.",
+    ]) {
+      expect(screen.getByText(hint)).toBeInTheDocument();
+    }
+    for (const label of [
+      "Breakfast",
+      "Lunch",
+      "Dinner",
+      "In bed by",
+      "Up at",
+      "No heavy work after",
+    ]) {
+      expect(screen.getByLabelText(label)).toHaveAttribute("step", "900");
+    }
+    expect(screen.getByRole("switch", { name: "Protect meals" })).toBeChecked();
+    expect(screen.getByLabelText("Lunch")).toHaveValue("12:30");
+    expect(screen.getByLabelText("In bed by")).toHaveValue("00:00");
+  });
+
+  it("saves on change with the new minute", async () => {
+    render(<RoutineForm routine={DEFAULT_ROUTINE} />);
+    fireEvent.change(screen.getByLabelText("Lunch"), { target: { value: "13:00" } });
+    await waitFor(() =>
+      expect(saveRoutineAction).toHaveBeenLastCalledWith({
+        ...DEFAULT_ROUTINE,
+        meals: { ...DEFAULT_ROUTINE.meals, lunch: 780 },
+      }),
+    );
+  });
+
+  it("saves the Protect meals switch", async () => {
+    saveRoutineAction.mockClear();
+    render(<RoutineForm routine={DEFAULT_ROUTINE} />);
+    await userEvent.click(screen.getByRole("switch", { name: "Protect meals" }));
+    await waitFor(() =>
+      expect(saveRoutineAction).toHaveBeenCalledWith({ ...DEFAULT_ROUTINE, protectMeals: false }),
+    );
+  });
+});

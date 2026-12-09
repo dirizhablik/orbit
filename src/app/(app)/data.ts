@@ -5,6 +5,7 @@ import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
+import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
@@ -21,6 +22,7 @@ import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
+import { getRoutine } from "@/modules/basics/application";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
 import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
@@ -41,6 +43,7 @@ export async function deps() {
     events: new SupabaseEventRepository(db),
     imports: new SupabaseImportRepository(db),
     tasks: new SupabaseTaskRepository(db),
+    basics: new SupabaseBasicsRepository(db),
   };
 }
 
@@ -93,6 +96,10 @@ export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDep
     areas: new SupabaseLifeAreaRepository(db),
     profiles: new SupabaseProfileRepository(db),
   };
+}
+
+export async function loadRoutine() {
+  return getRoutine(await getActor(), await deps());
 }
 
 export async function loadProfile() {
