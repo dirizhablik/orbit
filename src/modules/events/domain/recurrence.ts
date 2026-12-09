@@ -452,7 +452,7 @@ function nthWeekday(
   return calendarDay(y, m, last.getUTCDate() - ((last.getUTCDay() - target + 7) % 7));
 }
 
-const DAY_NAMES: Record<Weekday, string> = {
+export const DAY_NAMES: Record<Weekday, string> = {
   MO: "Monday",
   TU: "Tuesday",
   WE: "Wednesday",
@@ -461,7 +461,7 @@ const DAY_NAMES: Record<Weekday, string> = {
   SA: "Saturday",
   SU: "Sunday",
 };
-const MONTH_NAMES = [
+export const MONTH_NAMES = [
   "January",
   "February",
   "March",
@@ -475,7 +475,7 @@ const MONTH_NAMES = [
   "November",
   "December",
 ];
-const ORDINALS = { 1: "first", 2: "second", 3: "third", 4: "fourth", [-1]: "last" } as const;
+export const ORDINALS = { 1: "first", 2: "second", 3: "third", 4: "fourth", [-1]: "last" } as const;
 
 /** The rule as a sentence ("Weekly on Monday and Wednesday, 10 times"). Built by hand: no machine-zone Intl. */
 export function describeRule(rule: RepeatRule, start: EventTiming, zone: TimeZoneId): string {
