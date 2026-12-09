@@ -48,20 +48,18 @@ onboarding. They are not imposed.
 
 ### Task (`tasks`)
 
-| Field                               | Notes                                                                                                                                                     |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`, `notes?`                   |                                                                                                                                                           |
-| `status`                            | `todo`, `in_progress`, `blocked`, `done`, `cancelled`                                                                                                     |
-| `priority`                          | 1–5                                                                                                                                                       |
-| `deadline?`                         | `{kind:"instant", at}` or `{kind:"date", date, timeZone}`. A deadline is when the task is due, not when work is scheduled.                                |
-| `estimatedMinutes?`, `spentMinutes` | Remaining effort is derived (`remainingMinutes`), never stored.                                                                                           |
-| `lifeAreaId?`                       |                                                                                                                                                           |
-| `parentTaskId?`                     | One level of subtasks only. Self-parenting is rejected by the schema; "the parent has no parent" needs the parent record, so the M2 use case enforces it. |
-| `completedAt?`                      | Set when entering `done`, cleared when leaving it (`transitionTask`).                                                                                     |
+| Field                                        | Notes                                                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `title`                                      | 1–500 characters when the user writes it (`TaskTitleSchema`); Canvas sync stores the assignment's title             |
+| `lifeAreaId?`                                | A Canvas task with none resolves its calendar's default area (`taskAreaId`)                                         |
+| `estimateMinutes?`                           | 15–480 in 15-minute steps; null means 60 (`taskLength`). The add bar sets 30 for `call`, `email`, `text` or `reply` |
+| `due?`                                       | `{kind:"instant", at}` or `{kind:"date", date, timeZone}`. When the task is due, not when work is scheduled         |
+| `status`, `completedAt?`                     | `todo`, `in_progress`, `blocked`, `done`, `cancelled`; `done` and `cancelled` are closed                            |
+| `source`, `calendarSourceId?`, `externalId?` | `orbit` or `canvas`; a Canvas task keeps its feed and Canvas id                                                     |
+| `block?`                                     | Read-only: the event linked by `events.task_id` (`eventId`, `start`, `end`)                                         |
 
-**Allowed status transitions:** `todo → in_progress | blocked | done | cancelled`;
-`in_progress → todo | blocked | done | cancelled`; `blocked → todo | in_progress | cancelled`;
-`done → todo`; `cancelled → todo`.
+"Needs a time" is derived, not stored: an open task with no block, or whose block has ended
+(missed, "Was planned …"). The Inbox, Today's "Not scheduled yet" and Week's tray list these.
 
 ### StoredEvent (`events`)
 
@@ -77,6 +75,7 @@ Every event is Orbit's own, whatever imported it (`stored-event.ts`).
 | `recurringEventId?`            | Exceptions only: the series this row overrides                                                                                       |
 | `originalStart?`               | Exceptions only: the occurrence replaced; an instant for timed, a date for all-day                                                   |
 | `lifeAreaId?`, `areaSetByUser` |                                                                                                                                      |
+| `taskId?`                      | The task this event is the block of (at most one block per task)                                                                     |
 
 Helper: `eventInstantRange(timing, viewerZone)`, which resolves all-day dates at local midnight in
 the viewer's zone. Imported events are ordinary Orbit events; sync never changes them after the first import.
@@ -126,7 +125,7 @@ user 1─* life_area
 
 life_area 1─* task / event / goal / routine / protected_time   (all optional links)
 goal 1─* routine
-task 1─* task (one level of subtasks)
+task 1─0..1 event (its block: events.task_id)
 calendar_connection 1─* event (source.provider = google)
 ```
 
@@ -205,13 +204,31 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   Design decision: a series Undo sends back writes the client holds, so the function trusts a
   write list only within the caller's own data: the owner filter, the composite foreign keys
   (`owner_id` with the series and the life area) and the check constraints bound what it can do.
-- `tasks`: Canvas assignments now, own tasks later. `source` `orbit | canvas`; due is nothing, an
-  instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
+- `tasks`: Canvas assignments and the user's own tasks. `source` `orbit | canvas`; due is nothing,
+  an instant (`due_at`), or a local date with its zone (`due_date` + `due_time_zone`); `status`,
   `completed_at`, `life_area_id`, and the same source consistency rule as `events`.
 - Disconnecting revokes Google access (best effort), then deletes the connection; its secret, its
   calendar sources and its Canvas due items (tasks) go with it. Imported events stay, and so do
   their `imports` rows (`calendar_source_id` set to null), so reconnecting imports nothing twice.
   Deleting the account cascades from `auth.users`.
+
+**Migrated (Stage 4a)**, in `supabase/migrations/20261211000000_tasks_inbox.sql`:
+
+- `tasks.estimate_minutes` (null, or 15–480 and a multiple of 15) and `unique (owner_id, id)`, the
+  target of the link below.
+- `events.task_id`: the block of a task. Composite FK
+  `(owner_id, task_id) → tasks(owner_id, id) on delete set null (task_id)`, so deleting a task
+  keeps its block as a plain event; the unique partial index `events_task_id`
+  (`where task_id is not null`) allows one block per task. `restore_event` carries `task_id` back
+  on Undo.
+- Column-level update grants on `tasks`: `authenticated` may update only `title`, `life_area_id`,
+  `estimate_minutes`, `due_at`, `due_date`, `due_time_zone`, `status` and `completed_at`, never
+  `source`, `external_id`, `calendar_source_id` or `owner_id`.
+- `upsert_synced_tasks(p_rows)`: Canvas sync's upsert, on conflict
+  `(owner_id, calendar_source_id, external_id)`. It updates only the title and due columns, so a
+  user's estimate, status and area survive a re-sync (PostgREST's upsert would set every column,
+  which the grants refuse). Owner is `auth.uid()`; returns the row count. Security invoker,
+  `authenticated` only.
 
 **Later stages** implement the remaining tables below. Rules for every user-owned table:
 
@@ -231,7 +248,6 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `profiles`             | `id uuid pk references auth.users on delete cascade`, `time_zone text`, `preferences jsonb`, `onboarding_status` check                                                                                                                                                     | pk                                               |
 | `life_areas`           | `kind` check, `color` check `~ '^#[0-9a-fA-F]{6}$'`, `weight` check 0–10, `archived_at`                                                                                                                                                                                    | `(owner_id, sort_order)`                         |
-| `tasks`                | `status` check, `priority` 1–5, `deadline_at timestamptz` / `deadline_date date` + `deadline_tz` (exactly one kind), `estimated_minutes`, `spent_minutes >= 0`, `parent_task_id`                                                                                           | `(owner_id, status, deadline_at)`                |
 | `events`               | `timing_kind` check; `start_at`/`end_at`/`time_zone` or `start_date`/`end_date`; check `start < end`; `recurrence text` (one RRULE line); `recurring_event_id` + original start for exceptions; `area_set_by_user`; no provider columns (imports are tracked in `imports`) | `(owner_id, start_at)`, `(owner_id, start_date)` |
 | `goals`                | `status` check, `measure_*` columns with checks                                                                                                                                                                                                                            | `(owner_id, status)`                             |
 | `routines`             | `cadence jsonb` validated by the app, `duration_minutes > 0`                                                                                                                                                                                                               | `(owner_id, active)`                             |

@@ -64,8 +64,8 @@ test("connecting the Canvas fixture shows its items on Today and Week", async ({
       .getByRole("button", { name: new RegExp(`^${escape(EVENT_TODAY)}, 3pm to 4:15pm`) }),
   ).toBeVisible();
   const due = page.getByRole("region", { name: "Due from Canvas" });
-  await expect(due.getByRole("button").filter({ hasText: DUE_TODAY })).toContainText("11:59pm");
-  await expect(due.getByRole("button").filter({ hasText: DUE_LATER })).toBeVisible();
+  await expect(due.getByRole("listitem").filter({ hasText: DUE_TODAY })).toContainText("11:59pm");
+  await expect(due.getByRole("listitem").filter({ hasText: DUE_LATER })).toBeVisible();
 
   await page.goto("/week");
   await expect(
