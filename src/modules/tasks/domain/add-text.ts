@@ -55,7 +55,7 @@ const WEEKDAYS = "montuewedthufrisatsun";
 const MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
 const DAY =
   "(?:\\b(?<rel>today|tomorrow)\\b" +
-  `|(?:(?<!:)\\b(?<pt>(?<ph>1[01]|0?[1-9])(?::(?<pmin>${MM}))?)\\s+)?\\b(?<tonight>tonight)(?:\\s+(?:at\\s+)?(?<tt>(?<th>1[01]|0?[1-9])(?::(?<tm>${MM}))?(?:\\s*pm)?)(?![:\\d]|\\s*am\\b|\\s*(?:pm\\s*)?(?:-|–|to\\b)))?\\b` +
+  `|\\b(?<tonight>tonight)(?:\\s+(?:at\\s+)?(?<tt>(?<th>1[01]|0?[1-9])(?::(?<tm>${MM}))?(?:\\s*pm)?)(?![:\\d]|\\s*am\\b|\\s*(?:pm\\s*)?(?:-|–|to\\b)))?\\b` +
   "|(?<!\\bevery\\s+)\\b(?:this\\s+|(?<next>next\\s+))?(?<wd>mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\\b" +
   "|\\b(?<mon>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s+(?<md>[0-3]?\\d)(?:st|nd|rd|th)?\\b(?!\\s*(?:am|pm)\\b|:)" +
   "|(?<![\\d/])(?<nm>1[0-2]|0?[1-9])\\/(?<nd>[0-3]?\\d)(?![\\d/]|\\s*(?:h|hrs?|hours?|m|mins?|minutes?)\\b))";
@@ -110,9 +110,7 @@ function timeOf(g: Groups, evening = false): { minute: number; length?: number }
     const pm = h < 12 && (evening || h <= 7); // 1–7 pm, 8–11 am, 12 noon; any hour tonight is pm
     return { minute: (pm ? h + 12 : h) * 60 + num(g.bm) };
   }
-  // "tonight 9" and "9 tonight" are 9pm
-  if ((g.th ?? g.ph) !== undefined)
-    return { minute: (num(g.th ?? g.ph) + 12) * 60 + num(g.tm ?? g.pmin) };
+  if (g.th !== undefined) return { minute: (num(g.th) + 12) * 60 + num(g.tm) }; // "tonight 9" is 9pm
   return null;
 }
 
@@ -200,9 +198,8 @@ export function readAddText(
     matched.day = dayMatch.cut();
   }
 
-  const tonightTime = dayGroups?.tt ?? dayGroups?.pt;
-  let time = tonightTime !== undefined ? timeOf(dayGroups!) : null;
-  if (time !== null) matched.time = tonightTime;
+  let time = dayGroups?.tt !== undefined ? timeOf(dayGroups) : null;
+  if (time !== null) matched.time = dayGroups?.tt;
   else {
     const timeMatch = find(TIME_RE);
     time = timeMatch && timeOf(timeMatch.g, dayGroups?.tonight !== undefined);

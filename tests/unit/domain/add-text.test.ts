@@ -54,8 +54,13 @@ describe("readAddText", () => {
     ["party tonight at 9", { title: "Party", day: "2026-12-09", minute: 1260 }],
     ["tonight 9:30 movie", { title: "Movie", day: "2026-12-09", minute: 1290 }],
     ["gym 7am-9", { title: "Gym", day: "2026-12-10", minute: 420, minutes: 120 }],
-    ["dinner 7 tonight", { title: "Dinner", day: "2026-12-09", minute: 1140, searchFrom: null }],
-    ["read 9 tonight", { title: "Read", day: "2026-12-09", minute: 1260 }],
+    // A number before "tonight" stays in the title: "chapter 9 tonight" is not 9pm.
+    ["dinner 7 tonight", { title: "Dinner 7", day: "2026-12-09", minute: null, searchFrom: 1080 }],
+    [
+      "read chapter 9 tonight",
+      { title: "Read chapter 9", day: "2026-12-09", minute: null, searchFrom: 1080 },
+    ],
+    ["week 3 tonight", { title: "Week 3", day: "2026-12-09", minute: null, searchFrom: 1080 }],
     ["read 1/2h", { title: "Read 1/2h", day: null, minute: null, minutes: 60 }],
     ["gym this sunday", { title: "Gym", day: "2026-12-13" }],
   ])("%s", (text, expected) => {
