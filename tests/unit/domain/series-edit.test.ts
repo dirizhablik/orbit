@@ -706,6 +706,49 @@ describe("planSeriesEdit, All events", () => {
     ]);
   });
 
+  it("a moved exception dragged back onto the rule's day keeps the anchor and the exceptions", () => {
+    // Rent on day 8: Jan 8 was moved to Jan 9, then dragged back to Jan 8.
+    const january = exception(
+      rent,
+      "2027-01-08T14:00:00Z",
+      timed("2027-01-09T14:00:00Z", "2027-01-09T15:00:00Z"),
+    );
+    const march = exception(
+      rent,
+      "2027-03-08T14:00:00Z",
+      timed("2027-03-08T14:00:00Z", "2027-03-08T15:00:00Z"),
+      { notes: "Late" },
+    );
+    const writes = plan(rent, [january, march], "2027-01-08T14:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2027-01-08T14:00:00Z", "2027-01-08T15:00:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "update",
+        id: january.id,
+        fields: { timing: timed("2027-01-08T14:00:00Z", "2027-01-08T15:00:00Z") },
+      },
+    ]);
+  });
+
+  it("a moved exception dragged to another day swaps its own rule weekday", () => {
+    // Wednesday Dec 9, shown on Thursday, dragged to Friday: Mon/Wed/Fri becomes Mon/Fri.
+    const wednesday = exception(
+      klass,
+      "2026-12-09T15:00:00Z",
+      timed("2026-12-10T15:00:00Z", "2026-12-10T16:00:00Z"),
+    );
+    const writes = plan(klass, [wednesday], "2026-12-09T15:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-11T15:00:00Z", "2026-12-11T16:00:00Z") },
+    });
+    expect(writes).toEqual([
+      { op: "update", id: klass.id, fields: { rule: weekly(["MO", "FR"]) } },
+      { op: "delete", id: wednesday.id },
+    ]);
+  });
+
   it("a daily day move re-keys exceptions on adjacent days onto each other's dates", () => {
     const dec9 = exception(
       sleep,
@@ -918,6 +961,57 @@ describe("planSeriesEdit, This and following", () => {
     expect(occurrences({ timing: at10, rule: daily }, nov5, ny)[0]?.timing).toEqual(
       timed("2026-11-05T15:00:00Z", "2026-11-05T16:00:00Z"), // 10am EST
     );
+  });
+
+  it("a moved exception dragged to a day in the rule merges its own weekday", () => {
+    const wednesday = exception(
+      klass,
+      "2026-12-09T15:00:00Z",
+      timed("2026-12-10T15:00:00Z", "2026-12-10T16:00:00Z"), // shown Thursday
+      { location: "Lab 1" },
+    );
+    const writes = follow(klass, [wednesday], "2026-12-09T15:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-11T15:00:00Z", "2026-12-11T16:00:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(klass, {
+          location: "Lab 1",
+          timing: timed("2026-12-11T15:00:00Z", "2026-12-11T16:00:00Z"),
+          rule: weekly(["MO", "FR"]),
+        }),
+      },
+      {
+        op: "update",
+        id: klass.id,
+        fields: { rule: { ...weekly(["MO", "WE", "FR"]), end: until("2026-12-09T04:59:59Z") } },
+      },
+      { op: "delete", id: wednesday.id },
+    ]);
+  });
+
+  it("a merge into the next week starts the new series at its next date, losing none", () => {
+    // Mon/Wed/Fri, Wed Dec 9 dragged to Mon Dec 14: Mon/Fri from Fri Dec 11.
+    const writes = follow(klass, [], "2026-12-09T15:00:00Z", {
+      kind: "update",
+      fields: { timing: timed("2026-12-14T15:00:00Z", "2026-12-14T16:00:00Z") },
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(klass, {
+          timing: timed("2026-12-11T15:00:00Z", "2026-12-11T16:00:00Z"),
+          rule: weekly(["MO", "FR"]),
+        }),
+      },
+      {
+        op: "update",
+        id: klass.id,
+        fields: { rule: { ...weekly(["MO", "WE", "FR"]), end: until("2026-12-09T04:59:59Z") } },
+      },
+    ]);
   });
 
   it("delete following sets UNTIL and deletes the exceptions from the cut", () => {

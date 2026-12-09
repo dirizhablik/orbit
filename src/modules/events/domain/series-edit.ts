@@ -83,8 +83,16 @@ export function planSeriesEdit(edit: SeriesEdit): SeriesWrite[] {
   const { timing, given, shared } = splitChange(change.fields);
   if (!timing && !given) return [series, ...exceptions].flatMap((r) => update(r.id, shared));
 
-  const { from } = chosenRow(exceptions, chosen, oldZone);
-  const next = reshape(series.timing, rule, from, timing ?? chosen.timing, given, false);
+  const { shown } = chosenRow(exceptions, chosen, oldZone);
+  const next = reshape(
+    series.timing,
+    rule,
+    chosenDate,
+    shown,
+    timing ?? chosen.timing,
+    given,
+    false,
+  );
   const seriesFields: SeriesFields = { ...shared };
   if (!sameTiming(next.timing, series.timing)) seriesFields.timing = next.timing;
   if (formatRule(next.rule) !== formatRule(rule)) seriesFields.rule = next.rule;
@@ -140,9 +148,9 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
   }
 
   const { timing, given, shared } = splitChange(change.fields);
-  const { own, from } = chosenRow(exceptions, chosen, oldZone);
+  const { own, shown } = chosenRow(exceptions, chosen, oldZone);
   const target = timing ?? own?.timing ?? chosen.timing;
-  const next = reshape(chosen.timing, rule, from, target, given, true);
+  const next = reshape(chosen.timing, rule, chosenDate, shown, target, given, true);
   const first = dateOf(startOf(next.timing), zoneOf(next.timing));
   const cut = first < chosenDate ? first : chosenDate;
   if (!given && rule.end.kind === "count") {
@@ -239,7 +247,7 @@ function chosenRow(
 ) {
   const key = Date.parse(chosen.originalStart);
   const own = exceptions.find((e) => Date.parse(e.originalStart!) === key);
-  return { own, from: dateOf(startOf((own ?? chosen).timing), zone) };
+  return { own, shown: dateOf(startOf((own ?? chosen).timing), zone) };
 }
 
 interface Reshaped {
@@ -250,14 +258,16 @@ interface Reshaped {
 }
 
 /**
- * The series after the occurrence shown on `from` moves to `target` (or the rule becomes `given`).
+ * The series after the occurrence of rule date `was`, shown on `shown`, moves to `target` (or the
+ * rule becomes `given`). Days moved count from `shown`; rule days and anchors change from `was`.
  * `current` is the series' timing, or for a split the chosen occurrence's: the new series then
  * starts where that occurrence lands.
  */
 function reshape(
   current: EventTiming,
   old: RepeatRule,
-  from: LocalDate,
+  was: LocalDate,
+  shown: LocalDate,
   target: EventTiming,
   given: RepeatRule | undefined,
   split: boolean,
@@ -266,38 +276,42 @@ function reshape(
   // Rule math in the series' zone; an all-day series becoming timed takes the new zone.
   const zone = target.kind === "timed" ? (oldZone ?? target.timeZone) : null;
   const to = dateOf(startOf(target), zone);
-  const days = (Date.parse(to) - Date.parse(from)) / DAY_MS;
+  const days = (Date.parse(to) - Date.parse(shown)) / DAY_MS;
   const start = dateOf(startOf(current), oldZone);
 
-  const moved = movedRule(old, from, to);
+  // A time-only change (the shown date kept) never touches the rule's days.
+  const dayMove = shown !== to;
+  const moved = dayMove ? movedRule(old, was, to) : old;
   let rule = given ?? moved;
   const newPattern = !samePattern(rule, old);
-  // A monthly or yearly move that keeps the day (or nth weekday, or month and day) is a time change.
-  const anchorChanged =
-    old.freq === "yearly"
-      ? from.slice(5) !== to.slice(5)
-      : old.freq === "monthly" &&
-        (old.on.kind === "day" ? from.slice(8) !== to.slice(8) : !samePattern(moved, old));
-
   const anchoredByDay = old.freq === "yearly" || (old.freq === "monthly" && old.on.kind === "day");
+  // The rule's anchor (the start's day, or month and day; or the nth weekday) against the new date.
+  const anchorPart = old.freq === "yearly" ? 5 : 8;
+  const anchorChanged =
+    old.freq === "monthly" && old.on.kind === "weekday"
+      ? !samePattern(moved, old)
+      : anchoredByDay && dayMove && start.slice(anchorPart) !== to.slice(anchorPart);
+  const shapeChanged =
+    target.kind !== current.kind || (given !== undefined && newPattern) || anchorChanged;
 
   let moveDate: Reshaped["moveDate"] = (date) => date;
-  if (target.kind !== current.kind || (given && newPattern) || anchorChanged) moveDate = () => null;
+  if (shapeChanged) moveDate = () => null;
   else if (old.freq === "daily") moveDate = (date) => addDays(date, days);
-  else if (old.freq === "weekly" && weekdayOf(from) !== weekdayOf(to)) {
+  else if (old.freq === "weekly" && dayMove && weekdayOf(was) !== weekdayOf(to)) {
     const merged = old.days.includes(weekdayOf(to));
     // To the new weekday within the same rule week, where the new rule generates it.
     const sinceWeekStart = (d: LocalDate) =>
       (WEEKDAYS.indexOf(weekdayOf(d)) - WEEKDAYS.indexOf(old.weekStart) + 7) % 7;
-    const shift = sinceWeekStart(to) - sinceWeekStart(from);
+    const shift = sinceWeekStart(to) - sinceWeekStart(was);
     moveDate = (date) =>
-      weekdayOf(date) !== weekdayOf(from) ? date : merged ? null : addDays(date, shift);
+      weekdayOf(date) !== weekdayOf(was) ? date : merged ? null : addDays(date, shift);
   }
 
   let first = start;
-  if (split) first = moveDate(start) ?? to;
+  // A merged day falls back to the split's own date, snapped onto the rule below.
+  if (split) first = moveDate(start) ?? (shapeChanged ? to : start);
   else if (!given && old.freq === "daily") first = addDays(start, days);
-  else if (!given && anchoredByDay && anchorChanged) first = reanchor(old.freq, start, from, to);
+  else if (!given && anchoredByDay && anchorChanged) first = reanchor(old.freq, start, was, to);
   // The expander always shows the start, so it must be a date the rule produces.
   if (split || newPattern) first = firstRuleDate(rule, first, first) ?? first;
   const timing = placeAt(target, first, zone);
