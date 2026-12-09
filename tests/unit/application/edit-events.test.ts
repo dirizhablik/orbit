@@ -6,6 +6,7 @@ import {
   updateEvent,
   type EditDeps,
 } from "@/modules/events/application";
+import { occurrences } from "@/modules/events/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { Actor } from "@/modules/shared/application";
 import { DomainError, type EventId, type UserId } from "@/modules/shared/domain";
@@ -89,6 +90,10 @@ const occurrence = (originalStart: string = NOV_2) => ({
   originalStart,
 });
 const byId = (id: string) => ({ kind: "event", id });
+
+// Undo restores every stored value; updatedAt moves on, as in the database.
+const stored = (rows: Row[]) =>
+  rows.map(({ updatedAt: _u, ...rest }) => rest).sort((a, b) => a.id.localeCompare(b.id));
 
 let integration: ReturnType<typeof makeIntegrationDeps>;
 let events: FakeEventRepository;
@@ -506,9 +511,6 @@ describe("scopes", () => {
         timeZone: NY,
       },
     });
-  // Undo restores every stored value; updatedAt moves on, as in the database.
-  const stored = (rows: Row[]) =>
-    rows.map(({ updatedAt: _u, ...rest }) => rest).sort((a, b) => a.id.localeCompare(b.id));
   const edited = (row: Row | undefined) => Date.parse(row!.updatedAt) > Date.parse(row!.createdAt);
 
   it("scope this keeps 3c's exception path", async () => {
@@ -692,5 +694,216 @@ describe("scopes", () => {
     }
     expect(apply).not.toHaveBeenCalled();
     expect(events.rows).toEqual(before);
+  });
+});
+
+describe("repeats", () => {
+  const OCT_5 = "2026-10-05T13:00:00Z";
+  const OCT_12 = "2026-10-12T13:00:00Z";
+  const weeklyOn = (...days: string[]) => ({
+    freq: "weekly",
+    interval: 1,
+    days,
+    weekStart: "MO",
+    end: { kind: "never" },
+  });
+  const retro = () =>
+    oneOff({
+      id: EXCEPTION,
+      title: "Retro",
+      recurringEventId: SERIES,
+      originalStart: instant(NOV_2),
+      timing: {
+        kind: "timed",
+        start: instant(NOV_2),
+        end: instant("2026-11-02T14:30:00Z"),
+        timeZone: NY,
+      },
+    });
+  const create = {
+    title: "Gym",
+    // Tuesday 9:00 Chicago.
+    timing: { kind: "timed", start: "2026-12-08T15:00:00Z", end: "2026-12-08T16:00:00Z" },
+    lifeAreaId: null,
+    location: "",
+    meetingLink: "",
+    notes: "",
+    busy: true,
+  };
+
+  it("a one-off made weekly gets the rule; Undo makes it a one-off again", async () => {
+    events.rows = [oneOff()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { rule: weeklyOn("TU") } },
+      deps,
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({ rule: weeklyOn("TU"), timing: oneOff().timing });
+    expect(undo).toEqual({
+      kind: "series",
+      writes: [{ op: "update", id: ONE_OFF, fields: { rule: null } }],
+    });
+
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
+  it("a Tuesday one-off made Mon/Wed moves to Wednesday", async () => {
+    events.rows = [oneOff()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { title: "Class", rule: weeklyOn("MO", "WE") } },
+      deps,
+    );
+    expect(events.rows).toEqual([
+      expect.objectContaining({
+        title: "Class",
+        rule: weeklyOn("MO", "WE"),
+        timing: {
+          kind: "timed",
+          start: "2026-12-09T17:00:00Z",
+          end: "2026-12-09T18:00:00Z",
+          timeZone: NY,
+        },
+      }),
+    ]);
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+
+    await createEvent(actor, { ...create, rule: weeklyOn("MO", "WE") }, deps);
+    expect(events.rows.find((e) => e.title === "Gym")!.timing).toEqual({
+      kind: "timed",
+      start: "2026-12-09T15:00:00Z",
+      end: "2026-12-09T16:00:00Z",
+      timeZone: CHICAGO,
+    });
+  });
+
+  it("Ends On a date is the end of that date in the event's zone", async () => {
+    deps.profiles = new FakeProfileRepository(newProfile({ timeZone: zone("Europe/London") }));
+    // 22:00 New York on Tuesday Dec 8 is 03:00Z on Dec 9: past the end of Dec 16 in London.
+    const timing = {
+      kind: "timed" as const,
+      start: instant("2026-12-09T03:00:00Z"),
+      end: instant("2026-12-09T04:00:00Z"),
+      timeZone: NY,
+    };
+    events.rows = [oneOff({ timing })];
+    const rule = { freq: "daily", interval: 1, end: { kind: "until", until: "2026-12-16" } };
+    await updateEvent(actor, { target: byId(ONE_OFF), patch: { rule } }, deps);
+
+    const row = events.rows[0]!;
+    const end = row.rule!.end;
+    expect(end.kind === "until" && Date.parse(end.until)).toBe(
+      Date.parse("2026-12-17T04:59:59.000Z"),
+    );
+    const range = { start: instant("2026-12-15T12:00:00Z"), end: instant("2026-12-20T00:00:00Z") };
+    const dates = occurrences({ timing: row.timing, rule: row.rule! }, range, NY).map(
+      (o) => o.originalStart,
+    );
+    expect(dates).toEqual(["2026-12-16T03:00:00Z", "2026-12-17T03:00:00Z"]);
+  });
+
+  it("Does not repeat on an occurrence stops the series; Undo brings it back", async () => {
+    events.rows = [series(), retro()];
+    const before = stored(events.rows);
+    const apply = vi.spyOn(events, "applySeriesWrites");
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(OCT_12), patch: { title: "Last", rule: null } },
+      deps,
+    );
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(events.rows).toHaveLength(2);
+    expect(events.rows.find((e) => e.id === SERIES)!.rule).toMatchObject({
+      end: { kind: "until", until: "2026-10-12T03:59:59Z" },
+    });
+    expect(events.rows.find((e) => e.id !== SERIES)).toMatchObject({
+      title: "Last",
+      rule: null,
+      recurringEventId: null,
+      timing: { start: OCT_12 },
+    });
+    expect(undo.kind).toBe("series");
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
+  it("Does not repeat on the first occurrence makes the series one event", async () => {
+    events.rows = [series(), retro()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(OCT_5), patch: { title: "Kickoff", rule: null }, scope: "this" },
+      deps,
+    );
+    expect(events.rows).toEqual([
+      expect.objectContaining({ id: SERIES, title: "Kickoff", rule: null }),
+    ]);
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
+  it("a rule change on an occurrence needs following or all", async () => {
+    events.rows = [series(), retro()];
+    const before = stored(events.rows);
+    for (const scope of [undefined, "this"]) {
+      await expectCode(
+        updateEvent(actor, { target: occurrence(), patch: { rule: weeklyOn("TU") }, scope }, deps),
+        "validation_failed",
+      );
+    }
+    await expectCode(
+      updateEvent(actor, { target: occurrence(), patch: { rule: null }, scope: "all" }, deps),
+      "validation_failed",
+    );
+    expect(stored(events.rows)).toEqual(before);
+
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(), patch: { rule: weeklyOn("TU") }, scope: "all" },
+      deps,
+    );
+    // A new rule drops the exceptions, and the start moves onto it (Tuesday Oct 6).
+    expect(events.rows).toEqual([
+      expect.objectContaining({
+        id: SERIES,
+        rule: weeklyOn("TU"),
+        timing: expect.objectContaining({ start: "2026-10-06T13:00:00Z" }),
+      }),
+    ]);
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
+  it("Does not repeat on a one-off changes nothing else", async () => {
+    events.rows = [oneOff()];
+    const { undo } = await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { title: "Dinner", rule: null } },
+      deps,
+    );
+    expect(undo).toEqual({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
+    await expectCode(
+      updateEvent(actor, { target: byId(ONE_OFF), patch: { rule: null } }, deps),
+      "validation_failed",
+    );
+  });
+
+  it("a new event created repeating", async () => {
+    const { id, undo } = await createEvent(actor, { ...create, rule: weeklyOn("TU") }, deps);
+    expect(events.rows).toEqual([
+      expect.objectContaining({
+        id,
+        rule: weeklyOn("TU"),
+        timing: { ...create.timing, timeZone: CHICAGO },
+      }),
+    ]);
+    expect(undo).toEqual({ kind: "series", writes: [{ op: "delete", id }] });
+    await undoEdit(actor, undo, deps);
+    expect(events.rows).toEqual([]);
   });
 });

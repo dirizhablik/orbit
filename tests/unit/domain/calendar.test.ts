@@ -706,6 +706,40 @@ describe("buildCalendar: edit targets", () => {
     expect(calendar({ tasks: [due], ...range })[0]?.due[0]?.firstOfSeries).toBe(false);
   });
 
+  it("occurrences and exceptions carry the series' rule", () => {
+    const series = weekly();
+    const original = instant("2026-11-02T15:00:00Z");
+    const exception = timed("Moved", "2026-11-02T18:00:00Z", "2026-11-02T19:00:00Z", {
+      recurringEventId: series.id,
+      originalStart: original,
+    });
+    const one = timed("Coffee", "2026-11-02T20:00:00Z", "2026-11-02T21:00:00Z");
+    const week = { from: "2026-11-02", to: "2026-11-10", zone: chicago };
+    const days = calendar({
+      events: [exception, one],
+      series: [series],
+      exceptionKeys: [{ recurringEventId: series.id, originalStart: original }],
+      ...week,
+    });
+    expect(days.flatMap((d) => d.timed.map((i) => [i.title, i.rule]))).toEqual([
+      ["Moved", series.rule],
+      ["Coffee", null],
+      ["Lecture", series.rule],
+    ]);
+  });
+
+  it("rule is null when the series isn't loaded", () => {
+    const series = weekly();
+    const exception = timed("Moved", "2026-11-02T18:00:00Z", "2026-11-02T19:00:00Z", {
+      recurringEventId: series.id,
+      originalStart: instant("2026-11-02T15:00:00Z"),
+    });
+    const [item] = calendar({ events: [exception], ...range })[0]?.timed ?? [];
+    expect(item).toMatchObject({ repeat: "Repeating event", rule: null });
+    const due = task("Essay", { kind: "instant", at: instant("2026-11-02T15:00:00Z") });
+    expect(calendar({ tasks: [due], ...range })[0]?.due[0]?.rule).toBeNull();
+  });
+
   it("a due item has no ref, repeat or link", () => {
     const due = task("Essay", { kind: "instant", at: instant("2026-11-02T15:00:00Z") });
     const [item] = calendar({ tasks: [due], ...range })[0]?.due ?? [];

@@ -16,7 +16,7 @@ import { isOpenTask } from "@/modules/tasks/domain";
 import { eventInstantRange, type EventTiming } from "./event";
 import { addDays } from "./navigation";
 import type { EventRef } from "./edit";
-import { describeRule, occurrences } from "./recurrence";
+import { describeRule, occurrences, type RepeatRule } from "./recurrence";
 import type { EventOrigin, StoredEvent } from "./stored-event";
 
 type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };
@@ -46,6 +46,8 @@ export interface CalendarItem {
   ref: EventRef | null;
   /** Occurrences and exceptions: the series' rule text (describeRule); "Repeating event" when the series isn't loaded. */
   repeat: string | null;
+  /** Occurrences and exceptions: the series' rule; null for one-offs and when the series isn't loaded. */
+  rule: RepeatRule | null;
   /** The series' first occurrence (or its exception): "This and following" is All events there. */
   firstOfSeries: boolean;
   /** Due items only: due before `now`. */
@@ -129,6 +131,7 @@ export function buildCalendar(input: {
         : rule === null
           ? null
           : "Repeating event",
+      rule: rule?.rule ?? null,
       // A series' first occurrence is its start (recurrence yields the start first).
       firstOfSeries:
         !!rule &&
@@ -213,6 +216,7 @@ export function buildCalendar(input: {
       busy: false,
       ref: null,
       repeat: null,
+      rule: null,
       firstOfSeries: false,
       overdue: at !== null ? Date.parse(at) < nowMs : date < today,
     });

@@ -518,7 +518,7 @@ function dateOf(value: Instant | LocalDate, zone: TimeZoneId | null): LocalDate 
 }
 
 /** The last second of `date` in `zone`, so a timed UNTIL keeps that whole date. */
-function endOfDay(date: LocalDate, zone: TimeZoneId): Instant {
+export function endOfDay(date: LocalDate, zone: TimeZoneId): Instant {
   return canonicalInstant(Date.parse(wallTimeToInstant(addDays(date, 1), 0, zone)) - 1000);
 }
 
