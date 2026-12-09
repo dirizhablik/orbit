@@ -1,3 +1,4 @@
+import type { SeriesWrite } from "@/modules/events/domain/series-edit";
 import type {
   CalendarSourceInput,
   CalendarSourcePatch,
@@ -475,6 +476,40 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
   async importIdOf(ownerId: UserId, eventId: EventId) {
     const row = this.imports?.rows.find((r) => r.ownerId === ownerId && r.eventId === eventId);
     return row ? importKey(row) : null;
+  }
+
+  async seriesExceptions(ownerId: UserId, seriesId: EventId) {
+    return this.rows.filter((e) => e.ownerId === ownerId && e.recurringEventId === seriesId);
+  }
+
+  async importIdsOf(ownerId: UserId, eventIds: readonly EventId[]) {
+    const out = new Map<EventId, string[]>();
+    for (const row of this.imports?.rows ?? []) {
+      if (row.ownerId !== ownerId || !row.eventId || !eventIds.includes(row.eventId)) continue;
+      out.set(row.eventId, [...(out.get(row.eventId) ?? []), importKey(row)]);
+    }
+    return out;
+  }
+
+  /** In list order, without the database's atomicity. */
+  async applySeriesWrites(ownerId: UserId, writes: readonly SeriesWrite[]) {
+    for (const write of writes) {
+      if (write.op === "insert") {
+        const { createdAt, ...row } = write.row;
+        const importIds = write.importIds ?? [];
+        const at = createdAt ?? this.imports?.clock ?? NOW;
+        this.rows.push({ ...row, ownerId, createdAt: at, updatedAt: this.imports?.clock ?? NOW });
+        for (const r of this.imports?.rows ?? []) {
+          if (r.ownerId === ownerId && !r.eventId && importIds.includes(importKey(r))) {
+            r.eventId = row.id;
+          }
+        }
+      } else if (write.op === "update") {
+        Object.assign(this.owned(ownerId, write.id), write.fields);
+      } else {
+        await this.remove(ownerId, write.id);
+      }
+    }
   }
 
   async restore(ownerId: UserId, event: RestorableEvent, importId: string | null) {

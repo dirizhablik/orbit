@@ -195,7 +195,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "import_events":
+            "apply_series_edit":
+{ Args: { "p_writes": Json }; Returns: undefined
+                           },
+"import_events":
 { Args: { "p_events": Json,"p_imports": Json,"p_owner": string,"p_replace": (string)[] }; Returns: number
                            },
 "restore_event":
