@@ -61,6 +61,14 @@ export interface SeriesEdit {
   scope: "following" | "all";
   newId: () => EventId;
 }
+/** "Does not repeat" on an occurrence; `fields` (the card's changes) never holds `rule`. */
+export interface StopEdit {
+  series: StoredEvent; // rule !== null
+  exceptions: StoredEvent[]; // every row with recurringEventId === series.id
+  chosen: Occurrence; // as the series generates it
+  fields: SeriesFields;
+  newId: EventId;
+}
 
 const DAY_MS = 86_400_000;
 const UTC = TimeZoneIdSchema.parse("UTC");
@@ -135,18 +143,9 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
   const oldZone = zoneOf(series.timing);
   const keyDate = (e: StoredEvent) => dateOf(e.originalStart!, oldZone);
   const remove = (e: StoredEvent): SeriesWrite => ({ op: "delete", id: e.id });
-  const endBefore = (cut: LocalDate): SeriesWrite => {
-    const last = addDays(cut, -1);
-    const until = oldZone ? endOfDay(last, oldZone) : last;
-    return {
-      op: "update",
-      id: series.id,
-      fields: { rule: { ...rule, end: { kind: "until", until } } },
-    };
-  };
   if (change.kind === "delete") {
     return [
-      endBefore(chosenDate),
+      endBefore(series, rule, chosenDate),
       ...exceptions.filter((e) => keyDate(e) >= chosenDate).map(remove),
     ];
   }
@@ -166,20 +165,13 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
   }
 
   const id = edit.newId();
-  const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = own ?? series;
   const writes: SeriesWrite[] = [
     {
       op: "insert",
       row: {
         id,
         timing: next.timing,
-        title,
-        notes,
-        location,
-        meetingLink,
-        busy,
-        lifeAreaId,
-        areaSetByUser,
+        ...baseFields(own ?? series),
         ...shared,
         cancelled: false,
         rule: next.rule,
@@ -187,7 +179,7 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
         originalStart: null,
       },
     },
-    endBefore(cut),
+    endBefore(series, rule, cut),
   ];
   const deletes: SeriesWrite[] = [];
   const keptOn = keptDay(target, shown, chosenDate, next);
@@ -208,6 +200,66 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
     writes.push({ op: "update", id: e.id, fields });
   }
   return [...writes, ...deletes];
+}
+
+/**
+ * Stopping a series at the chosen occurrence (spec §5.2): the series ends the day before it, and
+ * exceptions from that date on go; the chosen occurrence (its exception's values, if any, plus
+ * `fields`) stays as a one-off. On the first occurrence the series row itself becomes the one-off.
+ * Exceptions are deleted before the series update, so a series never loses its rule while it has some.
+ */
+export function planStopSeries(edit: StopEdit): SeriesWrite[] {
+  const { series, exceptions, chosen } = edit;
+  const rule = series.rule;
+  if (!rule) throw new Error("planStopSeries needs a series");
+  if (edit.fields.rule !== undefined) throw new Error("A stop takes no new rule");
+  const zone = zoneOf(series.timing);
+  const chosenDate = dateOf(chosen.originalStart, zone);
+  const { timing: changed, shared } = splitChange(edit.fields);
+  const { own } = chosenRow(exceptions, chosen, zone);
+  const timing = changed ?? own?.timing ?? chosen.timing;
+  const remove = (e: StoredEvent): SeriesWrite => ({ op: "delete", id: e.id });
+
+  if (countBefore({ timing: series.timing, rule }, chosenDate) === 0) {
+    const fields: SeriesFields = { ...(own && baseFields(own)), ...shared, rule: null };
+    if (!sameTiming(timing, series.timing)) fields.timing = timing;
+    return [...exceptions.map(remove), { op: "update", id: series.id, fields }];
+  }
+  return [
+    {
+      op: "insert",
+      row: {
+        id: edit.newId,
+        timing,
+        ...baseFields(own ?? series),
+        ...shared,
+        cancelled: false,
+        rule: null,
+        recurringEventId: null,
+        originalStart: null,
+      },
+    },
+    ...exceptions.filter((e) => dateOf(e.originalStart!, zone) >= chosenDate).map(remove),
+    endBefore(series, rule, chosenDate),
+  ];
+}
+
+/** The series' rule ending the day before `cut`: the end of that day in its zone, or that date. */
+function endBefore(series: StoredEvent, rule: RepeatRule, cut: LocalDate): SeriesWrite {
+  const zone = zoneOf(series.timing);
+  const last = addDays(cut, -1);
+  const until = zone ? endOfDay(last, zone) : last;
+  return {
+    op: "update",
+    id: series.id,
+    fields: { rule: { ...rule, end: { kind: "until", until } } },
+  };
+}
+
+/** The values a new row made from `row` starts with. */
+function baseFields(row: StoredEvent) {
+  const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = row;
+  return { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser };
 }
 
 /**
