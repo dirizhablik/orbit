@@ -48,6 +48,16 @@ describe("readAddText", () => {
     ["party sunday 12am", { day: "2026-12-13", minute: 1440 }],
     ["read at 9 tonight", { title: "Read", day: "2026-12-09", minute: 1260 }],
     ["essay due fri by 5pm", { title: "Essay", day: null, minute: null }],
+    ["gym tonight 8pm-10pm", { title: "Gym", day: "2026-12-09", minute: 1200, minutes: 120 }],
+    ["tonight 7-9pm study", { title: "Study", day: "2026-12-09", minute: 1140, minutes: 120 }],
+    ["gym tonight 10pm-11pm", { title: "Gym", day: "2026-12-09", minute: 1320, minutes: 60 }],
+    ["party tonight at 9", { title: "Party", day: "2026-12-09", minute: 1260 }],
+    ["tonight 9:30 movie", { title: "Movie", day: "2026-12-09", minute: 1290 }],
+    ["gym 7am-9", { title: "Gym", day: "2026-12-10", minute: 420, minutes: 120 }],
+    ["dinner 7 tonight", { title: "Dinner", day: "2026-12-09", minute: 1140, searchFrom: null }],
+    ["read 9 tonight", { title: "Read", day: "2026-12-09", minute: 1260 }],
+    ["read 1/2h", { title: "Read 1/2h", day: null, minute: null, minutes: 60 }],
+    ["gym this sunday", { title: "Gym", day: "2026-12-13" }],
   ])("%s", (text, expected) => {
     expect(read(text)).toMatchObject(expected);
   });

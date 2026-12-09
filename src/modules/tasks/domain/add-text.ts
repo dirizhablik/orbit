@@ -55,13 +55,13 @@ const WEEKDAYS = "montuewedthufrisatsun";
 const MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
 const DAY =
   "(?:\\b(?<rel>today|tomorrow)\\b" +
-  `|\\b(?<tonight>tonight)(?:\\s+(?:at\\s+)?(?<tt>(?<th>1[01]|0?[1-9])(?::(?<tm>${MM}))?(?:\\s*pm)?)(?![:\\d]|\\s*am\\b))?\\b` +
-  "|(?<!\\bevery\\s+)\\b(?<next>next\\s+)?(?<wd>mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\\b" +
+  `|(?:(?<!:)\\b(?<pt>(?<ph>1[01]|0?[1-9])(?::(?<pmin>${MM}))?)\\s+)?\\b(?<tonight>tonight)(?:\\s+(?:at\\s+)?(?<tt>(?<th>1[01]|0?[1-9])(?::(?<tm>${MM}))?(?:\\s*pm)?)(?![:\\d]|\\s*am\\b|\\s*(?:pm\\s*)?(?:-|–|to\\b)))?\\b` +
+  "|(?<!\\bevery\\s+)\\b(?:this\\s+|(?<next>next\\s+))?(?<wd>mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\\b" +
   "|\\b(?<mon>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s+(?<md>[0-3]?\\d)(?:st|nd|rd|th)?\\b(?!\\s*(?:am|pm)\\b|:)" +
-  "|(?<![\\d/])(?<nm>1[0-2]|0?[1-9])\\/(?<nd>[0-3]?\\d)(?![\\d/]))";
+  "|(?<![\\d/])(?<nm>1[0-2]|0?[1-9])\\/(?<nd>[0-3]?\\d)(?![\\d/]|\\s*(?:h|hrs?|hours?|m|mins?|minutes?)\\b))";
 // A bare hour ("7") is a time only after "at".
 const TIME =
-  `(?:(?:\\bfrom\\s+)?\\b(?<rs>${H})(?::(?<rsm>${MM}))?\\s*(?<rsa>am|pm)?\\s*(?:-|–|\\bto\\b)\\s*(?<re>${H})(?::(?<rem>${MM}))?\\s*(?<rea>am|pm)\\b` +
+  `(?:(?:\\bfrom\\s+)?\\b(?<rs>${H})(?::(?<rsm>${MM}))?\\s*(?<rsa>am|pm)?\\s*(?:-|–|\\bto\\b)\\s*(?<re>${H})(?::(?<rem>${MM}))?(?:\\s*(?<rea>am|pm)\\b|(?<=(?:am|pm)\\s*(?:-|–|\\bto\\b)\\s*${H}(?::${MM})?)(?![:\\d]))` +
   `|\\b(?<ch>${H})(?::(?<cm>${MM}))?\\s*(?<ca>am|pm)\\b` +
   "|\\b(?<word>noon|midnight)\\b" +
   `|(?<=\\bat\\s+)(?<bh>${H})(?::(?<bm>${MM}))?(?![:\\d]))`;
@@ -73,7 +73,7 @@ const DUE_RE = new RegExp(
 const DAY_RE = new RegExp(DAY, "i");
 const TIME_RE = new RegExp(`(?:\\bat\\s+)?${TIME}`, "i");
 const LENGTH_RE =
-  /(?:\bfor\s+)?(?<![\w.])(?<n>\d+(?:\.\d+)?|\.\d+)\s*(?<u>h|hrs?|hours?|m|mins?|minutes?)\b/i;
+  /(?:\bfor\s+)?(?<![\w./])(?<n>\d+(?:\.\d+)?|\.\d+)\s*(?<u>h|hrs?|hours?|m|mins?|minutes?)\b/i;
 const CUT = "";
 
 type Groups = Partial<Record<string, string>>;
@@ -86,15 +86,18 @@ const toLength = (minutes: number) => Math.min(480, Math.max(15, Math.round(minu
 
 /** The time a match names, and the length when it is a range. */
 function timeOf(g: Groups, evening = false): { minute: number; length?: number } | null {
-  if (g.re !== undefined && g.rea !== undefined) {
-    const end = toMinute(g.re, g.rem, g.rea);
-    // "11-1pm": a start without am/pm takes whichever meridiem gives the shorter block.
-    const starts = g.rsa
-      ? [toMinute(g.rs, g.rsm, g.rsa)]
-      : ["am", "pm"].map((m) => toMinute(g.rs, g.rsm, m));
-    const lengths = starts.map((s) => (end - s + 1440) % 1440 || 1440);
-    const i = lengths.indexOf(Math.min(...lengths));
-    return { minute: starts[i]!, length: lengths[i]! };
+  if (g.re !== undefined) {
+    // "11-1pm", "11am-1": an end without am/pm takes whichever meridiem gives the shorter block.
+    const options = (h?: string, mm?: string, m?: string) =>
+      (m ? [m] : ["am", "pm"]).map((x) => toMinute(h, mm, x));
+    const blocks = options(g.rs, g.rsm, g.rsa).flatMap((start) =>
+      options(g.re, g.rem, g.rea).map((end) => ({
+        start,
+        length: (end - start + 1440) % 1440 || 1440,
+      })),
+    );
+    const best = blocks.reduce((a, b) => (b.length < a.length ? b : a));
+    return { minute: best.start, length: best.length };
   }
   if (g.ch !== undefined && g.ca !== undefined) {
     // "12am" alone is midnight, the end of the day, like "midnight".
@@ -107,7 +110,9 @@ function timeOf(g: Groups, evening = false): { minute: number; length?: number }
     const pm = h < 12 && (evening || h <= 7); // 1–7 pm, 8–11 am, 12 noon; any hour tonight is pm
     return { minute: (pm ? h + 12 : h) * 60 + num(g.bm) };
   }
-  if (g.th !== undefined) return { minute: (num(g.th) + 12) * 60 + num(g.tm) }; // "tonight 9" is 9pm
+  // "tonight 9" and "9 tonight" are 9pm
+  if ((g.th ?? g.ph) !== undefined)
+    return { minute: (num(g.th ?? g.ph) + 12) * 60 + num(g.tm ?? g.pmin) };
   return null;
 }
 
@@ -195,8 +200,9 @@ export function readAddText(
     matched.day = dayMatch.cut();
   }
 
-  let time = dayGroups?.tt !== undefined ? timeOf(dayGroups) : null;
-  if (time !== null) matched.time = dayGroups?.tt;
+  const tonightTime = dayGroups?.tt ?? dayGroups?.pt;
+  let time = tonightTime !== undefined ? timeOf(dayGroups!) : null;
+  if (time !== null) matched.time = tonightTime;
   else {
     const timeMatch = find(TIME_RE);
     time = timeMatch && timeOf(timeMatch.g, dayGroups?.tonight !== undefined);
