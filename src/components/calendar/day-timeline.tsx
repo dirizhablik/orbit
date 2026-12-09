@@ -12,7 +12,7 @@ import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domai
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
-import { createDragStore, DragGhost } from "./drag-ghost";
+import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
 import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
@@ -161,6 +161,13 @@ export function DayTimeline({
           date={day.date}
           timelineStart={start}
           pxPerMinute={PX_PER_MINUTE}
+        />
+        <AddGhost
+          date={day.date}
+          timelineStart={start}
+          pxPerMinute={PX_PER_MINUTE}
+          timeFormat={timeFormat}
+          areaColors={areaColors}
         />
         <NowLine
           start={start}
