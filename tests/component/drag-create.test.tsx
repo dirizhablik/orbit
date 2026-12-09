@@ -59,6 +59,8 @@ function fakeActions() {
     deleteTask: vi.fn(),
     undoTask: vi.fn(),
     schedule: vi.fn(),
+    addFromBar: vi.fn(),
+    previewAdd: vi.fn(),
   };
 }
 

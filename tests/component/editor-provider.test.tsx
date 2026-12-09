@@ -100,6 +100,15 @@ const DAYS: CalendarDay[] = [
   { date: "2026-12-09" as LocalDate, allDay: [], timed: [], due: [] },
 ];
 
+const PROPOSAL = {
+  date: "2026-12-13" as LocalDate,
+  start: 600,
+  end: 660,
+  title: "Gym",
+  lifeAreaId: null,
+  overlaps: false,
+};
+
 const T1 = { start: "2026-12-08T20:00:00Z" as Instant, end: "2026-12-08T21:00:00Z" as Instant };
 const T2 = { start: "2026-12-09T20:00:00Z" as Instant, end: "2026-12-09T21:00:00Z" as Instant };
 
@@ -254,6 +263,16 @@ function fakeActions() {
       id: BLOCK_ID as never,
       undo: { kind: "delete" as const, eventId: BLOCK_ID as never },
     })),
+    addFromBar: vi.fn(async () => ({
+      ok: true as const,
+      savedAt: 0,
+      id: TASK_ID,
+      title: "Gym",
+      start: null as Instant | null,
+      eventId: null as never,
+      undo: { kind: "task_delete" as const, taskId: TASK_ID } as never,
+    })),
+    previewAdd: vi.fn(async () => ({ ok: true as const, savedAt: 0, kind: "inbox" as const })),
   };
 }
 
@@ -1033,6 +1052,44 @@ describe("EditorProvider", () => {
             add task
           </button>
           <button onClick={() => editor.notify("That runs past midnight.")}>notify</button>
+          <button
+            onClick={() =>
+              editor.taskOp(
+                "addFromBar",
+                { text: "gym sunday 10am", start: T2.start },
+                null,
+                ({ title, start }) => `Scheduled: ${title}, ${start}`,
+              )
+            }
+          >
+            add from bar at
+          </button>
+          <button
+            onClick={() =>
+              editor.taskOp(
+                "addFromBar",
+                { text: "essay due friday" },
+                null,
+                ({ title, start }) => `Added: ${title}, ${start}`,
+              )
+            }
+          >
+            add from bar
+          </button>
+          <button
+            onClick={() =>
+              editor.reschedule(
+                lecture,
+                { kind: "timed", start: T1.start, end: T1.end },
+                () => "Moved",
+              )
+            }
+          >
+            move lecture
+          </button>
+          <p data-testid="proposal">{JSON.stringify(editor.proposal)}</p>
+          <button onClick={() => editor.propose(PROPOSAL)}>propose</button>
+          <button onClick={() => editor.propose(null)}>clear proposal</button>
         </div>
       );
     }
@@ -1204,6 +1261,120 @@ describe("EditorProvider", () => {
       click("Undo");
       await waitFor(() => expect(screen.queryByText("Done: Buy groceries")).toBeNull());
       expect(screen.queryByText("That runs past midnight.")).not.toBeInTheDocument();
+    });
+
+    it("a bar add with a start draws its block at once; the toast uses the server's start", async () => {
+      const actions = fakeActions();
+      const sent = deferred<Awaited<ReturnType<typeof actions.addFromBar>>>();
+      actions.addFromBar.mockReturnValueOnce(sent.promise);
+      renderTasks(actions);
+      click("add from bar at");
+      expect(actions.addFromBar).toHaveBeenCalledWith({ text: "gym sunday 10am", start: T2.start });
+      expect(titles()).toEqual(["Lecture", "Gym"]);
+      expect(rows()).toEqual(["Buy groceries"]); // an add hides nothing
+      await act(async () =>
+        sent.resolve({
+          ok: true,
+          savedAt: 0,
+          id: TASK_ID,
+          title: "Gym",
+          start: T1.start,
+          eventId: BLOCK_ID as never,
+          undo: { kind: "task_add_scheduled", taskId: TASK_ID, eventId: BLOCK_ID } as never,
+        }),
+      );
+      expect(await screen.findByText(`Scheduled: Gym, ${T1.start}`)).toBeInTheDocument();
+      click("Undo");
+      expect(actions.undoTask).toHaveBeenCalledWith({
+        kind: "task_add_scheduled",
+        taskId: TASK_ID,
+        eventId: BLOCK_ID,
+      });
+    });
+
+    it("the bar add's block lasts the draft's minutes", () => {
+      const actions = fakeActions();
+      actions.addFromBar.mockReturnValueOnce(new Promise(() => {}));
+      function Probe() {
+        const block = useEditor()
+          .withPending(DAYS)
+          .flatMap((d) => d.timed)
+          .find((i) => i.title === "Gym");
+        return <p data-testid="block">{JSON.stringify(block?.timing ?? null)}</p>;
+      }
+      render(
+        <EditorProvider actions={actions}>
+          <TaskView />
+          <Probe />
+        </EditorProvider>,
+      );
+      click("add from bar at");
+      expect(JSON.parse(screen.getByTestId("block").textContent!)).toEqual({
+        kind: "timed",
+        start: T2.start,
+        end: "2026-12-09T21:00:00Z",
+      });
+    });
+
+    it("a bar add without a start draws nothing; its toast gets a null start", async () => {
+      const actions = fakeActions();
+      const sent = deferred<Awaited<ReturnType<typeof actions.addFromBar>>>();
+      actions.addFromBar.mockReturnValueOnce(sent.promise);
+      renderTasks(actions);
+      click("add from bar");
+      expect(actions.addFromBar).toHaveBeenCalledWith({ text: "essay due friday" });
+      expect(titles()).toEqual(["Lecture"]);
+      await act(async () =>
+        sent.resolve({
+          ok: true,
+          savedAt: 0,
+          id: TASK_ID,
+          title: "Essay",
+          start: null,
+          eventId: null as never,
+          undo: { kind: "task_delete", taskId: TASK_ID } as never,
+        }),
+      );
+      expect(await screen.findByText("Added: Essay, null")).toBeInTheDocument();
+      expect(titles()).toEqual(["Lecture"]);
+    });
+
+    it("a failed bar add says Couldn't save; Dismiss removes its block", async () => {
+      const actions = fakeActions();
+      actions.addFromBar.mockResolvedValueOnce({ ok: false } as never);
+      renderTasks(actions);
+      click("add from bar at");
+      expect(await screen.findByText("Couldn't save")).toBeInTheDocument();
+      click("Dismiss");
+      expect(titles()).toEqual(["Lecture"]);
+    });
+
+    it("moving the added block makes the bar add's Undo stale", async () => {
+      const actions = fakeActions();
+      actions.update.mockReturnValueOnce(new Promise(() => {}));
+      actions.addFromBar.mockResolvedValueOnce({
+        ok: true,
+        savedAt: 0,
+        id: TASK_ID,
+        title: "Gym",
+        start: T2.start,
+        eventId: "1" as never, // the lecture's key, event:1, stands in for the new block
+        undo: { kind: "task_add_scheduled", taskId: TASK_ID, eventId: BLOCK_ID } as never,
+      });
+      renderTasks(actions);
+      click("add from bar at");
+      expect(await screen.findByText(`Scheduled: Gym, ${T2.start}`)).toBeInTheDocument();
+      click("move lecture");
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    });
+
+    it("propose sets the proposal and propose(null) clears it", () => {
+      renderTasks();
+      expect(screen.getByTestId("proposal")).toHaveTextContent("null");
+      click("propose");
+      expect(JSON.parse(screen.getByTestId("proposal").textContent!)).toEqual(PROPOSAL);
+      click("clear proposal");
+      expect(screen.getByTestId("proposal")).toHaveTextContent("null");
     });
 
     it("two ops on one task reach the server in order", async () => {

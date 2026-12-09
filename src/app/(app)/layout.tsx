@@ -7,7 +7,13 @@ import { FirstRun } from "@/components/layout/first-run";
 import { SyncOnOpen } from "@/components/layout/sync-on-open";
 import { TopBar } from "@/components/layout/top-bar";
 import { DomainError, InstantSchema } from "@/modules/shared/domain";
-import { isSignedIn, loadInboxCount, loadProfile, loadProfileOrSignIn } from "./data";
+import {
+  isSignedIn,
+  loadInboxCount,
+  loadLifeAreas,
+  loadProfile,
+  loadProfileOrSignIn,
+} from "./data";
 import {
   createEventAction,
   deleteEventAction,
@@ -15,8 +21,10 @@ import {
   updateEventAction,
 } from "./event-action";
 import {
+  addFromBarAction,
   addTaskAction,
   deleteTaskAction,
+  previewAddAction,
   scheduleTaskAction,
   setTaskDoneAction,
   undoTaskAction,
@@ -34,6 +42,8 @@ const editorActions = {
   deleteTask: deleteTaskAction,
   undoTask: undoTaskAction,
   schedule: scheduleTaskAction,
+  addFromBar: addFromBarAction,
+  previewAdd: previewAddAction,
 };
 
 // Signed-in pages read cookies and the database per request; they are never prerendered.
@@ -60,7 +70,9 @@ async function Chrome() {
 export default async function AppLayout({ children }: { children: ReactNode }) {
   await connection(); // auth reads the clock
   if (!(await isSignedIn())) redirect("/sign-in");
-  const { weekStartsOn } = (await loadProfileOrSignIn()).preferences;
+  const { timeZone, preferences } = await loadProfileOrSignIn();
+  // After the profile: a deleted account redirects to sign-in instead of failing here.
+  const areas = await loadLifeAreas();
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col lg:h-dvh">
       <a
@@ -72,7 +84,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <Suspense fallback={<TopBar displayName="" />}>
         <Chrome />
       </Suspense>
-      <EditorProvider actions={editorActions} weekStartsOn={weekStartsOn}>
+      <EditorProvider actions={editorActions} weekStartsOn={preferences.weekStartsOn}>
         <main
           id="main"
           tabIndex={-1}
@@ -80,7 +92,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         >
           {children}
         </main>
-        <AddBar />
+        <AddBar zone={timeZone} areas={areas} timeFormat={preferences.timeFormat} />
         <SyncOnOpen />
       </EditorProvider>
     </div>

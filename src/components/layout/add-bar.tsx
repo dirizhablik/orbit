@@ -1,12 +1,23 @@
 "use client";
 
 import { useEffect, useRef, type FormEvent } from "react";
+import type { TimeFormat } from "@/components/calendar/format";
 import { useEditor } from "@/components/editor/editor-provider";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import type { TimeZoneId } from "@/modules/shared/domain";
 
 const PLACEHOLDER = 'Add something, like "gym sunday 10am 1h", or ask Orbit';
 
-/** Prototype bottom bar. Enter adds the text as a task to the Inbox. */
-export function AddBar() {
+/**
+ * Prototype bottom bar. Enter adds the text as a task to the Inbox. The layout passes the
+ * profile's zone, areas and time format on every page: the bar never uses the browser's zone.
+ * shortcut: the props are unused until the preview strip reads the text (Task 5).
+ */
+export function AddBar(_props: {
+  zone: TimeZoneId;
+  areas: readonly LifeArea[];
+  timeFormat: TimeFormat;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const { taskOp } = useEditor();
 

@@ -25,8 +25,10 @@ import type {
   updateEventAction,
 } from "@/app/(app)/event-action";
 import type {
+  addFromBarAction,
   addTaskAction,
   deleteTaskAction,
+  previewAddAction,
   scheduleTaskAction,
   setTaskDoneAction,
   undoTaskAction,
@@ -50,7 +52,7 @@ import {
   type TaskId,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import type { TaskUndo } from "@/modules/tasks/domain";
+import { readAddText, type TaskUndo } from "@/modules/tasks/domain";
 import {
   draftFrom,
   followStart,
@@ -88,6 +90,18 @@ export interface EditorActions {
   deleteTask: typeof deleteTaskAction;
   undoTask: typeof undoTaskAction;
   schedule: typeof scheduleTaskAction;
+  addFromBar: typeof addFromBarAction;
+  previewAdd: typeof previewAddAction;
+}
+
+/** Where the add bar's draft would go, drawn as a ghost: minutes of `date`, in the profile zone. */
+export interface AddProposal {
+  date: LocalDate;
+  start: number;
+  end: number;
+  title: string;
+  lifeAreaId: LifeAreaId | null;
+  overlaps: boolean;
 }
 
 interface Open {
@@ -133,7 +147,10 @@ export interface Editor {
     text: string,
     replaces?: string,
   ): void;
-  /** Saves a task change, queued per task (`taskId` null for an add); `text` is the success toast. */
+  /**
+   * Saves a task change, queued per task (`taskId` null for an add); `text` is the success toast.
+   * A bar add given a start is drawn there at once, like `schedule`.
+   */
   taskOp<A extends TaskAction>(
     action: A,
     input: TaskInputs[A],
@@ -142,6 +159,11 @@ export interface Editor {
   ): void;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
+  /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
+  proposal: AddProposal | null;
+  propose(proposal: AddProposal | null): void;
+  /** Where Enter would put the add bar's draft; it writes nothing. */
+  previewAdd: EditorActions["previewAdd"];
   /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
   hiddenTasks: ReadonlySet<TaskId>;
   zone: TimeZoneId;
@@ -214,6 +236,7 @@ export function EditorProvider({
   const [view, setView] = useState<ViewContext>({ zone: "UTC" as TimeZoneId, areas: [] });
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const [proposal, propose] = useState<AddProposal | null>(null);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
@@ -286,9 +309,15 @@ export function EditorProvider({
         : save.op === "task"
           ? actions[save.action]
           : actions[save.op]
-    ) as (
-      input: unknown,
-    ) => Promise<ActionResult<{ id?: string; title?: string; undo?: Undo | TaskUndo }>>;
+    ) as (input: unknown) => Promise<
+      ActionResult<{
+        id?: string;
+        title?: string;
+        start?: Instant | null;
+        eventId?: string | null;
+        undo?: Undo | TaskUndo;
+      }>
+    >;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
     const key = keyOf(save);
@@ -302,17 +331,29 @@ export function EditorProvider({
     if (!result.ok)
       return dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
     const given: TaskText | undefined = "text" in save ? save.text : undefined;
-    const toastText = typeof given === "function" ? given({ title: result.title ?? "" }) : given;
+    const toastText =
+      typeof given === "function"
+        ? given({ title: result.title ?? "", start: result.start ?? null })
+        : given;
+    const { id, eventId } = result;
+    // A new event's (or block's) later saves use its server key (calendar.ts), not the overlay's;
+    // an added task's, its id. A bar add with a block is keyed by both, like a schedule.
+    const savedKey = !id
+      ? key
+      : save.op !== "task"
+        ? `event:${id}`
+        : eventId
+          ? `event:${eventId}`
+          : `task:${id}`;
+    const taskKey = save.op === "schedule" ? key : eventId ? `task:${id}` : undefined;
     const done =
       save.op !== "undo" && result.undo
         ? {
             id: save.id,
             text: toastText || DONE_TEXT[save.op as keyof typeof DONE_TEXT],
             undo: result.undo,
-            // A new event's (or block's) later saves use its server key (calendar.ts), not the
-            // overlay's; an added task's, its id.
-            key: !result.id ? key : save.op === "task" ? `task:${result.id}` : `event:${result.id}`,
-            ...(save.op === "schedule" && { taskKey: key }),
+            key: savedKey,
+            ...(taskKey && { taskKey }),
           }
         : null;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt });
@@ -391,7 +432,9 @@ export function EditorProvider({
       // A new event isn't editable until the server has it: an edit would have no id to target.
       if (
         state.saves.some(
-          (s) => (s.op === "create" || s.op === "schedule") && s.item.key === item.key,
+          (s) =>
+            (s.op === "create" || s.op === "schedule" || s.op === "task") &&
+            s.item?.key === item.key,
         )
       )
         return;
@@ -489,12 +532,31 @@ export function EditorProvider({
       start({ op: "schedule", input, item, text, ...(replaces && { replaces }) });
     },
     taskOp(action, input, taskId, text) {
-      start({ op: "task", action, input, taskId, text, item: null });
+      const at = action === "addFromBar" ? (input as TaskInputs["addFromBar"]).start : undefined;
+      let item: CalendarItem | null = null;
+      if (at) {
+        // Title, length and area don't depend on the zone, so the editor's (UTC off a view) is fine.
+        const draft = readAddText((input as TaskInputs["addFromBar"]).text, {
+          now: canonicalInstant(Date.now()),
+          zone,
+          areas,
+        });
+        const end = canonicalInstant(Date.parse(at) + draft.minutes * 60_000);
+        item = {
+          ...blankItem(`new:${++ids.current}`, { kind: "timed", start: at, end }),
+          title: draft.title,
+          lifeAreaId: draft.lifeAreaId,
+        };
+      }
+      start({ op: "task", action, input, taskId, text, item });
     },
     notify(text) {
       dispatch({ type: "hide" }); // the older success's Undo goes with its toast
       setNotice({ id: ++ids.current, text });
     },
+    proposal,
+    propose,
+    previewAdd: actions.previewAdd,
     hiddenTasks,
     zone,
     areas,

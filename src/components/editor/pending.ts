@@ -16,8 +16,11 @@ import {
 } from "@/modules/shared/domain";
 import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
 
-/** A task save's toast: fixed, or from the action's result (an add's title is derived there). */
-export type TaskText = string | ((result: { title: string }) => string);
+/**
+ * A task save's toast: fixed, or from the action's result (an add's title is derived there, and a
+ * bar add's start, null when it went to the Inbox).
+ */
+export type TaskText = string | ((result: { title: string; start: Instant | null }) => string);
 
 /** Each task action's input, as its server action takes it. */
 export interface TaskInputs {
@@ -25,6 +28,7 @@ export interface TaskInputs {
   updateTask: { taskId: TaskId; patch: TaskPatch };
   setTaskDone: { taskId: TaskId; done: boolean };
   deleteTask: { taskId: TaskId };
+  addFromBar: { text: string; start?: Instant };
 }
 export type TaskAction = keyof TaskInputs;
 
@@ -69,14 +73,17 @@ export type Save = {
       replaces?: string;
       text: string;
     }
-  /** `taskId` is null for an add: no id until the server answers. */
+  /**
+   * `taskId` is null for an add: no id until the server answers. `item` is a bar add's block, given
+   * a start: shown like a create until the server has it.
+   */
   | {
       op: "task";
       action: TaskAction;
       input: TaskInputs[TaskAction];
       taskId: TaskId | null;
       text: TaskText;
-      item: null;
+      item: CalendarItem | null;
     }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
   | { op: "undo"; input: Undo | TaskUndo; item: null; key: string }
@@ -246,6 +253,7 @@ export function pendingOf(saves: readonly Save[]): Pending {
       pending.updated.set(s.item.key, { ...pending.updated.get(s.item.key), ...s.input.patch });
     } else if (s.op === "delete") pending.deleted.add(s.item.key);
     else if (s.op === "create") pending.created.push(s.item);
+    else if (s.op === "task" && s.item) pending.created.push(s.item);
     else if (s.op === "schedule") {
       pending.created.push(s.item);
       pending.scheduled.set(s.input.taskId, s.input.start);
