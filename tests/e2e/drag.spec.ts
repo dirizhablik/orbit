@@ -109,8 +109,8 @@ test.describe("mouse", () => {
   test("Today: after dragging a block, one drawn inside it stays on top", async ({ page }) => {
     const owner = await signInInNewYork(page);
     const date = tomorrow();
-    await seed(owner, "Databases", date, "19:00", "22:00"); // 2pm to 5pm
-    await seed(owner, "Gym", date, "20:00", "21:00"); // 3pm to 4pm: inside, drawn over it
+    await seed(owner, "Databases", date, "14:00", "17:00"); // 2pm to 5pm
+    await seed(owner, "Gym", date, "15:00", "16:00"); // 3pm to 4pm: inside, drawn over it
     await page.goto(`/?date=${date}`);
     await calendarHydrated(page);
     const databases = timeline(page).getByRole("button", { name: /^Databases, / });

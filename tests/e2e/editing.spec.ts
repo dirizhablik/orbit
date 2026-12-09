@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import setupSupabaseEnv from "../integration/global-setup";
 import { adminClient } from "../integration/helpers";
-import { openEditor } from "./helpers/calendar";
+import { newYorkTime, openEditor } from "./helpers/calendar";
 import { calendarHydrated } from "./helpers/hydrated";
 import { signIn } from "./helpers/sign-in";
 
@@ -77,8 +77,8 @@ test("a click on empty time while a card is open only closes it", async ({ page,
   const seeded = await admin.from("events").insert({
     owner_id: profile.data!.id,
     title: "Focus time",
-    start_at: `${date}T19:00:00Z`, // 2pm in New York (EST)
-    end_at: `${date}T20:00:00Z`,
+    start_at: newYorkTime(date, "14:00"),
+    end_at: newYorkTime(date, "15:00"),
     time_zone: ZONE,
   });
   expect(seeded.error).toBeNull();
@@ -157,8 +157,8 @@ test("delete one date of a weekly series, then Undo; the card has no axe violati
   const seeded = await admin.from("events").insert({
     owner_id: profile.data!.id,
     title: "Weekly review",
-    start_at: `${monday}T15:00:00Z`,
-    end_at: `${monday}T16:00:00Z`,
+    start_at: newYorkTime(monday, "10:00"),
+    end_at: newYorkTime(monday, "11:00"),
     time_zone: ZONE,
     recurrence: "RRULE:FREQ=WEEKLY;BYDAY=MO,TH",
   });

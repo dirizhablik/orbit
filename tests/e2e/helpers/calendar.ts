@@ -41,15 +41,27 @@ export async function signInInNewYork(page: Page): Promise<string> {
 }
 
 /**
- * Seeds an event on `date` with the service role; by default 2pm to 3pm New York (EST, so 19:00Z).
- * A `recurrence` ("RRULE:...") makes it a series starting on `date`.
+ * The instant of New York wall time `time` ("14:00") on `date`, EST or EDT as that day has it.
+ * shortcut: a time inside the spring-forward gap (2-3am) comes out an hour off; seeds stay in the day.
+ */
+export function newYorkTime(date: string, time: string): string {
+  const asUtc = Date.parse(`${date}T${time}:00Z`);
+  const wall = Date.parse(
+    `${new Date(asUtc).toLocaleString("sv-SE", { timeZone: ZONE }).replace(" ", "T")}Z`,
+  );
+  return new Date(asUtc - (wall - asUtc)).toISOString();
+}
+
+/**
+ * Seeds an event on `date` with the service role, from `from` to `to` New York wall time (by
+ * default 2pm to 3pm, all year). A `recurrence` ("RRULE:...") makes it a series starting on `date`.
  */
 export async function seed(
   owner: string,
   title: string,
   date: string,
-  from = "19:00",
-  to = "20:00",
+  from = "14:00",
+  to = "15:00",
   recurrence?: string,
 ) {
   const seeded = await adminClient()
@@ -57,8 +69,8 @@ export async function seed(
     .insert({
       owner_id: owner,
       title,
-      start_at: `${date}T${from}:00Z`,
-      end_at: `${date}T${to}:00Z`,
+      start_at: newYorkTime(date, from),
+      end_at: newYorkTime(date, to),
       time_zone: ZONE,
       ...(recurrence && { recurrence }),
     });
