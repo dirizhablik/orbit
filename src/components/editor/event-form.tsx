@@ -40,7 +40,8 @@ function FieldError({ id, children }: { id: string; children: ReactNode }) {
 
 /** Every field of the open event, edited in place; the card and the side panel share it. */
 export function EventForm({ variant }: { variant: "card" | "panel" }) {
-  const { open, draft, change, showDetails, remove, zone, areas, weekStart } = useEditor();
+  const { open, draft, change, showDetails, remove, taskOp, close, zone, areas, weekStart } =
+    useEditor();
   const id = useId();
   const [customOpen, setCustomOpen] = useState(false);
   // Custom… reached with the arrow keys waits for Enter or Space; the select shows it meanwhile.
@@ -175,7 +176,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         </div>
         {invalid.end && <FieldError id={ids.endError}>Must end after it starts.</FieldError>}
 
-        {item.repeat && !item.rule ? (
+        {item.task ? null : item.repeat && !item.rule ? (
           // The series isn't loaded: its rule can't be shown, so it can't be changed here.
           <>
             <span className={LABEL}>Repeats</span>
@@ -340,6 +341,26 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         )}
       </div>
 
+      {item.task && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={item.task.done}
+            onChange={(e) => {
+              if (!item.task) return;
+              taskOp(
+                "setTaskDone",
+                { taskId: item.task.id, done: e.target.checked },
+                item.task.id,
+                `Done: ${item.title}`,
+              );
+              close();
+            }}
+          />
+          Done
+        </label>
+      )}
+
       <div
         role="group"
         aria-label="Busy or free"
@@ -364,7 +385,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           onClick={remove}
           className="rounded-md px-2 py-1 text-sm font-medium text-destructive hover:bg-muted"
         >
-          Delete
+          {item.task ? "Unschedule" : "Delete"}
         </button>
         {variant === "card" && (
           <button

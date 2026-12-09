@@ -72,6 +72,7 @@ import {
   type Save,
   type TaskAction,
   type TaskInputs,
+  type TaskText,
 } from "./pending";
 import { ScopeDialog, type ScopeAsk } from "./scope-dialog";
 import { Toast } from "./toast";
@@ -137,7 +138,7 @@ export interface Editor {
     action: A,
     input: TaskInputs[A],
     taskId: TaskId | null,
-    text: string,
+    text: TaskText,
   ): void;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
@@ -284,7 +285,9 @@ export function EditorProvider({
         : save.op === "task"
           ? actions[save.action]
           : actions[save.op]
-    ) as (input: unknown) => Promise<ActionResult<{ id?: string; undo?: Undo | TaskUndo }>>;
+    ) as (
+      input: unknown,
+    ) => Promise<ActionResult<{ id?: string; title?: string; undo?: Undo | TaskUndo }>>;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
     const key = keyOf(save);
@@ -297,11 +300,13 @@ export function EditorProvider({
     if (queue.current.get(key) === sent) queue.current.delete(key);
     if (!result.ok)
       return dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
+    const given: TaskText | undefined = "text" in save ? save.text : undefined;
+    const toastText = typeof given === "function" ? given({ title: result.title ?? "" }) : given;
     const done =
       save.op !== "undo" && result.undo
         ? {
             id: save.id,
-            text: ("text" in save && save.text) || DONE_TEXT[save.op as keyof typeof DONE_TEXT],
+            text: toastText || DONE_TEXT[save.op as keyof typeof DONE_TEXT],
             undo: result.undo,
             // A new event's (or block's) later saves use its server key (calendar.ts), not the
             // overlay's; an added task's, its id.
@@ -426,7 +431,9 @@ export function EditorProvider({
           op: "delete",
           input: scope ? { target: ref, scope } : { target: ref },
           item,
-          ...(scope && { text: SCOPE_TEXT.delete[scope] }),
+          ...(scope
+            ? { text: SCOPE_TEXT.delete[scope] }
+            : item.task && { text: "Back in your Inbox" }),
         });
       });
     },

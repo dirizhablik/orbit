@@ -16,6 +16,9 @@ import {
 } from "@/modules/shared/domain";
 import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
 
+/** A task save's toast: fixed, or from the action's result (an add's title is derived there). */
+export type TaskText = string | ((result: { title: string }) => string);
+
 /** Each task action's input, as its server action takes it. */
 export interface TaskInputs {
   addTask: { text: string };
@@ -72,7 +75,7 @@ export type Save = {
       action: TaskAction;
       input: TaskInputs[TaskAction];
       taskId: TaskId | null;
-      text: string;
+      text: TaskText;
       item: null;
     }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */

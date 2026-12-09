@@ -82,6 +82,14 @@ const essay: CalendarItem = {
   ref: null,
 };
 
+const TASK_ID = "33333333-3333-4333-8333-333333333333" as never;
+const groceries: CalendarItem = {
+  ...seminar,
+  key: "event:3",
+  title: "Buy groceries",
+  task: { id: TASK_ID, done: false, blockStart: null, missed: false },
+};
+
 function fakeActions() {
   return {
     create: vi.fn(async () => ({ ok: false as const })),
@@ -91,7 +99,7 @@ function fakeActions() {
     // Unused here: these views save no tasks.
     addTask: vi.fn(),
     updateTask: vi.fn(),
-    setTaskDone: vi.fn(),
+    setTaskDone: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
     deleteTask: vi.fn(),
     undoTask: vi.fn(),
     schedule: vi.fn(),
@@ -615,5 +623,32 @@ describe("Month", () => {
     expect(field("All day")).toBeChecked();
     expect(field("Ends")).toHaveValue("2026-12-10");
     expect(within(card()).queryByLabelText("Start time")).toBeNull();
+  });
+
+  describe("a task's block", () => {
+    it("has Done and Unschedule, and no Repeats", async () => {
+      const { user } = renderToday([groceries]);
+      await user.click(block("Buy groceries"));
+      expect(field("Done")).not.toBeChecked();
+      expect(within(card()).getByRole("button", { name: "Unschedule" })).toBeInTheDocument();
+      expect(within(card()).queryByRole("button", { name: "Delete" })).toBeNull();
+      expect(within(card()).queryByLabelText("Repeats")).toBeNull();
+    });
+
+    it("Done sends setTaskDone and toasts Done: <title>", async () => {
+      const { actions, user } = renderToday([groceries]);
+      await user.click(block("Buy groceries"));
+      await user.click(field("Done"));
+      expect(actions.setTaskDone).toHaveBeenCalledWith({ taskId: TASK_ID, done: true });
+      expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+    });
+
+    it("Unschedule deletes the block and toasts Back in your Inbox", async () => {
+      const { actions, user } = renderToday([groceries]);
+      await user.click(block("Buy groceries"));
+      await user.click(within(card()).getByRole("button", { name: "Unschedule" }));
+      expect(actions.delete).toHaveBeenCalledWith({ target: groceries.ref });
+      expect(await screen.findByText("Back in your Inbox")).toBeInTheDocument();
+    });
   });
 });

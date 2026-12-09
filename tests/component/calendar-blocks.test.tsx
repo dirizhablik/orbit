@@ -76,6 +76,19 @@ describe("EventBlock", () => {
     expect(placed(/Study: Linear Algebra/)).toHaveStyle({ top: "60px", height: "208px" });
   });
 
+  it("a done task's block shows a check and a muted, struck title", () => {
+    const task = { id: "t" as never, done: true, blockStart: null, missed: false };
+    renderBlock(block({ item: item({ title: "Buy groceries", task }) }));
+    expect(screen.getByTestId("done-check")).toBeInTheDocument();
+    expect(screen.getByText("Buy groceries")).toHaveClass("line-through");
+  });
+
+  it("a task block not done has no check", () => {
+    const task = { id: "t" as never, done: false, blockStart: null, missed: false };
+    renderBlock(block({ item: item({ task }) }));
+    expect(screen.queryByTestId("done-check")).toBeNull();
+  });
+
   it("the block's accessible name has title, times and area", () => {
     renderBlock();
     expect(

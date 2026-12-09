@@ -84,6 +84,13 @@ export function EventBlock({
 }) {
   const { select } = useEditor();
   const { item } = block;
+  const done = item.task?.done;
+  const titleClass = done && "text-muted-foreground line-through";
+  const check = done && (
+    <span data-testid="done-check" aria-hidden className="mr-1">
+      ✓
+    </span>
+  );
   // From the drag's state, not the DOM node: a block re-made mid-drag (new server days) stays dim.
   const lifted = useSyncExternalStore(
     dragStore?.subscribe ?? noSubscribe,
@@ -157,21 +164,26 @@ export function EventBlock({
         {compact && short ? (
           <span className="w-full truncate" style={room}>
             <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>{" "}
-            <span className="font-medium">{item.title}</span>
+            <span className={cn("font-medium", titleClass)}>
+              {check}
+              {item.title}
+            </span>
           </span>
         ) : compact ? (
           <>
             <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>
-            <span className="truncate font-medium" style={room}>
+            <span className={cn("truncate font-medium", titleClass)} style={room}>
+              {check}
               {item.title}
             </span>
           </>
         ) : (
           <span className={cn("min-w-0", short && "truncate")} style={short ? room : undefined}>
             <span
-              className={cn("font-medium", short ? "mr-2 inline" : "block")}
+              className={cn("font-medium", short ? "mr-2 inline" : "block", titleClass)}
               style={short ? undefined : room}
             >
+              {check}
               {item.title}
             </span>
             <span className={cn("text-[12.5px]", TIME)}>{times}</span>
