@@ -141,7 +141,7 @@ export const TaskPatchSchema = z
     due: DuePatchSchema.nullable(),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { message: "Nothing to change" });
+  .refine((p) => Object.values(p).some((v) => v !== undefined), { message: "Nothing to change" });
 export type TaskPatch = z.infer<typeof TaskPatchSchema>;
 
 /** The stored shape of the patchable fields (what an Undo puts back). */
@@ -173,7 +173,11 @@ export const TaskUndoSchema = z.discriminatedUnion("kind", [
     status: z.enum(["todo", "done"]),
     completedAt: InstantSchema.nullable(),
   }),
-  z.strictObject({ kind: z.literal("task_patch"), taskId: TaskIdSchema, fields: TaskFieldsSchema }),
+  z.strictObject({
+    kind: z.literal("task_patch"),
+    taskId: TaskIdSchema,
+    fields: TaskFieldsSchema.partial(),
+  }),
   z.strictObject({ kind: z.literal("task_delete"), taskId: TaskIdSchema }),
   z.strictObject({ kind: z.literal("task_restore"), task: RestorableTaskSchema }),
 ]);

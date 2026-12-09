@@ -144,6 +144,8 @@ describe("schemas", () => {
     expect(TaskPatchSchema.safeParse({ estimateMinutes: 20 }).success).toBe(false);
     expect(TaskPatchSchema.safeParse({ title: "   " }).success).toBe(false);
     expect(TaskPatchSchema.safeParse({}).success).toBe(false);
+    expect(TaskPatchSchema.safeParse({ title: undefined }).success).toBe(false);
+    expect(TaskPatchSchema.safeParse({ title: "x", status: "done" }).success).toBe(false);
     expect(TaskPatchSchema.safeParse({ estimateMinutes: 45 }).success).toBe(true);
   });
 

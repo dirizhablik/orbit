@@ -19,7 +19,7 @@ const PAGE = 1000;
 const CHUNK = 100;
 const DAY_MS = 86_400_000;
 /** A task with the event that holds its time (at most one, by the unique index on events.task_id). */
-const TASK_SELECT = "*, events!events_owner_id_task_id_fkey(id, start_at, end_at)";
+export const TASK_SELECT = "*, events!events_owner_id_task_id_fkey(id, start_at, end_at)";
 
 type Result<T> = { data: T[] | null; error: { code: string } | null };
 

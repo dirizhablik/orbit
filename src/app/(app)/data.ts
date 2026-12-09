@@ -15,6 +15,7 @@ import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repositor
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
 import { SupabaseImportRepository } from "@/infrastructure/db/import-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
+import { SupabaseTaskRepository } from "@/infrastructure/db/task-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
@@ -38,6 +39,7 @@ export async function deps() {
     items: new SupabaseSyncedItemRepository(db),
     events: new SupabaseEventRepository(db),
     imports: new SupabaseImportRepository(db),
+    tasks: new SupabaseTaskRepository(db),
   };
 }
 
