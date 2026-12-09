@@ -3,7 +3,7 @@ import { undoEdit } from "@/modules/events/application";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { Actor } from "@/modules/shared/application";
 import { TaskIdSchema, type EventId, type UserId } from "@/modules/shared/domain";
-import { getTaskList, scheduleTask } from "@/modules/tasks/application/schedule";
+import { countInbox, getTaskList, scheduleTask } from "@/modules/tasks/application/schedule";
 import { needsTime, type Task } from "@/modules/tasks/domain";
 import { BOB, instant, makeArea, makeSource, makeTask, zone } from "../fixtures";
 import { FakeProfileRepository, FakeTaskRepository, newProfile, USER_ID } from "./fakes";
@@ -218,5 +218,22 @@ describe("getTaskList", () => {
     const list = await getTaskList(actor, NOW, deps);
     expect(list.needsTime.map((t) => t.id)).toEqual([T1]);
     expect(Date.parse(list.slots[T2]!)).toBeGreaterThan(Date.parse(list.slots[T1]!));
+  });
+});
+
+describe("countInbox", () => {
+  it("counts open Orbit tasks that need a time, missed ones included", async () => {
+    const block = (start: string, end: string) => ({
+      eventId: EV,
+      start: instant(start),
+      end: instant(end),
+    });
+    seed({ id: T1 });
+    seed({ id: T2, block: block("2026-12-08T14:00:00Z", "2026-12-08T15:00:00Z") }); // missed
+    seed({ id: T3, block: block("2026-12-10T14:00:00Z", "2026-12-10T15:00:00Z") }); // ahead
+    seed({ id: T4, status: "done" });
+    seed({ id: T5, source: "canvas" });
+    seed({ id: T1 }, BOB);
+    expect(await countInbox(actor, NOW, deps)).toBe(2);
   });
 });

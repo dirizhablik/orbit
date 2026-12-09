@@ -6,8 +6,8 @@ import { AddBar } from "@/components/layout/add-bar";
 import { FirstRun } from "@/components/layout/first-run";
 import { SyncOnOpen } from "@/components/layout/sync-on-open";
 import { TopBar } from "@/components/layout/top-bar";
-import { DomainError } from "@/modules/shared/domain";
-import { isSignedIn, loadProfile, loadProfileOrSignIn } from "./data";
+import { DomainError, InstantSchema } from "@/modules/shared/domain";
+import { isSignedIn, loadInboxCount, loadProfile, loadProfileOrSignIn } from "./data";
 import {
   createEventAction,
   deleteEventAction,
@@ -48,9 +48,10 @@ async function Chrome() {
     if (!(e instanceof DomainError && e.code === "not_found")) throw e;
   }
   if (!profile) redirect("/sign-in"); // outside the try: redirect() throws
+  const inboxCount = await loadInboxCount(InstantSchema.parse(new Date().toISOString()));
   return (
     <>
-      <TopBar displayName={profile.displayName} />
+      <TopBar displayName={profile.displayName} inboxCount={inboxCount} />
       <FirstRun status={profile.onboardingStatus} />
     </>
   );

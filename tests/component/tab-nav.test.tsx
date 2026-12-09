@@ -20,4 +20,12 @@ describe("TabNav", () => {
     render(<TabNav />);
     expect(screen.getByRole("link", { name: "Week" })).toHaveAttribute("aria-current", "page");
   });
+
+  it("shows the Inbox count, and nothing for zero", () => {
+    pathname.current = "/";
+    const { rerender } = render(<TabNav inboxCount={3} />);
+    expect(screen.getByRole("link", { name: "Inbox, 3 waiting" })).toHaveTextContent("Inbox3");
+    rerender(<TabNav inboxCount={0} />);
+    expect(screen.getByRole("link", { name: "Inbox" })).toHaveTextContent(/^Inbox$/);
+  });
 });

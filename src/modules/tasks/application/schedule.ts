@@ -129,3 +129,14 @@ export async function getTaskList(
     count: orbit.length,
   };
 }
+
+/** The Inbox tab's badge: getTaskList's count without the calendar read. */
+export async function countInbox(
+  actor: Actor | null,
+  now: Instant,
+  deps: Pick<TaskDeps, "tasks">,
+): Promise<number> {
+  const { userId } = requireActor(actor);
+  const open = await deps.tasks.listOpen(userId);
+  return open.filter((t) => t.source === "orbit" && needsTime(t, now)).length;
+}
