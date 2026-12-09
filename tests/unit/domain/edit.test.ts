@@ -98,6 +98,18 @@ describe("UndoSchema", () => {
     { kind: "delete", eventId: ID },
     { kind: "patch", eventId: ID, fields: { title: "Old", timing, cancelled: false } },
     { kind: "restore", event, importId: null },
+    {
+      kind: "series",
+      writes: [
+        {
+          op: "insert",
+          row: { ...event, rule: null, recurringEventId: ID, originalStart: "2026-12-08" },
+          importIds: ["google:cal:ext"],
+        },
+        { op: "update", id: ID, fields: { title: "Old", rule: null, originalStart: null } },
+        { op: "delete", id: ID },
+      ],
+    },
   ];
   it.each(cases)("round-trips $kind", (undo) => {
     expect(UndoSchema.parse(undo)).toEqual(undo);
@@ -123,6 +135,14 @@ describe("UndoSchema", () => {
         fields: { meetingLink: "javascript:alert(1)" },
       }).success,
     ).toBe(false);
+  });
+  it("refuses a series write with an unknown key or an owner", () => {
+    const series = (write: object) => UndoSchema.safeParse({ kind: "series", writes: [write] });
+    expect(series({ op: "delete", id: ID, ownerId: ID }).success).toBe(false);
+    expect(series({ op: "update", id: ID, fields: { ownerId: ID } }).success).toBe(false);
+    const row = { ...event, rule: null, recurringEventId: null, originalStart: null };
+    expect(series({ op: "insert", row }).success).toBe(true);
+    expect(series({ op: "insert", row: { ...row, ownerId: ID } }).success).toBe(false);
   });
   it("refuses a restore that carries a rule", () => {
     const rule = { freq: "daily", interval: 1, end: { kind: "never" } };

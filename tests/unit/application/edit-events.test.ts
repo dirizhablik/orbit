@@ -490,3 +490,205 @@ describe("undoEdit", () => {
     );
   });
 });
+
+describe("scopes", () => {
+  const OCT_12 = "2026-10-12T13:00:00Z";
+  const retro = () =>
+    oneOff({
+      id: EXCEPTION,
+      title: "Retro",
+      recurringEventId: SERIES,
+      originalStart: instant(NOV_2),
+      timing: {
+        kind: "timed",
+        start: instant(NOV_2),
+        end: instant("2026-11-02T14:30:00Z"),
+        timeZone: NY,
+      },
+    });
+  // Undo restores every stored value; updatedAt moves on, as in the database.
+  const stored = (rows: Row[]) =>
+    rows.map(({ updatedAt: _u, ...rest }) => rest).sort((a, b) => a.id.localeCompare(b.id));
+  const edited = (row: Row | undefined) => Date.parse(row!.updatedAt) > Date.parse(row!.createdAt);
+
+  it("scope this keeps 3c's exception path", async () => {
+    events.rows = [series()];
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(), patch: { title: "Retro" }, scope: "this" },
+      deps,
+    );
+    expect(undo).toMatchObject({ kind: "delete" });
+    expect(events.rows.find((e) => e.id === SERIES)!.title).toBe("Standup");
+  });
+
+  it("scope all on an occurrence plans, applies and returns a series Undo", async () => {
+    events.rows = [series(), retro()];
+    const before = stored(events.rows);
+    // 10:00 New York on Oct 12 (EDT).
+    const timing = { kind: "timed", start: "2026-10-12T14:00:00Z", end: "2026-10-12T14:30:00Z" };
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(OCT_12), patch: { title: "Sync", timing }, scope: "all" },
+      deps,
+    );
+    const seriesRow = events.rows.find((e) => e.id === SERIES);
+    expect(seriesRow).toMatchObject({
+      title: "Sync",
+      timing: { start: "2026-10-05T14:00:00Z", end: "2026-10-05T14:30:00Z", timeZone: NY },
+    });
+    expect(edited(seriesRow)).toBe(true);
+    // The unmoved exception takes the new time (10:00 EST) and is re-keyed to it.
+    expect(events.rows.find((e) => e.id === EXCEPTION)).toMatchObject({
+      title: "Sync",
+      originalStart: "2026-11-02T15:00:00Z",
+      timing: { start: "2026-11-02T15:00:00Z", end: "2026-11-02T15:30:00Z" },
+    });
+    expect(undo.kind).toBe("series");
+
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
+  it("scope all on an exception target finds its series", async () => {
+    events.rows = [series(), retro()];
+    await updateEvent(
+      actor,
+      { target: byId(EXCEPTION), patch: { title: "Sync" }, scope: "all" },
+      deps,
+    );
+    expect(events.rows.map((e) => [e.id, e.title])).toEqual([
+      [SERIES, "Sync"],
+      [EXCEPTION, "Sync"],
+    ]);
+    // A title-only edit moves nothing.
+    expect(events.rows.map((e) => e.timing)).toEqual([series().timing, retro().timing]);
+  });
+
+  it("following on the first occurrence is saved as all", async () => {
+    events.rows = [series()];
+    await updateEvent(
+      actor,
+      { target: occurrence("2026-10-05T13:00:00Z"), patch: { title: "Sync" }, scope: "following" },
+      deps,
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({ title: "Sync", rule: series().rule });
+  });
+
+  it("following past the first occurrence splits the series; undo joins it back", async () => {
+    events.rows = [series(), retro()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "following" },
+      deps,
+    );
+    expect(events.rows.find((e) => e.id === SERIES)).toMatchObject({
+      title: "Standup",
+      rule: { end: { kind: "until" } },
+    });
+    const next = events.rows.find((e) => e.rule !== null && e.id !== SERIES);
+    expect(next).toMatchObject({ title: "Sync", timing: { start: "2026-10-12T13:00:00Z" } });
+    expect(edited(next)).toBe(true);
+
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
+  it("a timing kind change with scope this is refused; with all it saves", async () => {
+    const allDay = { kind: "all_day", startDate: "2026-11-02", endDate: "2026-11-03" };
+    events.rows = [series(), retro()];
+    await expectCode(
+      updateEvent(actor, { target: occurrence(), patch: { timing: allDay }, scope: "this" }, deps),
+      "validation_failed",
+    );
+    expect(events.rows).toEqual([series(), retro()]);
+
+    await updateEvent(
+      actor,
+      { target: occurrence(), patch: { timing: allDay }, scope: "all" },
+      deps,
+    );
+    expect(events.rows.map((e) => [e.id, e.timing.kind])).toEqual([[SERIES, "all_day"]]);
+  });
+
+  it("scope on a one-off is ignored", async () => {
+    events.rows = [oneOff()];
+    const { undo } = await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { title: "Dinner" }, scope: "all" },
+      deps,
+    );
+    expect(undo).toEqual({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
+    const deleted = await deleteEvent(actor, { target: byId(ONE_OFF), scope: "following" }, deps);
+    expect(deleted.undo.kind).toBe("restore");
+  });
+
+  it.each(["following", "all"])("a forged originalStart is refused (%s)", async (scope) => {
+    events.rows = [series()];
+    const forged = occurrence("2026-11-02T15:00:00Z");
+    await expectCode(
+      updateEvent(actor, { target: forged, patch: { title: "X" }, scope }, deps),
+      "validation_failed",
+    );
+    await expectCode(deleteEvent(actor, { target: forged, scope }, deps), "validation_failed");
+    expect(events.rows).toEqual([series()]);
+  });
+
+  it("treats another user's series as missing", async () => {
+    events.rows = [series({ ownerId: BOB })];
+    await expectCode(
+      updateEvent(actor, { target: occurrence(), patch: { title: "X" }, scope: "all" }, deps),
+      "not_found",
+    );
+    await expectCode(deleteEvent(actor, { target: occurrence(), scope: "all" }, deps), "not_found");
+    expect(events.rows).toEqual([series({ ownerId: BOB })]);
+  });
+
+  it("deletes all events of an imported series; undo restores rows and import links", async () => {
+    const source = makeSource({ externalId: "feed" });
+    const id = await seedImported(integration, source, "ext-s", {
+      timing: series().timing,
+      rule: series().rule,
+    });
+    events.rows.push(retro());
+    events.rows[1]!.recurringEventId = id;
+    const before = stored(events.rows);
+
+    const { undo } = await deleteEvent(
+      actor,
+      { target: { kind: "occurrence", seriesId: id, originalStart: OCT_12 }, scope: "all" },
+      deps,
+    );
+    expect(events.rows).toEqual([]);
+    expect(integration.imports.rows[0]!.eventId).toBeNull();
+
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+    expect(integration.imports.rows[0]!.eventId).toBe(id);
+  });
+
+  it("deletes this and following: the series ends, later exceptions go", async () => {
+    events.rows = [series(), retro()];
+    await deleteEvent(actor, { target: occurrence(OCT_12), scope: "following" }, deps);
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]!.rule).toMatchObject({ end: { kind: "until" } });
+  });
+
+  it("a series Undo naming another user's row is refused before any write", async () => {
+    events.rows = [series(), oneOff({ ownerId: BOB })];
+    const before = structuredClone(events.rows);
+    const rename = { op: "update", id: SERIES, fields: { title: "X" } };
+    for (const foreign of [
+      { op: "delete", id: ONE_OFF },
+      { op: "update", id: ONE_OFF, fields: { title: "Mine" } },
+    ]) {
+      await expectCode(
+        undoEdit(actor, { kind: "series", writes: [rename, foreign] }, deps),
+        "not_found",
+      );
+    }
+    expect(events.rows).toEqual(before);
+  });
+});

@@ -17,11 +17,15 @@ import {
   NewEventInputSchema,
   UndoSchema,
   UpdateInputSchema,
+  invertWrites,
   occurrences,
+  planSeriesEdit,
   type EventPatch,
   type EventRef,
   type EventTiming,
+  type Occurrence,
   type RestorableEvent,
+  type SeriesEdit,
   type Undo,
   type UndoFields,
 } from "../domain";
@@ -64,7 +68,13 @@ export async function updateEvent(
   const owner = requireActor(actor);
   const parsed = UpdateInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event update");
-  const { target, patch } = parsed.data;
+  const { target, patch, scope } = parsed.data;
+  const found = scope && scope !== "this" && (await seriesOf(owner, target, deps));
+  if (found) {
+    await checkArea(owner.userId, patch.lifeAreaId, deps);
+    const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
+    return editSeries(owner, found, { kind: "update", fields }, scope, deps);
+  }
   const resolved = await resolveTarget(owner, target, deps);
   const { row } = resolved;
   // The database requires an exception to keep its series' kind.
@@ -94,7 +104,10 @@ export async function deleteEvent(
   const parsed = DeleteInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event delete");
   const { userId } = owner;
-  const resolved = await resolveTarget(owner, parsed.data.target, deps);
+  const { target, scope } = parsed.data;
+  const found = scope && scope !== "this" && (await seriesOf(owner, target, deps));
+  if (found) return editSeries(owner, found, { kind: "delete" }, scope, deps);
+  const resolved = await resolveTarget(owner, target, deps);
   const { row } = resolved;
 
   if (!resolved.stored) {
@@ -132,7 +145,63 @@ export async function undoEdit(actor: Actor | null, input: unknown, deps: EditDe
     }
     case "restore":
       return deps.events.restore(owner.userId, undo.event, undo.importId);
+    case "series":
+      // Every row the writes change must be the actor's before anything is written.
+      for (const write of undo.writes) {
+        if (write.op !== "insert") requireOwned(owner, await deps.events.get(write.id));
+      }
+      return deps.events.applySeriesWrites(owner.userId, undo.writes);
   }
+}
+
+type FoundSeries = { series: OwnedEvent; chosen: Occurrence };
+
+/** The series and occurrence a "following"/"all" edit starts from; null for a one-off. */
+async function seriesOf(
+  actor: Actor,
+  target: EventRef,
+  deps: EditDeps,
+): Promise<FoundSeries | null> {
+  let seriesId = target.kind === "occurrence" ? target.seriesId : null;
+  let originalStart = target.kind === "occurrence" ? target.originalStart : null;
+  if (target.kind === "event") {
+    const row = requireOwned(actor, await deps.events.get(target.id));
+    if (row.rule !== null) throw invalid("Series edits target an occurrence");
+    if (row.recurringEventId === null || row.originalStart === null) return null;
+    seriesId = row.recurringEventId;
+    originalStart = row.originalStart;
+  }
+  const series = requireOwned(actor, await deps.events.get(seriesId!));
+  const chosen = await verifiedOccurrence(actor, series, originalStart!, deps);
+  return { series, chosen };
+}
+
+/** Plans the series edit, applies it in one transaction, and returns the writes that undo it. */
+async function editSeries(
+  owner: Actor,
+  { series, chosen }: FoundSeries,
+  change: SeriesEdit["change"],
+  scope: "following" | "all",
+  deps: EditDeps,
+): Promise<{ undo: Undo }> {
+  const { userId } = owner;
+  const exceptions = await deps.events.seriesExceptions(userId, series.id);
+  const writes = planSeriesEdit({
+    series,
+    exceptions,
+    chosen,
+    change,
+    scope,
+    newId: () => deps.events.newId(),
+  });
+  // The rows as stored, without the owner: Undo never names one.
+  const before = new Map(
+    [series, ...exceptions].map(({ ownerId: _owner, ...row }) => [row.id, row]),
+  );
+  const deleted = writes.flatMap((w) => (w.op === "delete" ? [w.id] : []));
+  const undo = invertWrites(writes, before, await deps.events.importIdsOf(userId, deleted));
+  await deps.events.applySeriesWrites(userId, writes);
+  return { undo: { kind: "series", writes: undo } };
 }
 
 type Target = { stored: true; row: OwnedEvent } | { stored: false; row: NewEvent };
@@ -146,20 +215,8 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
   }
 
   const series = requireOwned(actor, await deps.events.get(target.seriesId));
-  const { rule } = series;
-  if (rule === null) throw invalid("Not a repeating event");
   const { originalStart } = target;
-  const isDate = LocalDateSchema.safeParse(originalStart).success;
-  if (isDate !== (series.timing.kind === "all_day")) throw invalid("Wrong kind of start");
-
-  // The series must generate this exact start, so a forged one never makes a phantom exception.
-  const zone = await profileZone(actor.userId, deps);
-  const match = occurrences(
-    { timing: series.timing, rule },
-    around(originalStart, isDate, zone),
-    zone,
-  ).find((o) => o.originalStart === originalStart);
-  if (!match) throw invalid("Not an occurrence of this series");
+  const match = await verifiedOccurrence(actor, series, originalStart, deps);
 
   const existing = await deps.events.findException(actor.userId, series.id, originalStart);
   if (existing) return { stored: true, row: existing };
@@ -182,6 +239,28 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
       cancelled: false,
     },
   };
+}
+
+/** The occurrence the series generates at exactly `originalStart`, so a forged one is refused. */
+async function verifiedOccurrence(
+  actor: Actor,
+  series: OwnedEvent,
+  originalStart: Instant | LocalDate,
+  deps: EditDeps,
+): Promise<Occurrence> {
+  const { rule } = series;
+  if (rule === null) throw invalid("Not a repeating event");
+  const isDate = LocalDateSchema.safeParse(originalStart).success;
+  if (isDate !== (series.timing.kind === "all_day")) throw invalid("Wrong kind of start");
+
+  const zone = await profileZone(actor.userId, deps);
+  const match = occurrences(
+    { timing: series.timing, rule },
+    around(originalStart, isDate, zone),
+    zone,
+  ).find((o) => o.originalStart === originalStart);
+  if (!match) throw invalid("Not an occurrence of this series");
+  return match;
 }
 
 /** One day either side of the start: for a date, the local midnights in the profile zone. */

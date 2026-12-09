@@ -37,6 +37,7 @@ const event = (key: string, title: string, start: string, end: string): Calendar
   busy: true,
   ref: { kind: "event", id: key.slice(6) as never },
   repeat: null,
+  firstOfSeries: false,
   overdue: false,
 });
 

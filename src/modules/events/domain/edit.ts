@@ -12,6 +12,8 @@ import {
   type LocalDate,
 } from "@/modules/shared/domain";
 import { EventTimingSchema, type EventTiming } from "./event";
+import { RepeatRuleSchema } from "./recurrence";
+import type { SeriesWrite } from "./series-edit";
 import type { NewEvent } from "./stored-event";
 
 export const TITLE_MAX = 500;
@@ -115,10 +117,15 @@ export const NewEventInputSchema = z
   })
   .strict();
 
+/** Which dates of a repeating event an edit applies to; without one, "this". */
+export const ScopeSchema = z.enum(["this", "following", "all"]);
+
 export const UpdateInputSchema = z
-  .object({ target: EventRefSchema, patch: EventPatchSchema })
+  .object({ target: EventRefSchema, patch: EventPatchSchema, scope: ScopeSchema.optional() })
   .strict();
-export const DeleteInputSchema = z.object({ target: EventRefSchema }).strict();
+export const DeleteInputSchema = z
+  .object({ target: EventRefSchema, scope: ScopeSchema.optional() })
+  .strict();
 
 export type UndoFields = Omit<EventPatch, "timing"> & {
   timing?: EventTiming;
@@ -135,25 +142,30 @@ export type RestorableEvent = Omit<NewEvent, "rule" | "recurringEventId" | "orig
 export type Undo =
   | { kind: "delete"; eventId: EventId }
   | { kind: "patch"; eventId: EventId; fields: UndoFields }
-  | { kind: "restore"; event: RestorableEvent; importId: string | null };
+  | { kind: "restore"; event: RestorableEvent; importId: string | null }
+  | { kind: "series"; writes: SeriesWrite[] };
 
 // Stored values are replayed as they were: the stored shape only, no edit limits.
 // Imported notes can exceed NOTES_MAX, and an imported location can be "".
-const UndoFieldsSchema = z
-  .object({
-    title: z.string().min(1).max(TITLE_MAX),
-    timing: EventTimingSchema,
-    lifeAreaId: LifeAreaIdSchema.nullable(),
-    location: z.string().nullable(),
-    meetingLink: MeetingLinkSchema.nullable(),
-    notes: z.string().nullable(),
-    busy: z.boolean(),
-    areaSetByUser: z.boolean(),
-    cancelled: z.boolean(),
-  })
-  .partial()
+const StoredFieldsSchema = z.object({
+  title: z.string().min(1).max(TITLE_MAX),
+  timing: EventTimingSchema,
+  lifeAreaId: LifeAreaIdSchema.nullable(),
+  location: z.string().nullable(),
+  meetingLink: MeetingLinkSchema.nullable(),
+  notes: z.string().nullable(),
+  busy: z.boolean(),
+  areaSetByUser: z.boolean(),
+  cancelled: z.boolean(),
+});
+const UndoFieldsSchema = StoredFieldsSchema.partial()
   .strict()
   .refine(atLeastOne, "Nothing to undo");
+const SeriesKeysSchema = z.object({
+  rule: RepeatRuleSchema.nullable(),
+  recurringEventId: EventIdSchema.nullable(),
+  originalStart: z.union([InstantSchema, LocalDateSchema]).nullable(),
+});
 
 const RestorableEventSchema = z
   .object({
@@ -171,6 +183,26 @@ const RestorableEventSchema = z
   })
   .strict();
 
+const SeriesWriteSchema = z.discriminatedUnion("op", [
+  z
+    .object({
+      op: z.literal("insert"),
+      row: RestorableEventSchema.extend(SeriesKeysSchema.shape)
+        .extend({ createdAt: InstantSchema.optional() })
+        .strict(),
+      importIds: z.array(z.string()).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("update"),
+      id: EventIdSchema,
+      fields: StoredFieldsSchema.extend(SeriesKeysSchema.shape).partial().strict(),
+    })
+    .strict(),
+  z.object({ op: z.literal("delete"), id: EventIdSchema }).strict(),
+]);
+
 export const UndoSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("delete"), eventId: EventIdSchema }).strict(),
   z.object({ kind: z.literal("patch"), eventId: EventIdSchema, fields: UndoFieldsSchema }).strict(),
@@ -181,4 +213,5 @@ export const UndoSchema = z.discriminatedUnion("kind", [
       importId: z.string().nullable(),
     })
     .strict(),
+  z.object({ kind: z.literal("series"), writes: z.array(SeriesWriteSchema) }).strict(),
 ]) as unknown as z.ZodType<Undo>;

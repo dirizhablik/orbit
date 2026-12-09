@@ -234,6 +234,7 @@ export function EditorProvider({
         busy: true,
         ref: null,
         repeat: null,
+        firstOfSeries: false,
         overdue: false,
       };
       openEditor(item, true, draft, from);

@@ -46,6 +46,8 @@ export interface CalendarItem {
   ref: EventRef | null;
   /** Occurrences and exceptions: the series' rule text (describeRule); "Repeating event" when the series isn't loaded. */
   repeat: string | null;
+  /** The series' first occurrence (or its exception): "This and following" is All events there. */
+  firstOfSeries: boolean;
   /** Due items only: due before `now`. */
   overdue: boolean;
 }
@@ -104,6 +106,7 @@ export function buildCalendar(input: {
     origin: EventOrigin | null,
     ref: EventRef,
     rule: EventWithOrigin | null | undefined,
+    originalStart: string | null,
   ) => {
     const item: CalendarItem = {
       key,
@@ -126,6 +129,11 @@ export function buildCalendar(input: {
         : rule === null
           ? null
           : "Repeating event",
+      // A series' first occurrence is its start (recurrence yields the start first).
+      firstOfSeries:
+        !!rule &&
+        originalStart !== null &&
+        Date.parse(originalStart) === Date.parse(startOf(rule.timing)),
       overdue: false,
     };
     const range = eventInstantRange(t, zone);
@@ -153,6 +161,7 @@ export function buildCalendar(input: {
         event.origin,
         { kind: "event", id: event.id },
         null,
+        null,
       );
     } else {
       const series = seriesById.get(seriesId);
@@ -164,6 +173,7 @@ export function buildCalendar(input: {
         origin,
         { kind: "event", id: event.id },
         series,
+        event.originalStart,
       );
     }
   }
@@ -176,7 +186,8 @@ export function buildCalendar(input: {
         seriesId: series.id,
         originalStart: o.originalStart,
       };
-      place(`event:${series.id}:${o.originalStart}`, series, o.timing, series.origin, ref, series);
+      const key = `event:${series.id}:${o.originalStart}`;
+      place(key, series, o.timing, series.origin, ref, series, o.originalStart);
     }
   }
 
@@ -202,6 +213,7 @@ export function buildCalendar(input: {
       busy: false,
       ref: null,
       repeat: null,
+      firstOfSeries: false,
       overdue: at !== null ? Date.parse(at) < nowMs : date < today,
     });
   }
@@ -217,6 +229,8 @@ export function buildCalendar(input: {
 
 const dueRank = (item: CalendarItem) =>
   item.timing.kind === "due" && item.timing.at === null ? 1 : 0;
+
+const startOf = (t: EventTiming) => (t.kind === "timed" ? t.start : t.startDate);
 
 function startMs(item: CalendarItem): number {
   const t = item.timing;
