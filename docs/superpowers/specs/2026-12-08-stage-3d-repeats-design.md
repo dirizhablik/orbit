@@ -146,6 +146,8 @@ The Stage 3 spec §5.2 rules, made exact:
   scope question. The series ends the day before the chosen occurrence, which becomes a one-off with the
   card's changes; later dates and their exceptions go, earlier dates stay (they are history).
   *(Claude's call: one meaning, and past dates are never deleted by it.)*
+  *(amended during the build)* "Later" goes by an exception's original date: one keyed on or after the
+  stop date but moved before it is deleted too, as Google does; Undo brings it back.
 - **Imports:** a series imported from Google keeps its `imports` link on the old series row; a new
   series from a split has none. Sync never re-imports a recorded id, so edits and deletions stick.
 - Every new row is "edited" for `import_events` (`updated_at > created_at`), as `restore_event` does.
