@@ -99,6 +99,7 @@ export function planSeriesEdit(edit: SeriesEdit): SeriesWrite[] {
 
   const updates = update(series.id, seriesFields);
   const deletes: SeriesWrite[] = [];
+  const keptOn = keptDay(timing, shown, chosenDate, next);
   for (const e of exceptions) {
     const key = e.originalStart!;
     const date = next.moveDate(dateOf(key, oldZone));
@@ -108,14 +109,16 @@ export function planSeriesEdit(edit: SeriesEdit): SeriesWrite[] {
       continue;
     }
     // The chosen exception takes the new time; others only if they still sat on their occurrence.
+    const isChosen = timing !== undefined && Date.parse(key) === Date.parse(chosen.originalStart);
     const unmoved =
-      (timing !== undefined && Date.parse(key) === Date.parse(chosen.originalStart)) ||
+      isChosen ||
       (e.timing.kind === series.timing.kind &&
         startMs(e.timing) === Date.parse(key) &&
         lengthMs(e.timing) === lengthMs(series.timing));
+    const to = isChosen && keptOn ? keptOn : now.timing;
     const fields: SeriesFields = { ...shared };
     if (Date.parse(now.originalStart) !== Date.parse(key)) fields.originalStart = now.originalStart;
-    if (unmoved && !sameTiming(e.timing, now.timing)) fields.timing = now.timing;
+    if (unmoved && !sameTiming(e.timing, to)) fields.timing = to;
     updates.push(...update(e.id, fields));
   }
   return [...updates, ...deletes];
@@ -124,7 +127,8 @@ export function planSeriesEdit(edit: SeriesEdit): SeriesWrite[] {
 /**
  * This and following, past the first occurrence: the series ends the day before the cut and a new
  * series starts where the chosen occurrence lands. Cancelled exceptions from the cut move to it;
- * changed ones (and the chosen one, whose fields the new series takes) are deleted.
+ * changed ones (and the chosen one, whose fields the new series takes) are deleted, except a chosen
+ * one moved to another day whose day the change keeps: it moves to the new series at `target`.
  */
 function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate): SeriesWrite[] {
   const { series, exceptions, chosen, change } = edit;
@@ -183,9 +187,11 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
     endBefore(cut),
   ];
   const deletes: SeriesWrite[] = [];
+  const keptOn = keptDay(target, shown, chosenDate, next);
   for (const e of exceptions) {
     if (keyDate(e) < cut) continue;
-    const date = e.cancelled ? next.moveDate(keyDate(e)) : null;
+    const kept = keptOn && e === own;
+    const date = e.cancelled || kept ? next.moveDate(keyDate(e)) : null;
     const now = date && occurrenceOn(next, date);
     if (!now) {
       deletes.push(remove(e));
@@ -195,6 +201,7 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
     if (Date.parse(now.originalStart) !== Date.parse(e.originalStart!)) {
       fields.originalStart = now.originalStart;
     }
+    if (kept && !sameTiming(e.timing, target)) fields.timing = target;
     writes.push({ op: "update", id: e.id, fields });
   }
   return [...writes, ...deletes];
@@ -250,9 +257,24 @@ function chosenRow(
   return { own, shown: dateOf(startOf((own ?? chosen).timing), zone) };
 }
 
+/**
+ * `target`, when the chosen occurrence is shown off its own date (a moved exception) and the change
+ * keeps that shown day: it stays an exception there instead of going back to the rule's date.
+ */
+function keptDay(
+  target: EventTiming | undefined,
+  shown: LocalDate,
+  chosenDate: LocalDate,
+  next: Reshaped,
+): EventTiming | undefined {
+  return target && shown !== chosenDate && !next.dayMove ? target : undefined;
+}
+
 interface Reshaped {
   timing: EventTiming;
   rule: RepeatRule;
+  /** The change moves the chosen occurrence off the day it is shown on. */
+  dayMove: boolean;
   /** Where an exception's original date now falls; null drops the exception. */
   moveDate: (date: LocalDate) => LocalDate | null;
 }
@@ -324,7 +346,7 @@ function reshape(
     );
     rule = { ...rule, end: { kind: "until", until: zone ? endOfDay(last, zone) : last } };
   }
-  return { timing, rule, moveDate };
+  return { timing, rule, moveDate, dayMove };
 }
 
 /** A weekly rule swaps the dragged weekday; an nth-weekday rule takes the new date's. */

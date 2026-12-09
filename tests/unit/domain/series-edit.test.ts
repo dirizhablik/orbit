@@ -678,7 +678,7 @@ describe("planSeriesEdit, All events", () => {
     ]);
   });
 
-  it("a time-only change of a moved exception keeps the rule's days", () => {
+  it("a time-only change of a moved exception keeps the rule's days and its shown day", () => {
     // Wednesday Dec 9 moved to Thursday Dec 10; its time changes from 10am to 11am.
     const wednesday = exception(
       klass,
@@ -700,7 +700,7 @@ describe("planSeriesEdit, All events", () => {
         id: wednesday.id,
         fields: {
           originalStart: instant("2026-12-09T16:00:00Z"),
-          timing: timed("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z"), // the series' Wed at 11
+          timing: timed("2026-12-10T16:00:00Z", "2026-12-10T17:00:00Z"), // still Thursday, at 11
         },
       },
     ]);
@@ -992,6 +992,40 @@ describe("planSeriesEdit, This and following", () => {
     ]);
   });
 
+  it("a time-only change of a moved exception keeps it on its shown day, in the new series", () => {
+    // Wednesday Dec 16 moved to Thursday Dec 17, dragged there from 10am to 11am.
+    const wednesday = exception(
+      klass,
+      "2026-12-16T15:00:00Z",
+      timed("2026-12-17T15:00:00Z", "2026-12-17T16:00:00Z"),
+    );
+    const at11 = timed("2026-12-17T16:00:00Z", "2026-12-17T17:00:00Z");
+    const writes = follow(klass, [wednesday], "2026-12-16T15:00:00Z", {
+      kind: "update",
+      fields: { timing: at11 },
+    });
+    expect(writes).toEqual([
+      {
+        op: "insert",
+        row: inserted(klass, { timing: timed("2026-12-16T16:00:00Z", "2026-12-16T17:00:00Z") }),
+      },
+      {
+        op: "update",
+        id: klass.id,
+        fields: { rule: { ...weekly(["MO", "WE", "FR"]), end: until("2026-12-16T04:59:59Z") } },
+      },
+      {
+        op: "update",
+        id: wednesday.id,
+        fields: {
+          recurringEventId: NEW_ID,
+          originalStart: instant("2026-12-16T16:00:00Z"),
+          timing: at11,
+        },
+      },
+    ]);
+  });
+
   it("a merge into the next week starts the new series at its next date, losing none", () => {
     // Mon/Wed/Fri, Wed Dec 9 dragged to Mon Dec 14: Mon/Fri from Fri Dec 11.
     const writes = follow(klass, [], "2026-12-09T15:00:00Z", {
@@ -1131,6 +1165,22 @@ describe("invertWrites", () => {
     });
     const nights = tableOf([sleep, late, cancelled]);
     expect(roundTrip(nights, split)).toEqual(nights);
+
+    // A moved exception kept on its shown day, All events and This and following.
+    const thursday = exception(
+      klass,
+      "2026-12-16T15:00:00Z",
+      timed("2026-12-17T15:00:00Z", "2026-12-17T16:00:00Z"),
+    );
+    const at11 = {
+      kind: "update",
+      fields: { timing: timed("2026-12-17T16:00:00Z", "2026-12-17T17:00:00Z") },
+    } as const;
+    const moved = tableOf([klass, thursday]);
+    expect(roundTrip(moved, plan(klass, [thursday], "2026-12-16T15:00:00Z", at11))).toEqual(moved);
+    expect(roundTrip(moved, follow(klass, [thursday], "2026-12-16T15:00:00Z", at11))).toEqual(
+      moved,
+    );
 
     const deleteAll = plan(klass, [classMonday, classCancelled], "2026-12-09T15:00:00Z", {
       kind: "delete",
