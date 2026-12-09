@@ -22,6 +22,7 @@ const block = (title: string, start: string, end: string): CalendarItem => ({
   overdue: false,
   ref: null,
   repeat: null,
+  rule: null,
   firstOfSeries: false,
   meetingLink: null,
 });

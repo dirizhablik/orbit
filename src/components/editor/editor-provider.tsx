@@ -300,6 +300,7 @@ export function EditorProvider({
         busy: true,
         ref: null,
         repeat: null,
+        rule: null,
         firstOfSeries: false,
         overdue: false,
       };

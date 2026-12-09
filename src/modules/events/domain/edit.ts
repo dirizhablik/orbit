@@ -12,7 +12,7 @@ import {
   type LocalDate,
 } from "@/modules/shared/domain";
 import { EventTimingSchema, type EventTiming } from "./event";
-import { RepeatRuleSchema } from "./recurrence";
+import { RepeatRuleSchema, type RepeatRule } from "./recurrence";
 import type { SeriesWrite } from "./series-edit";
 import type { NewEvent } from "./stored-event";
 
@@ -87,6 +87,8 @@ export interface EventPatch {
   meetingLink?: string | null;
   notes?: string | null;
   busy?: boolean;
+  /** A new repeat rule; null is "Does not repeat". */
+  rule?: RepeatRule | null;
 }
 
 const atLeastOne = (o: object) => Object.values(o).some((v) => v !== undefined);
@@ -100,6 +102,7 @@ export const EventPatchSchema = z
     meetingLink: LinkField,
     notes: optionalText(NOTES_MAX),
     busy: z.boolean(),
+    rule: RepeatRuleSchema.nullable(),
   })
   .partial()
   .strict()
@@ -114,6 +117,7 @@ export const NewEventInputSchema = z
     meetingLink: LinkField,
     notes: optionalText(NOTES_MAX),
     busy: z.boolean(),
+    rule: RepeatRuleSchema.optional(),
   })
   .strict();
 
@@ -127,7 +131,7 @@ export const DeleteInputSchema = z
   .object({ target: EventRefSchema, scope: ScopeSchema.optional() })
   .strict();
 
-export type UndoFields = Omit<EventPatch, "timing"> & {
+export type UndoFields = Omit<EventPatch, "timing" | "rule"> & {
   timing?: EventTiming;
   areaSetByUser?: boolean;
   cancelled?: boolean;

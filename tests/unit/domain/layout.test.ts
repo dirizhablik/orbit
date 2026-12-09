@@ -35,6 +35,7 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     overdue: false,
     ref: null,
     repeat: null,
+    rule: null,
     firstOfSeries: false,
     meetingLink: null,
     ...extra,

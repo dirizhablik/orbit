@@ -43,6 +43,7 @@ const lecture: CalendarItem = {
   busy: true,
   ref: { kind: "event", id: EVENT_ID as never },
   repeat: null,
+  rule: null,
   firstOfSeries: false,
   overdue: false,
 };
