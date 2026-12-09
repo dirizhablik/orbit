@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalDate } from "@/modules/shared/domain";
-import { presetOf, repeatPresets } from "@/modules/events/domain";
-import { weekStartOf } from "@/modules/events/domain/repeat-presets";
+import { presetOf, repeatPresets, ruleWeekStart } from "@/modules/events/domain";
 
 const d = (s: string) => s as LocalDate;
 const labels = (start: string) => repeatPresets(d(start), "MO").map((p) => p.label);
@@ -55,10 +54,10 @@ describe("repeatPresets", () => {
   });
 });
 
-describe("weekStartOf", () => {
+describe("ruleWeekStart", () => {
   it("maps the profile setting", () => {
-    expect(weekStartOf("monday")).toBe("MO");
-    expect(weekStartOf("sunday")).toBe("SU");
+    expect(ruleWeekStart("monday")).toBe("MO");
+    expect(ruleWeekStart("sunday")).toBe("SU");
   });
 });
 
@@ -76,6 +75,12 @@ describe("presetOf", () => {
     expect(presetOf({ ...weekly, interval: 2 }, start)).toBe("custom");
     expect(presetOf({ ...weekly, end: { kind: "count", count: 3 } }, start)).toBe("custom");
     expect(presetOf({ ...weekly, days: ["TU", "TH"] }, start)).toBe("custom");
+  });
+  it("reads weekdays as a set", () => {
+    const weekdays = repeatPresets(start, "MO")[6]!.rule!;
+    expect(
+      presetOf({ ...weekdays, days: ["FR", "MO", "TU", "WE", "TH"] } as typeof weekdays, start),
+    ).toBe("weekdays");
   });
   it("ignores the week start at interval 1", () => {
     const weekly = repeatPresets(start, "MO")[2]!.rule!;

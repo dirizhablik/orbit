@@ -23,7 +23,7 @@ export interface RepeatPreset {
   rule: RepeatRule | null;
 }
 
-export const weekStartOf = (weekStartsOn: "monday" | "sunday"): Weekday =>
+export const ruleWeekStart = (weekStartsOn: "monday" | "sunday"): Weekday =>
   weekStartsOn === "monday" ? "MO" : "SU";
 
 /** Google's repeat list for an event starting on `start`, without "Custom…" (the card adds it). */
@@ -81,13 +81,19 @@ export function repeatPresets(start: LocalDate, weekStart: Weekday): RepeatPrese
   return presets;
 }
 
-/** Which preset a rule is, or "custom". Week start doesn't matter at interval 1. */
+/** Weekly days as a set (in week order) and no week start: neither matters for a preset at interval 1. */
+const normalized = (rule: RepeatRule) =>
+  JSON.stringify(
+    rule.freq === "weekly"
+      ? { ...rule, weekStart: "MO", days: WEEKDAYS.filter((d) => rule.days.includes(d)) }
+      : rule,
+  );
+
+/** Which preset a rule is, or "custom". */
 export function presetOf(rule: RepeatRule | null, start: LocalDate): PresetId | "custom" {
   if (!rule) return "none";
-  const weekStart = rule.freq === "weekly" ? rule.weekStart : "MO";
-  const same = JSON.stringify(rule);
+  const same = normalized(rule);
   return (
-    repeatPresets(start, weekStart).find((p) => p.rule && JSON.stringify(p.rule) === same)?.id ??
-    "custom"
+    repeatPresets(start, "MO").find((p) => p.rule && normalized(p.rule) === same)?.id ?? "custom"
   );
 }
