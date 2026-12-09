@@ -74,8 +74,8 @@ keeps 4a's toast, "Added to Inbox: <title> · Undo".
 
 **The live preview:**
 
-- **Strip above the bar** (prototype `.parse`): chips for the area (dot and name), the day ("Today",
-  "Tomorrow", "Sunday", "Next Sunday", "Dec 14"), "10am to 11am", the length, a "Due Fri" chip when
+- **Strip above the bar** (prototype `.parse`): chips for the area (dot and name), the day (4a's day labels:
+  "Today", "Tomorrow", "Sun", "Thu Dec 17"), "10am to 11am", the length, a "Due Fri" chip when
   there's a due, then the preview text. It appears once two or more characters are typed, while the
   input has focus, and hides on blur and after Enter. `aria-live="polite"`, and the input points at
   it with `aria-describedby`.
