@@ -86,10 +86,14 @@ const AddFromBarSchema = z.object({
   start: InstantSchema.optional(),
 });
 
-/** The browser's start, if it is on the read day (profile zone) and ends by that day's midnight. */
-function honoredStart(draft: AddDraft, start: Instant | undefined, zone: TimeZoneId) {
+/**
+ * The browser's start, if it is not before now, is on the read day (profile zone) and ends by that
+ * day's midnight.
+ */
+function honoredStart(draft: AddDraft, start: Instant | undefined, zone: TimeZoneId, now: Instant) {
   if (start === undefined || draft.day === null) return null;
   const ms = Date.parse(start);
+  if (ms < Date.parse(now)) return null;
   const midnight = Date.parse(localMidnightInstant(addDays(draft.day, 1), zone));
   if (localDateAt(ms, zone) !== draft.day || ms + draft.minutes * MINUTE_MS > midnight) return null;
   return start;
@@ -122,7 +126,7 @@ export async function addFromBar(
     deps.areas.list(userId),
   ]);
   const draft = readAddText(text, { now, zone, areas });
-  let start = honoredStart(draft, parsed.data.start, zone);
+  let start = honoredStart(draft, parsed.data.start, zone, now);
   if (start === null) {
     const plan = await planAdd(actor, draft, now, deps);
     if (plan.kind === "slot") start = plan.start;

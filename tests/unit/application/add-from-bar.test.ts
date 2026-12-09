@@ -212,6 +212,16 @@ describe("addFromBar", () => {
     expect(over.start).toBe("2027-03-14T13:00:00Z");
   });
 
+  it("plans again when the start is before now, so a past time goes to the Inbox", async () => {
+    // 10am today in New York; it is 3pm.
+    const today = await add({ text: "gym today 10am", start: "2026-12-09T15:00:00Z" });
+    expect(today).toMatchObject({ start: null, eventId: null, undo: { kind: "task_delete" } });
+    // Dec 1 is gone, so the reader means next year's; the old day's start is not used.
+    const dec1 = await add({ text: "gym dec 1", start: "2026-12-01T15:00:00Z" });
+    expect(dec1.start).toBe("2027-12-01T14:00:00Z");
+    expect(deps.events.rows).toHaveLength(1);
+  });
+
   it("ignores a start when nothing schedules", async () => {
     const result = await add({ text: "call mom", start: "2026-12-13T15:00:00Z" });
     expect(result).toMatchObject({ start: null, eventId: null });
