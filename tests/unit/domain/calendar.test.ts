@@ -668,6 +668,44 @@ describe("buildCalendar: edit targets", () => {
     expect(orphan[0]?.timed[0]?.repeat).toBe("Repeating event");
   });
 
+  it("firstOfSeries is true only on the series' first occurrence and its exception", () => {
+    const series = weekly();
+    const week = { from: "2026-11-02", to: "2026-11-10", zone: chicago };
+    const timedOf = (days: CalendarDay[]) =>
+      days.flatMap((d) => d.timed.map((i) => [i.title, i.firstOfSeries]));
+    const one = timed("Coffee", "2026-11-03T15:00:00Z", "2026-11-03T16:00:00Z");
+    expect(timedOf(calendar({ series: [series], events: [one], ...week }))).toEqual([
+      ["Lecture", true],
+      ["Coffee", false],
+      ["Lecture", false],
+    ]);
+
+    const original = instant("2026-11-02T15:00:00Z");
+    const moved = (start: string, end: string, originalStart = original) =>
+      timed("Moved", start, end, { recurringEventId: series.id, originalStart });
+    const first = moved("2026-11-02T18:00:00Z", "2026-11-02T19:00:00Z");
+    const later = moved(
+      "2026-11-09T18:00:00Z",
+      "2026-11-09T19:00:00Z",
+      instant("2026-11-09T15:00:00Z"),
+    );
+    const days = calendar({
+      events: [first, later],
+      series: [series],
+      exceptionKeys: [first, later].map((e) => ({
+        recurringEventId: series.id,
+        originalStart: e.originalStart!,
+      })),
+      ...week,
+    });
+    expect(timedOf(days)).toEqual([
+      ["Moved", true],
+      ["Moved", false],
+    ]);
+    const due = task("Essay", { kind: "instant", at: instant("2026-11-02T15:00:00Z") });
+    expect(calendar({ tasks: [due], ...range })[0]?.due[0]?.firstOfSeries).toBe(false);
+  });
+
   it("a due item has no ref, repeat or link", () => {
     const due = task("Essay", { kind: "instant", at: instant("2026-11-02T15:00:00Z") });
     const [item] = calendar({ tasks: [due], ...range })[0]?.due ?? [];

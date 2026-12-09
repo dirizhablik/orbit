@@ -371,6 +371,7 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
   restored: (string | null)[] = [];
   imports: FakeImportRepository | null = null;
   setAreasCalls: Array<{ id: EventId; lifeAreaId: LifeAreaId | null }[]> = [];
+  private lastWrite = 0;
 
   /** Deletes like the database: its exceptions cascade, its imports rows keep a null event. */
   delete(ownerId: UserId, id: EventId) {
@@ -464,7 +465,7 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
   }
 
   async update(ownerId: UserId, id: EventId, fields: StoredFields) {
-    Object.assign(this.owned(ownerId, id), fields);
+    this.patch(this.owned(ownerId, id), fields, this.now());
   }
 
   async remove(ownerId: UserId, id: EventId) {
@@ -491,25 +492,59 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
     return out;
   }
 
-  /** In list order, without the database's atomicity. */
+  /** In list order, all or nothing, like `apply_series_edit`. */
   async applySeriesWrites(ownerId: UserId, writes: readonly SeriesWrite[]) {
-    for (const write of writes) {
-      if (write.op === "insert") {
-        const { createdAt, ...row } = write.row;
-        const importIds = write.importIds ?? [];
-        const at = createdAt ?? this.imports?.clock ?? NOW;
-        this.rows.push({ ...row, ownerId, createdAt: at, updatedAt: this.imports?.clock ?? NOW });
-        for (const r of this.imports?.rows ?? []) {
-          if (r.ownerId === ownerId && !r.eventId && importIds.includes(importKey(r))) {
-            r.eventId = row.id;
-          }
-        }
-      } else if (write.op === "update") {
-        Object.assign(this.owned(ownerId, write.id), write.fields);
-      } else {
-        await this.remove(ownerId, write.id);
+    const rows = structuredClone(this.rows);
+    const links = (this.imports?.rows ?? []).map((r) => [r, r.eventId] as const);
+    try {
+      const now = this.now(); // one transaction, one now()
+      for (const write of writes) this.applyWrite(ownerId, write, now);
+    } catch (error) {
+      this.rows = rows;
+      for (const [r, eventId] of links) r.eventId = eventId;
+      throw error;
+    }
+  }
+
+  private applyWrite(ownerId: UserId, write: SeriesWrite, now: number) {
+    if (write.op === "update") return this.patch(this.owned(ownerId, write.id), write.fields, now);
+    if (write.op === "delete") {
+      this.owned(ownerId, write.id);
+      return this.delete(ownerId, write.id);
+    }
+    const { createdAt, ...row } = write.row;
+    if (this.rows.some((e) => e.id === row.id)) throw new Error("duplicate event id");
+    // Inserted rows count as edited: created_at is kept for Undo, always before updated_at.
+    const kept = createdAt !== undefined && Date.parse(createdAt) < now;
+    this.rows.push({
+      ...row,
+      ownerId,
+      createdAt: kept ? createdAt : iso(now - 1),
+      updatedAt: iso(now),
+    });
+    const importIds = write.importIds ?? [];
+    for (const r of this.imports?.rows ?? []) {
+      if (r.ownerId === ownerId && !r.eventId && importIds.includes(importKey(r))) {
+        r.eventId = row.id;
       }
     }
+  }
+
+  /** Like the updated_at trigger: a write that changes a stored value moves updatedAt on. */
+  private patch(row: Owned<StoredEvent>, fields: object, now: number) {
+    const changed = Object.entries(fields).some(
+      ([key, value]) => JSON.stringify(row[key as keyof StoredEvent]) !== JSON.stringify(value),
+    );
+    Object.assign(row, fields);
+    if (changed) row.updatedAt = iso(now);
+  }
+
+  /** The database's now(): the clock, but always after every earlier write. */
+  private now() {
+    const clock = Date.parse(this.imports?.clock ?? NOW);
+    const stored = this.rows.map((e) => Date.parse(e.updatedAt) + 1);
+    this.lastWrite = Math.max(clock, this.lastWrite + 1, ...stored);
+    return this.lastWrite;
   }
 
   async restore(ownerId: UserId, event: RestorableEvent, importId: string | null) {
@@ -533,6 +568,7 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
   }
 }
 
+const iso = (ms: number) => new Date(ms).toISOString() as Instant;
 const importKey = (r: ImportKey) => `${r.provider}:${r.calendarExternalId}:${r.externalId}`;
 
 /** Stores one imported one-off, as a sync would have. */

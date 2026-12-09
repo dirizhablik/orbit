@@ -33,6 +33,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   busy: true,
   ref: { kind: "event", id: "11111111-1111-4111-8111-111111111111" as never },
   repeat: null,
+  firstOfSeries: false,
   overdue: false,
   ...over,
 });

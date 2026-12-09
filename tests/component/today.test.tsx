@@ -32,6 +32,7 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   overdue: false,
   ref: null,
   repeat: null,
+  firstOfSeries: false,
   meetingLink: null,
   ...over,
 });
