@@ -17,15 +17,21 @@ import {
   NewEventInputSchema,
   UndoSchema,
   UpdateInputSchema,
+  endNotBefore,
+  endOfDay,
   invertWrites,
   occurrences,
   planSeriesEdit,
+  planStopSeries,
+  startOnRule,
   type EventPatch,
   type EventRef,
   type EventTiming,
   type Occurrence,
+  type RepeatRule,
   type RestorableEvent,
-  type SeriesEdit,
+  type SeriesFields,
+  type SeriesWrite,
   type Undo,
   type UndoFields,
 } from "../domain";
@@ -43,21 +49,28 @@ export async function createEvent(
   const { userId } = requireActor(actor);
   const parsed = NewEventInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event");
-  const { timing, ...fields } = parsed.data;
+  const { timing: picked, rule: given, ...fields } = parsed.data;
   await checkArea(userId, fields.lifeAreaId, deps);
   const id = deps.events.newId();
+  const timing: EventTiming =
+    picked.kind === "timed" ? { ...picked, timeZone: await profileZone(userId, deps) } : picked;
+  const rule = given ? withUntil(given, timing) : null;
+  const start = rule ? startOnRule(timing, rule) : timing;
   await deps.events.insert(userId, {
     ...fields,
     id,
-    timing:
-      timing.kind === "timed" ? { ...timing, timeZone: await profileZone(userId, deps) } : timing,
+    timing: start,
     areaSetByUser: fields.lifeAreaId !== null,
     cancelled: false,
-    rule: null,
+    rule: rule && endNotBefore(rule, start),
     recurringEventId: null,
     originalStart: null,
   });
-  return { id, undo: { kind: "delete", eventId: id } };
+  // A "delete" Undo refuses a series row; a new series is undone by a series Undo.
+  const undo: Undo = rule
+    ? { kind: "series", writes: [{ op: "delete", id }] }
+    : { kind: "delete", eventId: id };
+  return { id, undo };
 }
 
 export async function updateEvent(
@@ -68,12 +81,28 @@ export async function updateEvent(
   const owner = requireActor(actor);
   const parsed = UpdateInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event update");
-  const { target, patch, scope } = parsed.data;
-  const found = scope && scope !== "this" && (await seriesOf(owner, target, deps));
+  const { target, scope } = parsed.data;
+  const { rule, ...rest } = parsed.data.patch;
+  // "Does not repeat" (null) is the stop below, or nothing to do on a one-off.
+  const patch: EventPatch = rule ? { ...rest, rule } : rest;
+  const wide = scope === "following" || scope === "all";
+  const found = (wide || rule !== undefined) && (await seriesOf(owner, target, deps));
   if (found) {
     await checkArea(owner.userId, patch.lifeAreaId, deps);
     const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
-    return editSeries(owner, found, { kind: "update", fields }, scope, deps);
+    if (rule === null && !wide) {
+      return editSeries(
+        owner,
+        found,
+        (s) => planStopSeries({ ...s, fields, newId: deps.events.newId() }),
+        deps,
+      );
+    }
+    if (!wide) throw invalid("A new rule applies to following or all events");
+    if (rule === null) throw invalid("Does not repeat applies to this event only");
+    const change = { kind: "update", fields } as const;
+    const newId = () => deps.events.newId();
+    return editSeries(owner, found, (s) => planSeriesEdit({ ...s, change, scope, newId }), deps);
   }
   const resolved = await resolveTarget(owner, target, deps);
   const { row } = resolved;
@@ -83,7 +112,15 @@ export async function updateEvent(
   }
   await checkArea(owner.userId, patch.lifeAreaId, deps);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
+  if (Object.keys(fields).length === 0) throw invalid("Nothing to change");
 
+  // Only a stored one-off gets here with a rule: occurrences and exceptions were found above.
+  if (fields.rule && resolved.stored) {
+    const timing = startOnRule(fields.timing ?? row.timing, fields.rule);
+    if (timing !== row.timing) fields.timing = timing;
+    fields.rule = endNotBefore(fields.rule, timing);
+    return applyWrites(owner, [resolved.row], [{ op: "update", id: row.id, fields }], deps);
+  }
   if (!resolved.stored) {
     await deps.events.insert(owner.userId, { ...row, ...fields });
     return { undo: { kind: "delete", eventId: row.id } };
@@ -106,7 +143,11 @@ export async function deleteEvent(
   const { userId } = owner;
   const { target, scope } = parsed.data;
   const found = scope && scope !== "this" && (await seriesOf(owner, target, deps));
-  if (found) return editSeries(owner, found, { kind: "delete" }, scope, deps);
+  if (found) {
+    const newId = () => deps.events.newId();
+    const change = { kind: "delete" } as const;
+    return editSeries(owner, found, (s) => planSeriesEdit({ ...s, change, scope, newId }), deps);
+  }
   const resolved = await resolveTarget(owner, target, deps);
   const { row } = resolved;
 
@@ -176,28 +217,30 @@ async function seriesOf(
   return { series, chosen };
 }
 
-/** Plans the series edit, applies it in one transaction, and returns the writes that undo it. */
+type Planner = (found: FoundSeries & { exceptions: OwnedEvent[] }) => SeriesWrite[];
+
+/** Loads the series' exceptions, plans the writes, and applies them (see `applyWrites`). */
 async function editSeries(
   owner: Actor,
-  { series, chosen }: FoundSeries,
-  change: SeriesEdit["change"],
-  scope: "following" | "all",
+  found: FoundSeries,
+  plan: Planner,
+  deps: EditDeps,
+): Promise<{ undo: Undo }> {
+  const exceptions = await deps.events.seriesExceptions(owner.userId, found.series.id);
+  const writes = plan({ ...found, exceptions });
+  return applyWrites(owner, [found.series, ...exceptions], writes, deps);
+}
+
+/** Applies the writes to `rows` in one transaction, and returns the writes that undo them. */
+async function applyWrites(
+  owner: Actor,
+  rows: readonly OwnedEvent[],
+  writes: SeriesWrite[],
   deps: EditDeps,
 ): Promise<{ undo: Undo }> {
   const { userId } = owner;
-  const exceptions = await deps.events.seriesExceptions(userId, series.id);
-  const writes = planSeriesEdit({
-    series,
-    exceptions,
-    chosen,
-    change,
-    scope,
-    newId: () => deps.events.newId(),
-  });
   // The rows as stored, without the owner: Undo never names one.
-  const before = new Map(
-    [series, ...exceptions].map(({ ownerId: _owner, ...row }) => [row.id, row]),
-  );
+  const before = new Map(rows.map(({ ownerId: _owner, ...row }) => [row.id, row]));
   const deleted = writes.flatMap((w) => (w.op === "delete" ? [w.id] : []));
   const undo = invertWrites(writes, before, await deps.events.importIdsOf(userId, deleted));
   await deps.events.applySeriesWrites(userId, writes);
@@ -274,16 +317,17 @@ function around(start: Instant | LocalDate, isDate: boolean, zone: TimeZoneId): 
   return { start: shift(-1), end: shift(1) };
 }
 
+/** The patch as stored fields; a rule (never null here) gets its `until` as `withUntil` stores it. */
 async function toFields(
   userId: UserId,
   patch: EventPatch,
   current: EventTiming,
   deps: EditDeps,
-): Promise<StoredFields> {
-  const { timing, ...rest } = patch;
+): Promise<StoredFields & Pick<SeriesFields, "rule">> {
+  const { timing, rule, ...rest } = patch;
   const fields = Object.fromEntries(
     Object.entries(rest).filter(([, value]) => value !== undefined),
-  ) as StoredFields;
+  ) as StoredFields & Pick<SeriesFields, "rule">;
   if (patch.lifeAreaId !== undefined) fields.areaSetByUser = true;
   if (timing?.kind === "all_day") fields.timing = timing;
   else if (timing) {
@@ -291,7 +335,21 @@ async function toFields(
     const timeZone = current.kind === "timed" ? current.timeZone : await profileZone(userId, deps);
     fields.timing = { ...timing, timeZone };
   }
+  if (rule) fields.rule = withUntil(rule, fields.timing ?? current);
   return fields;
+}
+
+/**
+ * A picked end date (`until`) on a timed event is the end of that date in the event's zone; an
+ * all-day event's must be a date (the card always sends one).
+ */
+function withUntil(rule: RepeatRule, timing: EventTiming): RepeatRule {
+  const { end } = rule;
+  if (end.kind !== "until") return rule;
+  const date = LocalDateSchema.safeParse(end.until);
+  if (timing.kind === "all_day" && !date.success) throw invalid("An all-day rule ends on a date");
+  if (timing.kind !== "timed" || !date.success) return rule;
+  return { ...rule, end: { kind: "until", until: endOfDay(date.data, timing.timeZone) } };
 }
 
 /** An area must be one of the owner's that isn't archived (`list` returns the active ones). */

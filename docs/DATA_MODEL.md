@@ -168,6 +168,11 @@ Every table is owned (`owner_id` on delete cascade), has RLS with owner policies
   timing); a row is a series or an exception, never both; one exception per original start (the
   keys `events_exception_at_key` / `events_exception_date_key` are `deferrable initially immediate`;
   `apply_series_edit` defers them so a write list can re-key exceptions onto each other's slots).
+  A series can be stopped at an occurrence: its rule gets an UNTIL (the end of the day before, in
+  its zone, or that date for all-day), its exceptions from that date on are deleted, and the chosen
+  occurrence becomes a new one-off row; stopped at the first occurrence, the series row itself drops
+  its rule. A one-off gains a rule in place: the same row gets `recurrence` (its start moves to the
+  rule's first date if the rule skips it), so its id stays.
   `area_set_by_user` marks a user-chosen area. `meeting_link` (Google's `hangoutLink` on import, or
   set in the card) has the check `events_meeting_link_shape`: `^https?://\S+$`, case-insensitive,
   ≤ 2,048 characters. A trigger (`events_set_updated_at`) keeps an automatic `life_area_id` write

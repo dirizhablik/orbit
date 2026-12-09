@@ -1,12 +1,21 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { fromText } from "@/components/calendar/event-panel";
-import { LINK_MAX, LOCATION_MAX, NOTES_MAX, TITLE_MAX } from "@/modules/events/domain";
+import {
+  LINK_MAX,
+  LOCATION_MAX,
+  NOTES_MAX,
+  TITLE_MAX,
+  describeRule,
+  presetOf,
+  repeatPresets,
+} from "@/modules/events/domain";
 import { LocalDateSchema, type LifeAreaId } from "@/modules/shared/domain";
-import { invalidFields, isMeetingLink, withStart } from "./draft";
+import { invalidFields, isMeetingLink, timingOf, withStart } from "./draft";
 import { useEditor } from "./editor-provider";
+import { RepeatDialog } from "./repeat-dialog";
 
 const INPUT =
   "h-8 min-w-0 rounded-md border bg-card px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
@@ -31,8 +40,12 @@ function FieldError({ id, children }: { id: string; children: ReactNode }) {
 
 /** Every field of the open event, edited in place; the card and the side panel share it. */
 export function EventForm({ variant }: { variant: "card" | "panel" }) {
-  const { open, draft, change, showDetails, remove, zone, areas } = useEditor();
+  const { open, draft, change, showDetails, remove, zone, areas, weekStart } = useEditor();
   const id = useId();
+  const [customOpen, setCustomOpen] = useState(false);
+  // Custom… reached with the arrow keys waits for Enter or Space; the select shows it meanwhile.
+  const [customPending, setCustomPending] = useState(false);
+  const stepping = useRef(false);
   if (!open || !draft) return null;
   const { item, isNew } = open;
   const invalid = invalidFields(draft, zone);
@@ -45,6 +58,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
     ends: `${id}ends`,
     endError: `${id}end-error`,
     area: `${id}area`,
+    repeats: `${id}repeats`,
     location: `${id}location`,
     locationError: `${id}location-error`,
     link: `${id}link`,
@@ -52,6 +66,18 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
     notes: `${id}notes`,
     notesError: `${id}notes-error`,
   };
+  const presets = repeatPresets(draft.startDate, weekStart);
+  const preset = presetOf(draft.rule, draft.startDate);
+  const t = timingOf(draft, zone);
+  // The draft's custom rule; once a preset replaces it, the event's own custom rule stays pickable.
+  const customRule =
+    draft.rule && preset === "custom"
+      ? draft.rule
+      : item.rule && presetOf(item.rule, draft.startDate) === "custom"
+        ? item.rule
+        : null;
+  const customText =
+    customRule && describeRule(customRule, t.kind === "timed" ? { ...t, timeZone: zone } : t, zone);
   const endProps = {
     "aria-invalid": invalid.end || undefined,
     "aria-describedby": invalid.end ? ids.endError : undefined,
@@ -149,10 +175,72 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         </div>
         {invalid.end && <FieldError id={ids.endError}>Must end after it starts.</FieldError>}
 
-        {item.repeat && (
+        {item.repeat && !item.rule ? (
+          // The series isn't loaded: its rule can't be shown, so it can't be changed here.
           <>
             <span className={LABEL}>Repeats</span>
             <span className="text-sm">{item.repeat}</span>
+          </>
+        ) : (
+          <>
+            <label htmlFor={ids.repeats} className={LABEL}>
+              Repeats
+            </label>
+            <select
+              id={ids.repeats}
+              value={
+                customPending
+                  ? "custom"
+                  : customRule && customRule === draft.rule
+                    ? "custom-current"
+                    : preset
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  if (!customPending) return;
+                  e.preventDefault(); // Space would open the native list
+                  setCustomPending(false);
+                  setCustomOpen(true);
+                  return;
+                }
+                // A closed select's arrow and letter keys change it within this keydown; a pick
+                // from its open list comes later, after the timer.
+                stepping.current = true;
+                setTimeout(() => (stepping.current = false));
+              }}
+              onBlur={() => setCustomPending(false)}
+              onChange={(e) => {
+                const value = e.target.value;
+                setCustomPending(value === "custom" && stepping.current);
+                if (value === "custom") {
+                  if (!stepping.current) setCustomOpen(true);
+                  return;
+                }
+                if (value === "custom-current") return change({ rule: customRule });
+                const picked = presets.find((p) => p.id === value);
+                if (picked) change({ rule: picked.rule });
+              }}
+              className={INPUT}
+            >
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+              {customText && <option value="custom-current">{customText}</option>}
+              <option value="custom">Custom…</option>
+            </select>
+            <RepeatDialog
+              open={customOpen}
+              start={draft.startDate}
+              rule={draft.rule}
+              weekStart={weekStart}
+              onDone={(rule) => {
+                setCustomOpen(false);
+                change({ rule });
+              }}
+              onCancel={() => setCustomOpen(false)}
+            />
           </>
         )}
 

@@ -16,7 +16,7 @@ import { isOpenTask } from "@/modules/tasks/domain";
 import { eventInstantRange, type EventTiming } from "./event";
 import { addDays } from "./navigation";
 import type { EventRef } from "./edit";
-import { describeRule, occurrences } from "./recurrence";
+import { describeRule, occurrences, type RepeatRule } from "./recurrence";
 import type { EventOrigin, StoredEvent } from "./stored-event";
 
 type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };
@@ -46,6 +46,11 @@ export interface CalendarItem {
   ref: EventRef | null;
   /** Occurrences and exceptions: the series' rule text (describeRule); "Repeating event" when the series isn't loaded. */
   repeat: string | null;
+  /**
+   * Occurrences and exceptions: the series' rule, its `until` as the date in the series' zone (as the
+   * card picks it); null for one-offs and when the series isn't loaded.
+   */
+  rule: RepeatRule | null;
   /** The series' first occurrence (or its exception): "This and following" is All events there. */
   firstOfSeries: boolean;
   /** Due items only: due before `now`. */
@@ -129,6 +134,7 @@ export function buildCalendar(input: {
         : rule === null
           ? null
           : "Repeating event",
+      rule: rule?.rule ? untilAsDate(rule.rule, rule.timing, zone) : null,
       // A series' first occurrence is its start (recurrence yields the start first).
       firstOfSeries:
         !!rule &&
@@ -213,6 +219,7 @@ export function buildCalendar(input: {
       busy: false,
       ref: null,
       repeat: null,
+      rule: null,
       firstOfSeries: false,
       overdue: at !== null ? Date.parse(at) < nowMs : date < today,
     });
@@ -247,4 +254,13 @@ function localDates(from: LocalDate, to: LocalDate): LocalDate[] {
 
 function nextDate(date: LocalDate): LocalDate {
   return addDays(date, 1);
+}
+
+/** A timed `until` as its local date in the series' zone (an all-day series: the viewer's). */
+function untilAsDate(rule: RepeatRule, timing: EventTiming, viewer: TimeZoneId): RepeatRule {
+  const { end } = rule;
+  if (end.kind !== "until" || LocalDateSchema.safeParse(end.until).success) return rule;
+  const zone = timing.kind === "timed" ? timing.timeZone : viewer;
+  const until = LocalDateSchema.parse(localDateAt(Date.parse(end.until), zone));
+  return { ...rule, end: { kind: "until", until } };
 }

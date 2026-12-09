@@ -307,8 +307,7 @@ export function occurrences(
   let subMinuteMs = 0; // seconds and ms of the start, kept on every occurrence
   if (timing.kind === "timed") {
     const startMs = Date.parse(timing.start);
-    const wallMs = startMs + zoneOffsetMs(startMs, timing.timeZone);
-    minutes = Math.floor((((wallMs % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+    minutes = wallMinutes(startMs, timing.timeZone);
     subMinuteMs = ((startMs % 60_000) + 60_000) % 60_000;
     lengthMs = Date.parse(timing.end) - startMs;
   } else {
@@ -338,17 +337,48 @@ export function occurrences(
       const end = canonicalInstant(Date.parse(start) + lengthMs);
       occurrence = { originalStart: start, timing: { ...timing, start, end } };
     } else {
-      const endDate = LocalDateSchema.parse(new Date(dayMs + lengthMs).toISOString().slice(0, 10));
+      const endDate = dateAt(dayMs + lengthMs);
       occurrence = { originalStart: date, timing: { ...timing, startDate: date, endDate } };
     }
 
-    if (rule.end.kind === "until" && occurrence.originalStart > rule.end.until) break;
+    // DTSTART shows even when UNTIL falls before it (fromStart), so a series never vanishes.
+    if (generated > 1 && rule.end.kind === "until" && occurrence.originalStart > rule.end.until) {
+      break;
+    }
     if (rangesOverlap(eventInstantRange(occurrence.timing, viewerZone), range)) {
       result.push(occurrence);
     }
   }
   return result;
 }
+
+/** Minutes past local midnight of the instant `ms` in `zone`. */
+function wallMinutes(ms: number, zone: TimeZoneId): number {
+  const wall = ms + zoneOffsetMs(ms, zone);
+  return Math.floor((((wall % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+}
+
+/**
+ * `timing` moved to the first date `rule` produces on or after its start, at the same wall time in
+ * its zone (timed) and with the same length, so the expander never shows a start off the rule.
+ */
+export function startOnRule(timing: EventTiming, rule: RepeatRule): EventTiming {
+  const from = startDate(timing) as LocalDate;
+  const to = firstRuleDate(rule, from, from);
+  if (!to || to === from) return timing;
+  if (timing.kind === "all_day") {
+    const days = Date.parse(timing.endDate) - Date.parse(from);
+    return { kind: "all_day", startDate: to, endDate: dateAt(Date.parse(to) + days) };
+  }
+  const at = Date.parse(timing.start);
+  const subMinute = ((at % 60_000) + 60_000) % 60_000;
+  const wall = wallTimeToInstant(to, wallMinutes(at, timing.timeZone), timing.timeZone);
+  const start = canonicalInstant(Date.parse(wall) + subMinute);
+  const end = canonicalInstant(Date.parse(start) + Date.parse(timing.end) - at);
+  return { ...timing, start, end };
+}
+
+const dateAt = (ms: number) => LocalDateSchema.parse(new Date(ms).toISOString().slice(0, 10));
 
 /** DTSTART is always the first occurrence (RFC 5545), even when the rule would not generate it. */
 function* fromStart(rule: RepeatRule, first: LocalDate): Generator<LocalDate> {
@@ -452,7 +482,7 @@ function nthWeekday(
   return calendarDay(y, m, last.getUTCDate() - ((last.getUTCDay() - target + 7) % 7));
 }
 
-const DAY_NAMES: Record<Weekday, string> = {
+export const DAY_NAMES: Record<Weekday, string> = {
   MO: "Monday",
   TU: "Tuesday",
   WE: "Wednesday",
@@ -461,7 +491,7 @@ const DAY_NAMES: Record<Weekday, string> = {
   SA: "Saturday",
   SU: "Sunday",
 };
-const MONTH_NAMES = [
+export const MONTH_NAMES = [
   "January",
   "February",
   "March",
@@ -475,7 +505,7 @@ const MONTH_NAMES = [
   "November",
   "December",
 ];
-const ORDINALS = { 1: "first", 2: "second", 3: "third", 4: "fourth", [-1]: "last" } as const;
+export const ORDINALS = { 1: "first", 2: "second", 3: "third", 4: "fourth", [-1]: "last" } as const;
 
 /** The rule as a sentence ("Weekly on Monday and Wednesday, 10 times"). Built by hand: no machine-zone Intl. */
 export function describeRule(rule: RepeatRule, start: EventTiming, zone: TimeZoneId): string {

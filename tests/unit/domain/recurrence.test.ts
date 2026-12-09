@@ -8,6 +8,7 @@ import {
   parseDateList,
   parseRule,
   RepeatRuleSchema,
+  startOnRule,
   wallTimeToInstant,
   type EventTiming,
   type RepeatRule,
@@ -470,6 +471,26 @@ describe("occurrences", () => {
     ).toEqual(["2026-11-03", "2026-11-10"]);
   });
 
+  it("a rule ending before its start still shows its start", () => {
+    const wide = range("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z");
+    // Wednesday 02:00 in London; the rule ends at the end of Tuesday there.
+    const london = zone("Europe/London");
+    expect(
+      starts(
+        timed("2026-11-04T02:00:00Z", "2026-11-04T03:00:00Z", london),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261103T235959Z",
+        wide,
+      ),
+    ).toEqual(["2026-11-04T02:00:00Z"]);
+    expect(
+      starts(
+        allDay("2026-11-04", "2026-11-05"),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261103",
+        wide,
+      ),
+    ).toEqual(["2026-11-04"]);
+  });
+
   it("keeps the stored start and its seconds", () => {
     const wide = range("2026-12-01T00:00:00Z", "2026-12-04T00:00:00Z");
     expect(
@@ -592,6 +613,47 @@ describe("firstRuleDate", () => {
   it("monthly on the 31st skips months without one", () => {
     const rule: RepeatRule = { freq: "monthly", interval: 1, on: { kind: "day" }, end: never };
     expect(firstRuleDate(rule, d("2026-01-31"), d("2026-02-01"))).toBe("2026-03-31");
+  });
+});
+
+describe("startOnRule", () => {
+  const weekly = (days: Weekday[]): RepeatRule => ({
+    freq: "weekly",
+    interval: 1,
+    days,
+    weekStart: "MO",
+    end: never,
+  });
+  const timedNY = (start: string, end: string): EventTiming => ({
+    kind: "timed",
+    start: instant(start),
+    end: instant(end),
+    timeZone: ny,
+  });
+  it("moves a start the rule skips to the rule's first date, keeping the wall time and length", () => {
+    // Tue 2026-12-08 10-11am New York, made to repeat on Mondays and Wednesdays.
+    const tuesday = timedNY("2026-12-08T15:00:00Z", "2026-12-08T16:00:00Z");
+    expect(startOnRule(tuesday, weekly(["MO", "WE"]))).toEqual(
+      timedNY("2026-12-09T15:00:00Z", "2026-12-09T16:00:00Z"),
+    );
+  });
+  it("returns a start the rule produces unchanged", () => {
+    const tuesday = timedNY("2026-12-08T15:00:00Z", "2026-12-08T16:00:00Z");
+    expect(startOnRule(tuesday, weekly(["TU"]))).toEqual(tuesday);
+  });
+  it("moves an all-day start, keeping its days", () => {
+    expect(startOnRule(allDayStart, weekly(["FR"]))).toEqual({
+      kind: "all_day",
+      startDate: d("2026-12-11"),
+      endDate: d("2026-12-12"),
+    });
+  });
+  it("keeps 9am across spring-forward", () => {
+    // Fri 2027-03-12 9am EST; Mon 2027-03-15 is EDT (UTC-4).
+    const friday = timedNY("2027-03-12T14:00:00Z", "2027-03-12T15:00:00Z");
+    expect(startOnRule(friday, weekly(["MO"]))).toEqual(
+      timedNY("2027-03-15T13:00:00Z", "2027-03-15T14:00:00Z"),
+    );
   });
 });
 

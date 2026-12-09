@@ -61,6 +61,14 @@ export interface SeriesEdit {
   scope: "following" | "all";
   newId: () => EventId;
 }
+/** "Does not repeat" on an occurrence; `fields` (the card's changes) never holds `rule`. */
+export interface StopEdit {
+  series: StoredEvent; // rule !== null
+  exceptions: StoredEvent[]; // every row with recurringEventId === series.id
+  chosen: Occurrence; // as the series generates it
+  fields: SeriesFields;
+  newId: EventId;
+}
 
 const DAY_MS = 86_400_000;
 const UTC = TimeZoneIdSchema.parse("UTC");
@@ -135,18 +143,9 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
   const oldZone = zoneOf(series.timing);
   const keyDate = (e: StoredEvent) => dateOf(e.originalStart!, oldZone);
   const remove = (e: StoredEvent): SeriesWrite => ({ op: "delete", id: e.id });
-  const endBefore = (cut: LocalDate): SeriesWrite => {
-    const last = addDays(cut, -1);
-    const until = oldZone ? endOfDay(last, oldZone) : last;
-    return {
-      op: "update",
-      id: series.id,
-      fields: { rule: { ...rule, end: { kind: "until", until } } },
-    };
-  };
   if (change.kind === "delete") {
     return [
-      endBefore(chosenDate),
+      endBefore(series, rule, chosenDate),
       ...exceptions.filter((e) => keyDate(e) >= chosenDate).map(remove),
     ];
   }
@@ -166,20 +165,13 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
   }
 
   const id = edit.newId();
-  const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = own ?? series;
   const writes: SeriesWrite[] = [
     {
       op: "insert",
       row: {
         id,
         timing: next.timing,
-        title,
-        notes,
-        location,
-        meetingLink,
-        busy,
-        lifeAreaId,
-        areaSetByUser,
+        ...baseFields(own ?? series),
         ...shared,
         cancelled: false,
         rule: next.rule,
@@ -187,7 +179,7 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
         originalStart: null,
       },
     },
-    endBefore(cut),
+    endBefore(series, rule, cut),
   ];
   const deletes: SeriesWrite[] = [];
   const keptOn = keptDay(target, shown, chosenDate, next);
@@ -208,6 +200,66 @@ function planFollowing(edit: SeriesEdit, rule: RepeatRule, chosenDate: LocalDate
     writes.push({ op: "update", id: e.id, fields });
   }
   return [...writes, ...deletes];
+}
+
+/**
+ * Stopping a series at the chosen occurrence (spec §5.2): the series ends the day before it, and
+ * exceptions from that date on go; the chosen occurrence (its exception's values, if any, plus
+ * `fields`) stays as a one-off. On the first occurrence the series row itself becomes the one-off.
+ * Exceptions are deleted before the series update, so a series never loses its rule while it has some.
+ */
+export function planStopSeries(edit: StopEdit): SeriesWrite[] {
+  const { series, exceptions, chosen } = edit;
+  const rule = series.rule;
+  if (!rule) throw new Error("planStopSeries needs a series");
+  if (edit.fields.rule !== undefined) throw new Error("A stop takes no new rule");
+  const zone = zoneOf(series.timing);
+  const chosenDate = dateOf(chosen.originalStart, zone);
+  const { timing: changed, shared } = splitChange(edit.fields);
+  const { own } = chosenRow(exceptions, chosen, zone);
+  const timing = changed ?? own?.timing ?? chosen.timing;
+  const remove = (e: StoredEvent): SeriesWrite => ({ op: "delete", id: e.id });
+
+  if (countBefore({ timing: series.timing, rule }, chosenDate) === 0) {
+    const fields: SeriesFields = { ...(own && baseFields(own)), ...shared, rule: null };
+    if (!sameTiming(timing, series.timing)) fields.timing = timing;
+    return [...exceptions.map(remove), { op: "update", id: series.id, fields }];
+  }
+  return [
+    {
+      op: "insert",
+      row: {
+        id: edit.newId,
+        timing,
+        ...baseFields(own ?? series),
+        ...shared,
+        cancelled: false,
+        rule: null,
+        recurringEventId: null,
+        originalStart: null,
+      },
+    },
+    ...exceptions.filter((e) => dateOf(e.originalStart!, zone) >= chosenDate).map(remove),
+    endBefore(series, rule, chosenDate),
+  ];
+}
+
+/** The series' rule ending the day before `cut`: the end of that day in its zone, or that date. */
+function endBefore(series: StoredEvent, rule: RepeatRule, cut: LocalDate): SeriesWrite {
+  const zone = zoneOf(series.timing);
+  const last = addDays(cut, -1);
+  const until = zone ? endOfDay(last, zone) : last;
+  return {
+    op: "update",
+    id: series.id,
+    fields: { rule: { ...rule, end: { kind: "until", until } } },
+  };
+}
+
+/** The values a new row made from `row` starts with. */
+function baseFields(row: StoredEvent) {
+  const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = row;
+  return { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser };
 }
 
 /**
@@ -339,10 +391,10 @@ function reshape(
   let first = start;
   // A merged day falls back to the split's own date, snapped onto the rule below.
   if (split) first = moveDate(start) ?? (shapeChanged ? to : start);
-  // A weekly split moved later still starts at the chosen date, so the days between stay.
-  if (split && old.freq === "weekly" && !shapeChanged && first > start) first = start;
   else if (!given && old.freq === "daily") first = addDays(start, days);
   else if (!given && anchoredByDay && anchorChanged) first = reanchor(old.freq, start, was, to);
+  // A weekly split moved later still starts at the chosen date, so the days between stay.
+  if (split && old.freq === "weekly" && !shapeChanged && first > start) first = start;
   // The expander always shows the start, so it must be a date the rule produces.
   if (split || newPattern) first = firstRuleDate(rule, first, first) ?? first;
   const timing = placeAt(target, first, zone);
@@ -355,7 +407,7 @@ function reshape(
     );
     rule = { ...rule, end: { kind: "until", until: zone ? endOfDay(last, zone) : last } };
   }
-  return { timing, rule, moveDate, dayMove };
+  return { timing, rule: endNotBefore(rule, timing), moveDate, dayMove };
 }
 
 /** A weekly rule swaps the dragged weekday; an nth-weekday rule takes the new date's. */
@@ -416,6 +468,8 @@ function placeAt(target: EventTiming, date: LocalDate, zone: TimeZoneId | null):
   const at = Date.parse(target.start);
   const wall = at + zoneOffsetMs(at, z);
   const minutes = Math.floor((((wall % DAY_MS) + DAY_MS) % DAY_MS) / 60_000);
+  // shortcut: a split on the spring-forward day, from a series inside the skipped hour (2:30am), carries
+  // the pushed 3:30am on, because a stored start is an instant; upgrade if starts ever store a wall time.
   const start = wallTimeToInstant(date, minutes, z);
   return { kind: "timed", start, end: canonicalInstant(Date.parse(start) + length), timeZone: z };
 }
@@ -463,8 +517,20 @@ function dateOf(value: Instant | LocalDate, zone: TimeZoneId | null): LocalDate 
   return LocalDateSchema.parse(localDateAt(Date.parse(value), zone ?? UTC));
 }
 
+/**
+ * `rule` ending no earlier than the start's local date (in its zone): an end picked before the start
+ * (a start moved onto the rule, a viewer zone a day behind) ends the series on that date instead.
+ */
+export function endNotBefore(rule: RepeatRule, timing: EventTiming): RepeatRule {
+  if (rule.end.kind !== "until") return rule;
+  const zone = zoneOf(timing);
+  const first = dateOf(startOf(timing), zone);
+  if (dateOf(rule.end.until, zone) >= first) return rule;
+  return { ...rule, end: { kind: "until", until: zone ? endOfDay(first, zone) : first } };
+}
+
 /** The last second of `date` in `zone`, so a timed UNTIL keeps that whole date. */
-function endOfDay(date: LocalDate, zone: TimeZoneId): Instant {
+export function endOfDay(date: LocalDate, zone: TimeZoneId): Instant {
   return canonicalInstant(Date.parse(wallTimeToInstant(addDays(date, 1), 0, zone)) - 1000);
 }
 

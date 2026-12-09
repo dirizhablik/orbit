@@ -171,7 +171,10 @@ test("delete one date of a weekly series, then Undo; the card has no axe violati
   await page.goto(`/?date=${monday}`);
   await calendarHydrated(page);
   await openEditor(page, "Weekly review", () => review.click());
-  await expect(page.getByText("Weekly on Monday and Thursday")).toBeVisible();
+  // A rule no preset matches is the Repeats select's chosen option (3d-2).
+  await expect(page.getByLabel("Repeats").locator("option:checked")).toHaveText(
+    "Weekly on Monday and Thursday",
+  );
   const axe = await new AxeBuilder({ page })
     .include('[aria-label="Edit event"], [aria-label="Event details"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

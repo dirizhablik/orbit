@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
+import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
+import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
+import { createEvent, undoEdit, updateEvent } from "@/modules/events/application";
 import type { RestorableEvent } from "@/modules/events/domain";
 import type { NewEvent } from "@/modules/events/domain/stored-event";
-import type { EventId, Instant, LifeAreaId, UserId } from "@/modules/shared/domain";
+import {
+  TimeZoneIdSchema,
+  type DomainError,
+  type EventId,
+  type Instant,
+  type LifeAreaId,
+  type UserId,
+} from "@/modules/shared/domain";
 import { adminClient, createTestUser } from "./helpers";
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
@@ -560,5 +570,137 @@ describe("event edit repository", () => {
         expect(row.updated_at > row.created_at).toBe(true);
       }
     });
+  });
+});
+
+describe("repeat changes through the use cases", () => {
+  const weeklyTu = {
+    freq: "weekly",
+    interval: 1,
+    days: ["TU"],
+    weekStart: "MO",
+    end: { kind: "never" },
+  } as const;
+  async function setUp(label: string) {
+    const user = await newUser(label);
+    const profiles = new SupabaseProfileRepository(user.client);
+    await profiles.update(owner(user), { timeZone: TimeZoneIdSchema.parse("America/New_York") });
+    const deps = {
+      events: repo(user),
+      profiles,
+      areas: new SupabaseLifeAreaRepository(user.client),
+    };
+    return { user, deps, actor: { kind: "user", userId: owner(user) } as const };
+  }
+  // Tuesdays 10:00 New York from Dec 8.
+  const tuesdays = {
+    title: "Seminar",
+    timing: { kind: "timed", start: "2026-12-08T15:00:00Z", end: "2026-12-08T16:00:00Z" },
+    lifeAreaId: null,
+    location: null,
+    meetingLink: null,
+    notes: null,
+    busy: true,
+    rule: weeklyTu,
+  };
+  const occurrenceOf = (seriesId: EventId, day: number | string) => ({
+    kind: "occurrence",
+    seriesId,
+    originalStart: `2026-12-${day}T15:00:00Z`,
+  });
+
+  it("create weekly, stop at the third occurrence, then Undo", async () => {
+    const { user, deps, actor } = await setUp("a");
+    const { id } = await createEvent(actor, tuesdays, deps);
+    expect((await deps.events.get(id))!.rule).toEqual(weeklyTu);
+    // The fourth date (Dec 29) is an exception the stop removes.
+    await updateEvent(actor, { target: occurrenceOf(id, 29), patch: { title: "Party" } }, deps);
+    // The series and its exceptions as the app reads them (createdAt to the millisecond).
+    const state = async () => {
+      const rows = [
+        await deps.events.get(id),
+        ...(await deps.events.seriesExceptions(owner(user), id)),
+      ];
+      return rows.map((r) => ({ ...r!, updatedAt: undefined }));
+    };
+    const before = await state();
+
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrenceOf(id, 22), patch: { rule: null } },
+      deps,
+    );
+    // Dec 21 ends at 05:00Z on Dec 22 in New York.
+    expect((await deps.events.get(id))!.rule).toEqual({
+      ...weeklyTu,
+      end: { kind: "until", until: "2026-12-22T04:59:59Z" },
+    });
+    expect(await deps.events.seriesExceptions(owner(user), id)).toEqual([]);
+    const rows = await admin
+      .from("events")
+      .select("id, title, recurrence, start_at")
+      .eq("owner_id", user.id);
+    expect(rows.data).toHaveLength(2);
+    expect(rows.data!.find((r) => r.id !== id)).toMatchObject({
+      title: "Seminar",
+      recurrence: null,
+      start_at: "2026-12-22T15:00:00+00:00",
+    });
+
+    await undoEdit(actor, undo, deps);
+    expect(await state()).toEqual(before);
+    const left = await admin.from("events").select("id").eq("owner_id", user.id);
+    expect(left.data).toHaveLength(2);
+  });
+
+  it("stopping at the first occurrence: the exceptions go before the series loses its rule", async () => {
+    const { user, deps, actor } = await setUp("a");
+    const { id } = await createEvent(actor, tuesdays, deps);
+    await updateEvent(actor, { target: occurrenceOf(id, 15), patch: { title: "Party" } }, deps);
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrenceOf(id, "08"), patch: { title: "Once", rule: null } },
+      deps,
+    );
+    const rows = await admin.from("events").select("id, title, recurrence").eq("owner_id", user.id);
+    expect(rows.data).toEqual([{ id, title: "Once", recurrence: null }]);
+
+    await undoEdit(actor, undo, deps);
+    expect((await deps.events.get(id))!.rule).toEqual(weeklyTu);
+    expect(await deps.events.seriesExceptions(owner(user), id)).toMatchObject([{ title: "Party" }]);
+  });
+
+  it("a one-off made repeating, then Undo", async () => {
+    const { deps, actor } = await setUp("a");
+    const { id } = await createEvent(actor, { ...tuesdays, rule: undefined }, deps);
+    const { undo } = await updateEvent(
+      actor,
+      { target: { kind: "event", id }, patch: { rule: { ...weeklyTu, days: ["MO", "WE"] } } },
+      deps,
+    );
+    // Mon/Wed doesn't produce Tuesday Dec 8: the event moves to Wednesday Dec 9.
+    expect(await deps.events.get(id)).toMatchObject({
+      rule: { days: ["MO", "WE"] },
+      timing: { start: "2026-12-09T15:00:00Z" },
+    });
+
+    await undoEdit(actor, undo, deps);
+    expect(await deps.events.get(id)).toMatchObject({
+      rule: null,
+      timing: { start: "2026-12-08T15:00:00Z" },
+    });
+  });
+
+  it("a second user can't stop another user's series", async () => {
+    const a = await setUp("a");
+    const b = await setUp("b");
+    const { id } = await createEvent(a.actor, tuesdays, a.deps);
+    const error = await updateEvent(
+      b.actor,
+      { target: occurrenceOf(id, 22), patch: { rule: null } },
+      b.deps,
+    ).catch((e: unknown) => e);
+    expect((error as DomainError).code).toBe("not_found");
+    expect((await a.deps.events.get(id))!.rule).toEqual(weeklyTu);
   });
 });

@@ -23,11 +23,19 @@ import type {
   undoEventAction,
   updateEventAction,
 } from "@/app/(app)/event-action";
-import type { CalendarDay, CalendarItem, Scope, TimingInput } from "@/modules/events/domain";
+import {
+  ruleWeekStart,
+  type CalendarDay,
+  type CalendarItem,
+  type Scope,
+  type TimingInput,
+  type Weekday,
+} from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import {
   draftFrom,
+  followStart,
   newDraft,
   rangeDraft,
   newEventOf,
@@ -82,6 +90,8 @@ export interface Editor {
   refreshed(asOf: number): void;
   zone: TimeZoneId;
   areas: readonly LifeArea[];
+  /** New weekly rules' week start, from the profile. */
+  weekStart: Weekday;
 }
 
 interface ViewContext {
@@ -133,9 +143,11 @@ const CLOSED: EditorState = { open: null, draft: null, before: null };
  */
 export function EditorProvider({
   actions,
+  weekStartsOn = "monday",
   children,
 }: {
   actions: EditorActions;
+  weekStartsOn?: "monday" | "sunday";
   children: ReactNode;
 }) {
   const [view, setView] = useState<ViewContext>({ zone: "UTC" as TimeZoneId, areas: [] });
@@ -231,17 +243,29 @@ export function EditorProvider({
     const patch = draft && before && !open.isNew ? patchOf(before, draft, zone) : null;
     if (patch && ref) {
       const { item } = open;
-      const seriesOnly = patch.timing !== undefined && patch.timing.kind !== item.timing.kind;
-      withScope(item, { kind: "change", first: item.firstOfSeries, seriesOnly }, (scope) => {
+      // A new rule or an All day switch changes the series' shape: no "This event".
+      const seriesOnly =
+        (patch.timing !== undefined && patch.timing.kind !== item.timing.kind) ||
+        (patch.rule !== undefined && patch.rule !== null);
+      const repeatText =
+        patch.rule === null
+          ? "Event no longer repeats"
+          : patch.rule && item.repeat === null
+            ? "Event now repeats"
+            : null;
+      const save = (scope?: Scope) => {
         setEditor(CLOSED);
         then?.();
         start({
           op: "update",
           input: scope ? { target: ref, patch, scope } : { target: ref, patch },
           item,
-          ...(scope && { text: SCOPE_TEXT.update[scope] }),
+          ...(repeatText ? { text: repeatText } : scope && { text: SCOPE_TEXT.update[scope] }),
         });
-      });
+      };
+      // Stopping a series (only an occurrence has a rule to stop) takes no scope.
+      if (patch.rule === null) save();
+      else withScope(item, { kind: "change", first: item.firstOfSeries, seriesOnly }, save);
       return;
     }
     setEditor(CLOSED);
@@ -300,6 +324,7 @@ export function EditorProvider({
         busy: true,
         ref: null,
         repeat: null,
+        rule: null,
         firstOfSeries: false,
         overdue: false,
       };
@@ -308,7 +333,11 @@ export function EditorProvider({
     change(next) {
       const e = current.current;
       if (!e.open || !e.draft) return;
-      const draft = { ...e.draft, ...next };
+      const moved = { ...e.draft, ...next };
+      const draft = {
+        ...moved,
+        rule: followStart(moved.rule, e.before?.rule ?? null, e.draft.startDate, moved.startDate),
+      };
       setEditor({ ...e, draft: e.open.isNew ? withTitleArea(draft, areas) : draft });
     },
     showDetails() {
@@ -371,6 +400,7 @@ export function EditorProvider({
     refreshed: (asOf) => dispatch({ type: "refreshed", asOf }),
     zone,
     areas,
+    weekStart: ruleWeekStart(weekStartsOn),
   };
   const focusOpener = useEffectEvent(() => {
     if (!refocus.current) return;

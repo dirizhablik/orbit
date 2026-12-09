@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import type { CalendarDay, CalendarItem, RepeatRule } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
@@ -43,6 +43,7 @@ const lecture: CalendarItem = {
   busy: true,
   ref: { kind: "event", id: EVENT_ID as never },
   repeat: null,
+  rule: null,
   firstOfSeries: false,
   overdue: false,
 };
@@ -64,6 +65,17 @@ const gym: CalendarItem = {
   },
   repeat: "Weekly on Tuesday",
 };
+const WEEKLY: RepeatRule = {
+  freq: "weekly",
+  interval: 1,
+  days: ["TU"],
+  weekStart: "MO",
+  end: { kind: "never" },
+};
+const DAILY: RepeatRule = { freq: "daily", interval: 1, end: { kind: "never" } };
+/** The same occurrence once its series is loaded: the card knows its rule. */
+const gymSeries: CalendarItem = { ...gym, rule: WEEKLY };
+const gymFirst: CalendarItem = { ...gymSeries, firstOfSeries: true };
 const due: CalendarItem = {
   ...lecture,
   key: "task:1",
@@ -122,6 +134,11 @@ function View() {
       <button onClick={(e) => editor.select(lecture, e.currentTarget)}>open lecture</button>
       <button onClick={(e) => editor.select(due, e.currentTarget)}>open due</button>
       <button onClick={(e) => editor.select(gym, e.currentTarget)}>open gym</button>
+      <button onClick={(e) => editor.select(gymSeries, e.currentTarget)}>open gym series</button>
+      <button onClick={(e) => editor.select(gymFirst, e.currentTarget)}>open first gym</button>
+      <button onClick={() => editor.change({ rule: DAILY })}>daily</button>
+      <button onClick={() => editor.change({ rule: WEEKLY })}>weekly</button>
+      <button onClick={() => editor.change({ rule: null })}>no repeat</button>
       <button onClick={() => editor.change({ allDay: true })}>all day</button>
       <button onClick={(e) => editor.createAt("2026-12-08" as LocalDate, 600, e.currentTarget)}>
         new
@@ -713,6 +730,78 @@ describe("EditorProvider", () => {
           patch: { timing: expect.objectContaining({ kind: "all_day" }) },
         }),
       );
+    });
+  });
+
+  describe("repeat rules", () => {
+    const dialog = () => screen.queryByRole("alertdialog");
+
+    it("a one-off made Daily saves without asking, toast Event now repeats", async () => {
+      const { actions } = setup();
+      click("open lecture");
+      click("daily");
+      click("close");
+      expect(dialog()).toBeNull();
+      expect(actions.update).toHaveBeenCalledWith({ target: lecture.ref, patch: { rule: DAILY } });
+      expect(await screen.findByText("Event now repeats")).toBeInTheDocument();
+    });
+
+    it("Does not repeat on an occurrence saves without asking, toast Event no longer repeats", async () => {
+      const { actions } = setup();
+      click("open gym series");
+      click("no repeat");
+      click("close");
+      expect(dialog()).toBeNull();
+      expect(actions.update).toHaveBeenCalledWith({ target: gym.ref, patch: { rule: null } });
+      expect(await screen.findByText("Event no longer repeats")).toBeInTheDocument();
+    });
+
+    it("a rule change on an occurrence asks without This event; All events sends scope all", async () => {
+      const { actions } = setup();
+      click("open gym series");
+      click("daily");
+      click("close");
+      expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "This event" })).toBeNull();
+      expect(actions.update).not.toHaveBeenCalled();
+      click("All events");
+      expect(actions.update).toHaveBeenCalledWith({
+        target: gym.ref,
+        patch: { rule: DAILY },
+        scope: "all",
+      });
+      expect(await screen.findByText("All events updated")).toBeInTheDocument();
+    });
+
+    it("on the first occurrence only All events shows", () => {
+      setup();
+      click("open first gym");
+      click("daily");
+      click("close");
+      const dialogEl = screen.getByRole("alertdialog");
+      const labels = Array.from(dialogEl.querySelectorAll("button")).map((b) => b.textContent);
+      expect(labels).toEqual(["All events", "Cancel"]);
+    });
+
+    it("opening and closing a series' card unchanged sends nothing", async () => {
+      const { actions } = setup();
+      click("open gym series");
+      click("close");
+      await act(async () => {});
+      expect(dialog()).toBeNull();
+      expect(actions.update).not.toHaveBeenCalled();
+    });
+
+    it("a new event created Weekly sends rule and toasts Event added", async () => {
+      const { actions } = setup();
+      click("new");
+      click("rename");
+      click("weekly");
+      click("close");
+      expect(actions.create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Seminar", rule: WEEKLY }),
+      );
+      expect(await screen.findByText("Event added")).toBeInTheDocument();
     });
   });
 
