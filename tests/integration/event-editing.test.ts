@@ -525,7 +525,8 @@ describe("event edit repository", () => {
         { op: "insert", row: strip(exception) },
       ]);
       const back = (await rawRow(id))!;
-      expect(back.created_at).toBe(createdAt.replace("Z", "+00:00"));
+      // Compared as instants: PostgREST drops trailing zeros (".46", not ".460").
+      expect(Date.parse(back.created_at)).toBe(Date.parse(createdAt));
       expect(back.updated_at > back.created_at).toBe(true);
       expect((await rawRow(exId))!.updated_at > (await rawRow(exId))!.created_at).toBe(true);
       expect((await importRowOf(importId)).event_id).toBe(id);
