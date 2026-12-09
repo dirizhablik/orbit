@@ -339,12 +339,16 @@ async function toFields(
   return fields;
 }
 
-/** A picked end date (`until`) on a timed event is the end of that date in the event's zone. */
+/**
+ * A picked end date (`until`) on a timed event is the end of that date in the event's zone; an
+ * all-day event's must be a date (the card always sends one).
+ */
 function withUntil(rule: RepeatRule, timing: EventTiming): RepeatRule {
   const { end } = rule;
-  if (end.kind !== "until" || timing.kind !== "timed") return rule;
+  if (end.kind !== "until") return rule;
   const date = LocalDateSchema.safeParse(end.until);
-  if (!date.success) return rule;
+  if (timing.kind === "all_day" && !date.success) throw invalid("An all-day rule ends on a date");
+  if (timing.kind !== "timed" || !date.success) return rule;
   return { ...rule, end: { kind: "until", until: endOfDay(date.data, timing.timeZone) } };
 }
 
