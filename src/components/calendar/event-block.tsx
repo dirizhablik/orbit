@@ -141,7 +141,7 @@ export function EventBlock({
       <button
         type="button"
         data-event-block=""
-        aria-label={[item.title, times, areaName].filter(Boolean).join(", ")}
+        aria-label={[item.title, done && "done", times, areaName].filter(Boolean).join(", ")}
         onClick={(event) => select(item, event.currentTarget)}
         onPointerDown={(event) => {
           if (!drag) return;

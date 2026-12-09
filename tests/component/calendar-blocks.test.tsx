@@ -80,6 +80,9 @@ describe("EventBlock", () => {
     const task = { id: "t" as never, done: true, blockStart: null, missed: false };
     renderBlock(block({ item: item({ title: "Buy groceries", task }) }));
     expect(screen.getByTestId("done-check")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Buy groceries, done, 9am to 12:30pm, School" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Buy groceries")).toHaveClass("line-through");
   });
 
