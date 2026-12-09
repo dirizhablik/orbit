@@ -20,7 +20,7 @@ import { eventInstantRange, type EventTiming } from "./event";
  * Anything else in an RRULE is "unsupported" and must be shown, not guessed at.
  */
 
-const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const;
+export const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
 
 export type RuleEnd =
