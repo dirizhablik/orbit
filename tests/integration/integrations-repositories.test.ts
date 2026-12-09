@@ -408,6 +408,13 @@ describe("integration repositories", () => {
       replace: [],
     });
 
+    const orbitTask = await ctx.user.client
+      .from("tasks")
+      .insert({ owner_id: ctx.ownerId, title: "Buy groceries", source: "orbit" })
+      .select("id")
+      .single();
+    expect(orbitTask.error).toBeNull();
+
     const result = await exportAccountData(
       { kind: "user", userId: ctx.ownerId },
       {
@@ -428,9 +435,13 @@ describe("integration repositories", () => {
     expect(result.events).toMatchObject([
       { id, title: "Lecture", rule: { freq: "weekly", days: ["MO"] } },
     ]);
+    // Export = every owned row: an Orbit task is in it too.
+    expect(result.tasks).toMatchObject([
+      { id: orbitTask.data!.id, title: "Buy groceries", source: "orbit" },
+    ]);
   });
 
-  it("listAll returns all the owner's synced tasks, whatever their dates, and no one else's", async () => {
+  it("listAll returns all the owner's tasks, any source and whatever their dates, and no one else's", async () => {
     const [a, b] = [await setup("canvas", ["feed"]), await setup("canvas", ["feed"])];
     for (const ctx of [a, b]) {
       await ctx.items.upsertTasks(
@@ -439,13 +450,18 @@ describe("integration repositories", () => {
         [task("undated"), task("long-ago", dueOn("2019-03-10"))],
         NOW,
       );
+      const orbit = await ctx.user.client
+        .from("tasks")
+        .insert({ owner_id: ctx.ownerId, title: "Buy groceries", source: "orbit" });
+      expect(orbit.error).toBeNull();
     }
     // Under the service role (no RLS) the owner filter alone keeps B's rows out.
     for (const items of [a.items, new SupabaseSyncedItemRepository(adminClient())]) {
       const { tasks } = await items.listAll(a.ownerId);
-      expect(tasks.map((t) => [t.externalId, t.calendarSourceId]).sort()).toEqual([
-        ["long-ago", a.source("feed").id],
-        ["undated", a.source("feed").id],
+      expect(tasks.map((t) => [t.source, t.externalId, t.calendarSourceId]).sort()).toEqual([
+        ["canvas", "long-ago", a.source("feed").id],
+        ["canvas", "undated", a.source("feed").id],
+        ["orbit", null, null],
       ]);
     }
   });

@@ -119,7 +119,7 @@ export interface SyncedItemRepository {
   listRange(ownerId: UserId, range: InstantRange): Promise<{ tasks: Task[] }>;
   /** The owner's tasks with these ids, any source (for tasks linked to events). */
   listByIds(ownerId: UserId, ids: readonly TaskId[]): Promise<Task[]>;
-  /** Every synced task of the owner, whatever its dates (for the export). */
+  /** Every task of the owner, any source, whatever its dates (for the export). */
   listAll(ownerId: UserId): Promise<{ tasks: Task[] }>;
 }
 

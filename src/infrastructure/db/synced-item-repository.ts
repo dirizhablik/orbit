@@ -138,7 +138,6 @@ export class SupabaseSyncedItemRepository implements SyncedItemRepository {
         .from("tasks")
         .select(TASK_SELECT)
         .eq("owner_id", ownerId)
-        .neq("source", "orbit")
         .order("id")
         .range(from, to),
     );
