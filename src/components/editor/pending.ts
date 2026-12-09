@@ -4,6 +4,7 @@ import {
   type CalendarItem,
   type EventPatch,
   type EventRef,
+  type Scope,
   type Undo,
 } from "@/modules/events/domain";
 import { localMidnightInstant, rangesOverlap, type TimeZoneId } from "@/modules/shared/domain";
@@ -19,23 +20,38 @@ export type Save = {
   savedAt?: number;
   /** Views with newer server days shown since it saved. */
   refreshes?: number;
+  /** Shown in the overlay but not sent: waiting for the user's answer (a drag's scope). */
+  held?: true;
 } & (
   | {
       op: "update";
-      input: { target: EventRef; patch: EventPatch };
+      input: { target: EventRef; patch: EventPatch; scope?: Scope };
       item: CalendarItem;
       /** Toast text; the default is "Event updated". */
       text?: string;
     }
-  | { op: "delete"; input: { target: EventRef }; item: CalendarItem }
+  | {
+      op: "delete";
+      input: { target: EventRef; scope?: Scope };
+      item: CalendarItem;
+      /** Toast text; the default is "Event deleted". */
+      text?: string;
+    }
   /** `item` is the new event, shown until the server has it. */
   | { op: "create"; input: EventPatch; item: CalendarItem }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
   | { op: "undo"; input: Undo; item: null; key: string }
 );
 
-/** The item a save writes to. */
-export const keyOf = (save: Save) => (save.op === "undo" ? save.key : save.item.key);
+/**
+ * The item a save writes to; for a repeating event, its series (`event:<seriesId>:<start>`), so
+ * every save and Undo of one series is queued, and makes older Undos stale, together.
+ */
+export function keyOf(save: Save): string {
+  if (save.op === "undo") return save.key;
+  const { key, repeat } = save.item;
+  return repeat === null ? key : `series:${key.split(":")[1]}`;
+}
 
 export interface Saves {
   saves: Save[];
@@ -47,6 +63,9 @@ export interface Saves {
 
 export type SaveEvent =
   | { type: "start"; save: Save }
+  /** Like start, but only shown: it strips nothing and stales no Undo, so unhold leaves no trace. */
+  | { type: "hold"; save: Save }
+  | { type: "unhold"; id: number }
   | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number }
   /** A view shows server days read at `asOf`: saves written by then are in them. */
   | { type: "refreshed"; asOf: number }
@@ -69,6 +88,10 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         done: state.done?.key === keyOf(save) ? null : state.done,
       };
     }
+    case "hold":
+      return { ...state, saves: [...saves, { ...event.save, held: true }] };
+    case "unhold":
+      return { ...state, saves: saves.filter((s) => s.id !== event.id) };
     case "succeed": {
       // A success toast never replaces a failure toast.
       const failing = saves.some((s) => s.failed);

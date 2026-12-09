@@ -478,9 +478,12 @@ describe("Move on Week", () => {
     pointAt("Thursday, Dec 10");
     move(y, 400);
     up(block("Gym"), y, 400);
+    expect(actions.update).not.toHaveBeenCalled(); // a repeating event asks the scope first
+    fireEvent.click(screen.getByRole("button", { name: "This event" }));
     expect(actions.update).toHaveBeenCalledWith({
       target: ref,
       patch: { timing: timed("2026-12-10T19:00:00Z", "2026-12-10T20:00:00Z") },
+      scope: "this",
     });
   });
 });

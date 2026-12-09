@@ -36,7 +36,6 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
   if (!open || !draft) return null;
   const { item, isNew } = open;
   const invalid = invalidFields(draft, zone);
-  const repeating = item.ref?.kind === "occurrence" || item.repeat !== null;
   const link = draft.meetingLink.trim();
   const from = variant === "panel" ? fromText(item.origin) : null;
   const areaOptions = areas.filter((a) => a.archivedAt === null || a.id === draft.lifeAreaId);
@@ -45,7 +44,6 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
     starts: `${id}starts`,
     ends: `${id}ends`,
     endError: `${id}end-error`,
-    hint: `${id}hint`,
     area: `${id}area`,
     location: `${id}location`,
     locationError: `${id}location-error`,
@@ -74,24 +72,17 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         className="-mx-1 rounded-md px-1 py-0.5 text-[19px] font-semibold tracking-[-0.01em] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
       />
 
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+      <div className="flex items-center text-sm">
         <label className="flex items-center gap-2.5">
           <input
             type="checkbox"
             role="switch"
             checked={draft.allDay}
-            disabled={repeating}
-            aria-describedby={repeating ? ids.hint : undefined}
             onChange={(e) => change({ allDay: e.target.checked })}
-            className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="relative h-5 w-9 flex-none cursor-pointer appearance-none rounded-full bg-border transition-colors outline-none after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-foreground checked:after:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
           All day
         </label>
-        {repeating && (
-          <span id={ids.hint} className="text-[13px] text-muted-foreground">
-            Change all events in 3d
-          </span>
-        )}
       </div>
 
       <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
