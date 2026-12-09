@@ -99,7 +99,7 @@ export async function updateEvent(
       );
     }
     if (!wide) throw invalid("A new rule applies to following or all events");
-    if (rule === null) throw invalid("Does not repeat takes no scope");
+    if (rule === null) throw invalid("Does not repeat applies to this event only");
     const change = { kind: "update", fields } as const;
     const newId = () => deps.events.newId();
     return editSeries(owner, found, (s) => planSeriesEdit({ ...s, change, scope, newId }), deps);
