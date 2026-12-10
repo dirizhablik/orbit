@@ -6,7 +6,10 @@ import { DomainError, type UserId } from "@/modules/shared/domain";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
 import {
   FakeBasicsRepository,
+  FakeChecklistRepository,
+  FakeHabitRepository,
   FakeLifeAreaRepository,
+  FakePeopleRepository,
   FakePlaceRepository,
   FakeProfileRepository,
   NOW,
@@ -16,6 +19,12 @@ import { makeIntegrationDeps, seedImported } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
 const OTHER = "1c9d8e7f-6a5b-4c3d-8e2f-0a1b2c3d4e5f" as UserId;
+const areaDeps = () => ({
+  habits: new FakeHabitRepository(),
+  people: new FakePeopleRepository(),
+  checklist: new FakeChecklistRepository(),
+  hidden: { list: async () => [], add: async () => {}, listAll: async () => [] },
+});
 
 describe("deleteAccount", () => {
   it("requires typing delete", async () => {
@@ -89,6 +98,7 @@ describe("exportAccountData", () => {
         areas,
         basics: new FakeBasicsRepository(),
         places: new FakePlaceRepository(),
+        ...areaDeps(),
       },
       NOW,
     );
@@ -143,7 +153,12 @@ describe("exportAccountData", () => {
 
     const result = await exportAccountData(
       actor,
-      { ...deps, basics: new FakeBasicsRepository(), places: new FakePlaceRepository() },
+      {
+        ...deps,
+        basics: new FakeBasicsRepository(),
+        places: new FakePlaceRepository(),
+        ...areaDeps(),
+      },
       NOW,
     );
 
