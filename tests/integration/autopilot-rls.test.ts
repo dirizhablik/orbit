@@ -75,7 +75,11 @@ describe("autopilot tables: row level security", () => {
 
   it("suggestion_log is insert and read only for its owner", async () => {
     const a = await newUser("a");
-    await a.client.from("suggestion_log").insert(rows.suggestion_log(a.id));
+    expect(
+      (await a.client.from("suggestion_log").insert(rows.suggestion_log(a.id))).error,
+    ).toBeNull();
+    const before = (await a.client.from("suggestion_log").select("*")).data;
+    expect(before).toHaveLength(1);
     const upd = await a.client
       .from("suggestion_log")
       .update({ outcome: "ignored" })
@@ -84,7 +88,7 @@ describe("autopilot tables: row level security", () => {
     expect(upd.data ?? []).toEqual([]);
     const del = await a.client.from("suggestion_log").delete().eq("owner_id", a.id).select();
     expect(del.data ?? []).toEqual([]);
-    expect((await a.client.from("suggestion_log").select("*")).data).toHaveLength(1);
+    expect((await a.client.from("suggestion_log").select("*")).data).toEqual(before);
   });
 
   it("a user has one Home, and walks only join their own places", async () => {
@@ -125,18 +129,26 @@ describe("autopilot tables: row level security", () => {
   it("deleting a user removes their rows from every table", async () => {
     const a = await newUser("a");
     const admin = adminClient();
-    for (const table of tables) await loose(admin).from(table).insert(row(table, a.id));
-    await admin.from("places").insert([
+    for (const table of tables)
+      expect((await loose(admin).from(table).insert(row(table, a.id))).error, table).toBeNull();
+    const places = await admin.from("places").insert([
       { id: placeId(5), owner_id: a.id, name: "X", key: "x", source: "you" },
       { id: placeId(6), owner_id: a.id, name: "Y", key: "y", source: "you" },
     ]);
-    await admin.from("place_walks").insert({
+    expect(places.error).toBeNull();
+    const walk = await admin.from("place_walks").insert({
       owner_id: a.id,
       place_a: placeId(5),
       place_b: placeId(6),
       minutes: 5,
       source: "you",
     });
+    expect(walk.error).toBeNull();
+    // Every table holds a row first, so the empty reads below can't pass for nothing written.
+    for (const table of [...tables, "place_walks"] as const) {
+      const { data } = await loose(admin).from(table).select("*").eq("owner_id", a.id);
+      expect(data?.length, table).toBeGreaterThanOrEqual(1);
+    }
 
     await admin.auth.admin.deleteUser(a.id);
 
