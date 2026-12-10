@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
-import { getPlaces, notePlaces } from "@/modules/basics/application";
+import {
+  getPlaces,
+  notePlaces,
+  renamePlace,
+  setHome,
+  setWalkMinutes,
+} from "@/modules/basics/application";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain/calendar";
 import type { LocalDate, UserId } from "@/modules/shared/domain";
 import { adminClient, createTestUser } from "./helpers";
@@ -127,5 +133,45 @@ describe("ownership", () => {
     const b = await setup("pl-g");
     await notePlaces(a.userId, [day(item("Alpha", 9))], a.deps);
     expect((await getPlaces(b.actor, b.deps)).places).toEqual([]);
+  });
+});
+
+describe("place use cases", () => {
+  it("refuse another user's places with not_found, before any write", async () => {
+    const a = await setup("pl-j");
+    const b = await setup("pl-k");
+    await notePlaces(a.userId, [day(item("Alpha", 9), item("Beta", 10))], a.deps);
+    const [p, q] = await a.deps.places.list(a.userId);
+    await expect(
+      setWalkMinutes(b.actor, { a: p!.id, b: q!.id, minutes: 9 }, b.deps),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(renamePlace(b.actor, { id: p!.id, name: "X" }, b.deps)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await a.deps.places.walks(a.userId)).toEqual([]);
+    expect((await a.deps.places.list(a.userId)).map((x) => x.name).sort()).toEqual([
+      "Alpha",
+      "Beta",
+    ]);
+  });
+
+  it("stores the student's minutes as yours, and trims and bounds input", async () => {
+    const a = await setup("pl-l");
+    await notePlaces(a.userId, [day(item("Alpha", 9), item("Beta", 10))], a.deps);
+    const [p, q] = await a.deps.places.list(a.userId);
+    await setWalkMinutes(a.actor, { a: q!.id, b: p!.id, minutes: 9 }, a.deps);
+    expect((await a.deps.places.walks(a.userId))[0]).toMatchObject({ minutes: 9, source: "you" });
+    for (const minutes of [0, 181, 1.5])
+      await expect(
+        setWalkMinutes(a.actor, { a: p!.id, b: q!.id, minutes }, a.deps),
+      ).rejects.toMatchObject({ code: "validation_failed" });
+    await setHome(a.actor, { name: "  Flat ", address: " 1 Main St " }, a.deps);
+    await expect(setHome(a.actor, { name: "Flat", address: "  " }, a.deps)).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+    expect((await a.deps.places.list(a.userId)).find((x) => x.isHome)).toMatchObject({
+      name: "Flat",
+      address: "1 Main St",
+    });
   });
 });

@@ -24,11 +24,20 @@ import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
-import { getRoutine, notePlaces } from "@/modules/basics/application";
+import { getPlaces, getRoutine, notePlaces } from "@/modules/basics/application";
+import { pairsInUse } from "@/modules/basics/domain";
+import { addDays } from "@/modules/events/domain";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
 import { requireActor } from "@/modules/shared/application";
-import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
+import {
+  DomainError,
+  InstantSchema,
+  LocalDateSchema,
+  localDateAt,
+  type Instant,
+  type LocalDate,
+} from "@/modules/shared/domain";
 
 /**
  * Composition root for the signed-in app: wires adapters to use cases for this request.
@@ -149,6 +158,22 @@ export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, no
     });
   }
   return { ...view, asOf };
+}
+
+/**
+ * Places and walking times for Settings. Pairs in use come from the days 7 before to 14 after
+ * today in the profile's zone, read through loadCalendar (which also notes any new places).
+ */
+export async function loadPlaces() {
+  const zone = (await loadProfile()).timeZone;
+  const nowMs = Date.now();
+  const today = LocalDateSchema.parse(localDateAt(nowMs, zone));
+  const view = await loadCalendar(
+    { from: addDays(today, -7), to: addDays(today, 15) },
+    InstantSchema.parse(new Date(nowMs).toISOString()),
+  );
+  const { places, walks } = await getPlaces(await getActor(), await deps());
+  return { places, walks, pairs: pairsInUse(view.days, places) };
 }
 
 /** The Inbox with a suggested slot for each task; `asOf` as in loadCalendar. */

@@ -1,6 +1,7 @@
 import type { CalendarDay } from "@/modules/events/domain/calendar";
 import { requireActor, type Actor } from "@/modules/shared/application";
-import type { UserId } from "@/modules/shared/domain";
+import { DomainError, PlaceIdSchema, type UserId } from "@/modules/shared/domain";
+import { z } from "zod";
 import { placeKey, type Place, type PlaceWalk } from "../domain";
 import type { PlaceRepository } from "./ports";
 
@@ -41,4 +42,50 @@ export async function getPlaces(
   const { userId } = requireActor(actor);
   const [places, walks] = await Promise.all([deps.places.list(userId), deps.places.walks(userId)]);
   return { places, walks };
+}
+
+const Name = z.string().trim().min(1).max(200);
+const RenameInput = z.object({ id: PlaceIdSchema, name: Name });
+const HomeInput = z.object({ name: Name, address: Name });
+const WalkInput = z.object({
+  a: PlaceIdSchema,
+  b: PlaceIdSchema,
+  minutes: z.number().int().min(1).max(180),
+});
+
+function parse<T>(schema: z.ZodType<T>, input: unknown): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new DomainError("validation_failed", "Invalid place");
+  return parsed.data;
+}
+
+/** Ownership is checked here, before any write: someone else's place looks like a missing one. */
+async function requireOwned(userId: UserId, ids: string[], deps: Deps): Promise<void> {
+  const mine = new Set((await deps.places.list(userId)).map((p) => p.id));
+  if (ids.some((id) => !mine.has(id as never))) throw new DomainError("not_found", "No such place");
+}
+
+export async function renamePlace(actor: Actor | null, input: unknown, deps: Deps): Promise<void> {
+  const { userId } = requireActor(actor);
+  const { id, name } = parse(RenameInput, input);
+  await requireOwned(userId, [id], deps);
+  await deps.places.rename(userId, id, name);
+}
+
+export async function setHome(actor: Actor | null, input: unknown, deps: Deps): Promise<void> {
+  const { userId } = requireActor(actor);
+  await deps.places.setHome(userId, parse(HomeInput, input));
+}
+
+/** The student's own number: stored with source "you", which always wins over maps. */
+export async function setWalkMinutes(
+  actor: Actor | null,
+  input: unknown,
+  deps: Deps,
+): Promise<void> {
+  const { userId } = requireActor(actor);
+  const { a, b, minutes } = parse(WalkInput, input);
+  if (a === b) throw new DomainError("validation_failed", "A walk needs two places");
+  await requireOwned(userId, [a, b], deps);
+  await deps.places.setWalk(userId, a, b, minutes, "you");
 }
