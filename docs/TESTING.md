@@ -97,8 +97,9 @@ days by the service role it slips on Today, Plan books it with a "Scheduled: Gym
 block, and Undo removes it (the test waits on the Undo's own request, the one naming the event); add,
 check and "Clear done" a checklist item across reloads; and, with events seeded in two areas last
 week and this week, Me's "This week" bars show both areas' hours, and axe finds nothing on `/areas`,
-an area page and `/me`. This week's events end half an hour before the run, so that test skips in
-the first 2.5 hours of a New York week.
+an area page and `/me`. This week's events sit at fixed times from Monday 00:00 New York, so that test
+skips only while the week is under 2 hours old. A slot on a later day is checked through the
+service role, and Undo goes at once, before its toast hides.
 
 ## Commands
 

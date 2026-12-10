@@ -109,15 +109,14 @@ test("add a habit on an area page; when it slips, Today plans it and Undo takes 
     .single();
   expect(saved.error).toBeNull();
   const { id, start_at } = saved.data!;
-  // The slot is the first free one within a week: today's timeline, or its own day's in a second
-  // tab. That tab only reads the server's render: the toast (and its Undo) hides after 6 s.
-  const day = dateIn(ZONE, Date.parse(start_at!));
-  const view = day === dateIn(ZONE) ? page : await page.context().newPage();
-  if (view !== page) await view.goto(`/?date=${day}`);
-  const block = timeline(view).getByRole("button", { name: /^Gym, / });
-  await expect(block).toBeVisible();
+  // The slot is the first free one within a week. On today, its block is on this timeline; on a
+  // later day (late evening) the row read above is the proof, and Undo goes at once: the toast
+  // and its Undo hide after 6 s.
+  const onToday = dateIn(ZONE, Date.parse(start_at!)) === dateIn(ZONE);
+  const block = timeline(page).getByRole("button", { name: /^Gym, / });
+  if (onToday) await expect(block).toBeVisible();
 
-  // Wait on the Undo's own save (the one naming this event), not the suggestion log's.
+  // Wait on the Undo's own delete (the request naming this event), not the suggestion log's.
   const undone = page.waitForResponse(
     (r) => isAction(r.request()) && (r.request().postData() ?? "").includes(id),
   );
@@ -125,8 +124,10 @@ test("add a habit on an area page; when it slips, Today plans it and Undo takes 
   expect((await undone).ok()).toBe(true);
   const left = await adminClient().from("events").select("id").eq("id", id);
   expect(left.data).toEqual([]);
-  await view.reload();
-  await expect(timeline(view).getByRole("button", { name: /^Gym, / })).toHaveCount(0);
+  if (onToday) {
+    await page.reload();
+    await expect(block).toHaveCount(0);
+  }
 });
 
 test("a checklist item: add, check, and it survives a reload until Clear done", async ({
@@ -172,23 +173,21 @@ test("a checklist item: add, check, and it survives a reload until Clear done", 
 test("Me with two areas' events: This week shows both areas' hours; no axe violations on Areas and Me", async ({
   page,
 }) => {
-  const now = Date.now();
   const monday = thisMonday();
-  // shortcut: this week's events end half an hour ago and last up to 2.5h; in the first 2.5h of a
-  // week they would spill into last week, so the test skips then.
+  // This week's events sit at fixed times from Monday 00:00 New York, so they are always in this
+  // week; the longest ends at 02:00, so the test waits out a week under 2 hours old.
   test.skip(
-    now - Date.parse(newYorkTime(monday, "00:00")) < 150 * 60_000,
-    "too early in the week for 2.5h of past events",
+    Date.now() < Date.parse(newYorkTime(monday, "02:00")),
+    "this week is under 2 hours old",
   );
   const owner = await signInInNewYork(page);
   const school = await areaId(owner, "School");
   const friends = await areaId(owner, "Friends");
   const lastMonday = addDays(monday, -7);
-  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
-  await seedIn(owner, school, "Lecture", ...lastWeek(lastMonday, "09:00", "12:00"));
-  await seedIn(owner, friends, "Dinner", ...lastWeek(lastMonday, "18:00", "19:00"));
-  await seedIn(owner, school, "Study", ago(150), ago(30)); // 2h
-  await seedIn(owner, friends, "Coffee", ago(90), ago(30)); // 1h
+  await seedIn(owner, school, "Lecture", ...on(lastMonday, "09:00", "12:00"));
+  await seedIn(owner, friends, "Dinner", ...on(lastMonday, "18:00", "19:00"));
+  await seedIn(owner, school, "Study", ...on(monday, "00:00", "02:00")); // 2h
+  await seedIn(owner, friends, "Coffee", ...on(monday, "00:20", "01:20")); // 1h
   // A fuller area page for axe: a habit, a person and a checklist item.
   const db = adminClient();
   for (const { error } of await Promise.all([
@@ -225,7 +224,7 @@ test("Me with two areas' events: This week shows both areas' hours; no axe viola
   await expectNoAxeViolations(page);
 });
 
-/** Instants for `from`-`to` New York wall time on last week's Monday. */
-function lastWeek(lastMonday: string, from: string, to: string): [string, string] {
-  return [newYorkTime(lastMonday, from), newYorkTime(lastMonday, to)];
+/** Instants for `from`-`to` New York wall time on `date`. */
+function on(date: string, from: string, to: string): [string, string] {
+  return [newYorkTime(date, from), newYorkTime(date, to)];
 }
