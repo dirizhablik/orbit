@@ -57,6 +57,7 @@ const none = {
   created: [],
   scheduled: new Map<TaskId, Instant>(),
   closed: new Set<TaskId>(),
+  meals: [],
 };
 
 describe("applyPending", () => {

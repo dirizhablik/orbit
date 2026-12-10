@@ -9,7 +9,7 @@ import {
   localDateAt,
   type LocalDate,
 } from "@/modules/shared/domain";
-import { loadCalendar, loadProfileOrSignIn, loadTaskList } from "./data";
+import { loadBasicsContext, loadCalendar, loadProfileOrSignIn, loadTaskList } from "./data";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -31,9 +31,10 @@ export default async function TodayPage({
   const { date: param } = await searchParams;
   const date = parseDayParam(typeof param === "string" ? param : undefined, today);
 
-  const [view, tasks] = await Promise.all([
+  const [view, tasks, basics] = await Promise.all([
     loadCalendar({ from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) }, now),
     loadTaskList(now),
+    loadBasicsContext({ from: date, to: addDays(date, 1) }),
   ]);
   const dayOf = (d: LocalDate) =>
     view.days.find((v) => v.date === d) ?? { date: d, allDay: [], timed: [], due: [] };
@@ -54,6 +55,7 @@ export default async function TodayPage({
       asOf={view.asOf}
       zone={zone}
       timeFormat={profile.preferences.timeFormat}
+      basics={basics}
       // The note is about the shown day, not the 15 days loaded for the Due list.
       windowNotes={
         view.googleConnected

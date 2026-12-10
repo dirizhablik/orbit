@@ -72,6 +72,11 @@ function fakeActions() {
     schedule: vi.fn(),
     addFromBar: vi.fn(),
     previewAdd: vi.fn(),
+    skipMeal: vi.fn(),
+    eatMeal: vi.fn(),
+    moveMeal: vi.fn(),
+    resetMeal: vi.fn(),
+    undoMeal: vi.fn(),
   };
 }
 

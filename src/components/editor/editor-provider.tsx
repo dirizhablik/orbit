@@ -34,6 +34,15 @@ import type {
   undoTaskAction,
   updateTaskAction,
 } from "@/app/(app)/task-action";
+import type {
+  eatMealAction,
+  moveMealAction,
+  resetMealAction,
+  skipMealAction,
+  undoMealAction,
+} from "@/app/(app)/basics-action";
+import type { MealUndo } from "@/modules/basics/application";
+import type { MealChange } from "@/modules/basics/domain";
 import {
   ruleWeekStart,
   type CalendarDay,
@@ -71,6 +80,8 @@ import {
   pendingOf,
   savesReducer,
   withPatch,
+  type MealInput,
+  type Pending,
   type Save,
   type TaskAction,
   type TaskInputs,
@@ -92,6 +103,11 @@ export interface EditorActions {
   schedule: typeof scheduleTaskAction;
   addFromBar: typeof addFromBarAction;
   previewAdd: typeof previewAddAction;
+  skipMeal: typeof skipMealAction;
+  eatMeal: typeof eatMealAction;
+  moveMeal: typeof moveMealAction;
+  resetMeal: typeof resetMealAction;
+  undoMeal: typeof undoMealAction;
 }
 
 /** Where the add bar's draft would go, drawn as a ghost: minutes of `date`, in the profile zone. */
@@ -157,6 +173,13 @@ export interface Editor {
     taskId: TaskId | null,
     text: TaskText,
   ): void;
+  /**
+   * Saves a meal change (`minute` for a move), queued per date and meal: drawn at once, toasted
+   * with `text` and Undo; a failure puts the meal back.
+   */
+  meal(action: MealChange["action"], input: MealInput, text: string): void;
+  /** Unsaved meal changes, for `withMealSaves`. */
+  mealSaves: Pending["meals"];
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
@@ -303,19 +326,23 @@ export function EditorProvider({
     dispatch({ type: "start", save });
     const send = (
       save.op === "undo"
-        ? save.input.kind.startsWith("task_")
-          ? actions.undoTask
-          : actions.undo
+        ? "meal" in save.input
+          ? actions.undoMeal
+          : save.input.kind.startsWith("task_")
+            ? actions.undoTask
+            : actions.undo
         : save.op === "task"
           ? actions[save.action]
-          : actions[save.op]
+          : save.op === "meal"
+            ? actions[`${save.action}Meal`]
+            : actions[save.op]
     ) as (input: unknown) => Promise<
       ActionResult<{
         id?: string;
         title?: string;
         start?: Instant | null;
         eventId?: string | null;
-        undo?: Undo | TaskUndo;
+        undo?: Undo | TaskUndo | MealUndo;
       }>
     >;
     // One save of an item at a time: they reach the server in order, and two can't race to
@@ -555,6 +582,10 @@ export function EditorProvider({
       }
       start({ op: "task", action, input, taskId, text, item });
     },
+    meal(action, input, text) {
+      start({ op: "meal", action, input, item: null, text });
+    },
+    mealSaves: pending.meals,
     notify(text) {
       dispatch({ type: "hide" }); // the older success's Undo goes with its toast
       setNotice({ id: ++ids.current, text });

@@ -273,6 +273,11 @@ function fakeActions() {
       undo: { kind: "task_delete" as const, taskId: TASK_ID } as never,
     })),
     previewAdd: vi.fn(async () => ({ ok: true as const, savedAt: 0, kind: "inbox" as const })),
+    skipMeal: vi.fn(),
+    eatMeal: vi.fn(),
+    moveMeal: vi.fn(),
+    resetMeal: vi.fn(),
+    undoMeal: vi.fn(),
   };
 }
 

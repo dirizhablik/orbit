@@ -2,7 +2,13 @@ import { z } from "zod";
 import { addDays } from "@/modules/events/domain";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import { DomainError, LocalDateSchema, type LocalDate } from "@/modules/shared/domain";
-import { DEFAULT_ROUTINE, type BasicOverride, type BasicsContext } from "../domain";
+import {
+  DEFAULT_ROUTINE,
+  overrideAfter,
+  type BasicOverride,
+  type BasicsContext,
+  type MealChange,
+} from "../domain";
 import type { BasicsRepository, PlaceRepository } from "./ports";
 
 export type BasicsDeps = { basics: BasicsRepository; places: PlaceRepository };
@@ -57,54 +63,45 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 
 type Deps = Pick<BasicsDeps, "basics">;
-type Row = Pick<BasicOverride, "skipped" | "movedMinute">;
 
-/** Stores `next(previous)` (null removes the row) and returns the undo. */
+/** Stores the override after `change` (none removes the row) and returns the undo. */
 async function change(
   actor: Actor | null,
   key: { date: LocalDate; meal: BasicOverride["meal"] },
-  next: (previous: BasicOverride | null) => Row | null,
+  meal: MealChange,
   deps: Deps,
 ): Promise<{ undo: MealUndo }> {
   const { userId } = requireActor(actor);
-  const { date, meal } = key;
+  const { date, meal: name } = key;
   const rows = await deps.basics.overrides.list(userId, { from: date, to: addDays(date, 1) });
-  const previous = rows.find((o) => o.meal === meal) ?? null;
-  const row = next(previous);
-  // A row that is neither skipped nor moved says nothing, so it is never stored.
-  if (row === null || (!row.skipped && row.movedMinute === null)) {
-    await deps.basics.overrides.clear(userId, date, meal);
-  } else await deps.basics.overrides.set(userId, { date, meal, ...row });
-  return { undo: { date, meal, previous } };
+  const previous = rows.find((o) => o.meal === name) ?? null;
+  const row = overrideAfter(previous, meal);
+  if (row === null) await deps.basics.overrides.clear(userId, date, name);
+  else await deps.basics.overrides.set(userId, { date, meal: name, ...row });
+  return { undo: { date, meal: name, previous } };
 }
 
 export async function skipMeal(actor: Actor | null, input: unknown, deps: Deps) {
   requireActor(actor);
-  const key = parse(Key, input);
-  return change(actor, key, (p) => ({ skipped: true, movedMinute: p?.movedMinute ?? null }), deps);
+  return change(actor, parse(Key, input), { action: "skip" }, deps);
 }
 
-/** "Ate it" only clears a skip; it stores no time. */
+/** "Ate it" clears the row; it stores no time. */
 export async function eatMeal(actor: Actor | null, input: unknown, deps: Deps) {
   requireActor(actor);
-  return change(actor, parse(Key, input), () => null, deps);
+  return change(actor, parse(Key, input), { action: "eat" }, deps);
 }
 
 export async function moveMeal(actor: Actor | null, input: unknown, deps: Deps) {
   requireActor(actor);
   const { minute, ...key } = parse(MoveInput, input);
-  return change(actor, key, (p) => ({ skipped: p?.skipped ?? false, movedMinute: minute }), deps);
+  return change(actor, key, { action: "move", minute }, deps);
 }
 
 /** Back to Orbit's time: clears the moved minute and leaves a skip alone. */
 export async function resetMeal(actor: Actor | null, input: unknown, deps: Deps) {
   requireActor(actor);
-  return change(
-    actor,
-    parse(Key, input),
-    (p) => (p?.skipped ? { skipped: true, movedMinute: null } : null),
-    deps,
-  );
+  return change(actor, parse(Key, input), { action: "reset" }, deps);
 }
 
 export async function undoMeal(actor: Actor | null, input: unknown, deps: Deps): Promise<void> {

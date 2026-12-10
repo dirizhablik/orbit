@@ -11,10 +11,18 @@ import {
   localMidnightInstant,
   rangesOverlap,
   type Instant,
+  type LocalDate,
   type TaskId,
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
+import type { MealUndo } from "@/modules/basics/application";
+import {
+  overrideAfter,
+  type BasicOverride,
+  type MealChange,
+  type MealName,
+} from "@/modules/basics/domain";
 
 /**
  * A task save's toast: fixed, or from the action's result (an add's title is derived there, and a
@@ -31,6 +39,9 @@ export interface TaskInputs {
   addFromBar: { text: string; start?: Instant };
 }
 export type TaskAction = keyof TaskInputs;
+
+/** A meal card or drag change, as its server action takes it (`minute` for a move). */
+export type MealInput = { date: LocalDate; meal: MealName; minute?: number };
 
 /**
  * One save: in flight, failed and waiting for Retry or Dismiss, or saved (`savedAt`, the server's
@@ -85,8 +96,10 @@ export type Save = {
       text: TaskText;
       item: CalendarItem | null;
     }
+  /** A meal's override: drawn at once by `withMealSaves`, and not while failed. */
+  | { op: "meal"; action: MealChange["action"]; input: MealInput; item: null; text: string }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
-  | { op: "undo"; input: Undo | TaskUndo; item: null; key: string }
+  | { op: "undo"; input: Undo | TaskUndo | MealUndo; item: null; key: string }
 );
 
 /**
@@ -97,6 +110,7 @@ export function keyOf(save: Save): string {
   if (save.op === "undo") return save.key;
   if (save.op === "schedule") return `task:${save.input.taskId}`;
   if (save.op === "task") return save.taskId ? `task:${save.taskId}` : `add:${save.id}`;
+  if (save.op === "meal") return `meal:${save.input.date}:${save.input.meal}`;
   const { key, repeat } = save.item;
   return repeat === null ? key : `series:${key.split(":")[1]}`;
 }
@@ -107,7 +121,13 @@ export interface Saves {
    * The last success's Undo; `key` is its item. A schedule's `taskKey` is its task: a later op on
    * the task makes the Undo stale too.
    */
-  done: { id: number; text: string; undo: Undo | TaskUndo; key: string; taskKey?: string } | null;
+  done: {
+    id: number;
+    text: string;
+    undo: Undo | TaskUndo | MealUndo;
+    key: string;
+    taskKey?: string;
+  } | null;
   /** An Undo failed: "Couldn't undo" shows until dismissed or a newer success. */
   undoFailed: boolean;
   /** The server's time when the newest days a view showed were read. */
@@ -238,6 +258,8 @@ export interface Pending {
   scheduled: Map<TaskId, Instant>;
   /** Tasks being set done or deleted: their Due rows leave. */
   closed: Set<TaskId>;
+  /** Meal changes in order; a failed one isn't drawn, so the meal goes back to the server's place. */
+  meals: Extract<Save, { op: "meal" }>[];
 }
 
 export function pendingOf(saves: readonly Save[]): Pending {
@@ -247,6 +269,7 @@ export function pendingOf(saves: readonly Save[]): Pending {
     created: [],
     scheduled: new Map(),
     closed: new Set(),
+    meals: [],
   };
   for (const s of saves) {
     if (closes(s) && s.taskId) pending.closed.add(s.taskId);
@@ -255,6 +278,7 @@ export function pendingOf(saves: readonly Save[]): Pending {
     } else if (s.op === "delete") pending.deleted.add(s.item.key);
     else if (s.op === "create") pending.created.push(s.item);
     else if (s.op === "task" && s.item) pending.created.push(s.item);
+    else if (s.op === "meal" && !s.failed) pending.meals.push(s);
     else if (s.op === "schedule") {
       pending.created.push(s.item);
       pending.scheduled.set(s.input.taskId, s.input.start);
@@ -328,6 +352,25 @@ export function applyPending(
 }
 
 const startOf = (item: CalendarItem) => (item.timing.kind === "timed" ? item.timing.start : "");
+
+/**
+ * The server's overrides with unsaved meal changes applied, by the server's own rule. Applying a
+ * change the overrides already hold changes nothing, so a just-saved one can't flicker.
+ */
+export function withMealSaves(
+  overrides: readonly BasicOverride[],
+  saves: Pending["meals"],
+): BasicOverride[] {
+  let next = [...overrides];
+  for (const { action, input } of saves) {
+    const { date, meal, minute = 0 } = input;
+    const previous = next.find((o) => o.date === date && o.meal === meal) ?? null;
+    const row = overrideAfter(previous, action === "move" ? { action, minute } : { action });
+    next = next.filter((o) => o !== previous);
+    if (row) next.push({ date, meal, ...row });
+  }
+  return next;
+}
 
 /** Tasks a schedule, done or delete save is moving out of their list. */
 export function hiddenTasksOf(saves: readonly Save[]): Set<TaskId> {

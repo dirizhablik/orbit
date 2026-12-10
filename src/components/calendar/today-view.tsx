@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useRef } from "react";
-import { dayStats, timelineStart, type CalendarDay } from "@/modules/events/domain";
+import type { BasicsContext } from "@/modules/basics/domain";
+import { dayStats, minuteOfDay, timelineStart, type CalendarDay } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   canonicalInstant,
@@ -25,6 +26,7 @@ import { formatDayTitle, formatDuration, type TimeFormat } from "./format";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
+import { useBasics } from "./use-basics";
 import { WindowNotes } from "./window-notes";
 
 /**
@@ -45,6 +47,7 @@ export function TodayView({
   zone,
   timeFormat,
   windowNotes,
+  basics: basicsContext,
 }: {
   date: LocalDate;
   today: LocalDate;
@@ -69,6 +72,8 @@ export function TodayView({
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
+  /** loadBasicsContext for the shown day; without it, no basics are drawn. */
+  basics?: BasicsContext;
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
@@ -81,7 +86,15 @@ export function TodayView({
   const dueItems = usePendingDays(serverDueDays, asOf).flatMap((d) => d.due);
   const dropTarget = useRef<DropTarget>(null);
   const nowAt = canonicalInstant(now);
-  const start = timelineStart([day], zone);
+  // Planned from the day as drawn (pending saves included), so they move as the student edits.
+  const basics = useBasics(day, basicsContext, zone, nowAt);
+  const firstMeal = Math.min(
+    ...basics.map((b) =>
+      b.kind === "meal" && "start" in b ? minuteOfDay(b.start, date, zone) : 1440,
+    ),
+  );
+  // Breakfast before 8am shows.
+  const start = Math.min(timelineStart([day], zone), Math.floor(firstMeal / 60) * 60);
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
@@ -107,7 +120,7 @@ export function TodayView({
             }
           />
           <WindowNotes notes={windowNotes} currentYear={Number(today.slice(0, 4))} />
-          {isToday && <NowStrip day={day} zone={zone} timeFormat={timeFormat} />}
+          {isToday && <NowStrip day={day} zone={zone} timeFormat={timeFormat} basics={basics} />}
           <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} />
           <DayTimeline
             day={day}
@@ -119,6 +132,7 @@ export function TodayView({
             areaColors={areaColors}
             areaNames={areaNames}
             dropTarget={dropTarget}
+            basics={basics}
           />
         </div>
         <aside className="flex min-w-0 flex-col gap-6 lg:-mx-1 lg:min-h-0 lg:overflow-y-auto lg:px-1 lg:pt-14 lg:pb-6">
