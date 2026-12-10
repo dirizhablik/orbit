@@ -122,12 +122,8 @@ test.describe("add bar", () => {
     const today = dateIn(ZONE);
     const friday = addDays(today, (5 - weekday(today) + 7) % 7);
     await page.goto("/inbox");
-    const due =
-      label(friday) === "Today" || label(friday) === "Tomorrow"
-        ? label(friday).toLowerCase()
-        : label(friday);
     await expect(page.getByRole("listitem").filter({ hasText: "Essay" })).toContainText(
-      `Due ${due}`,
+      `Due ${label(friday)}`,
     );
   });
 
