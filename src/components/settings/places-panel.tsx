@@ -32,7 +32,7 @@ function WalkRow({
 
   async function commit() {
     const minutes = Number(value);
-    if (minutes === walk.minutes && walk.source !== "estimate") return;
+    if (minutes === walk.minutes) return; // tabbing past must not turn an estimate into "yours"
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) return onResult(false);
     onResult((await setWalkMinutesAction({ a, b, minutes })).ok);
   }

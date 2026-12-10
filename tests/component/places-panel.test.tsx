@@ -72,6 +72,13 @@ describe("PlacesPanel", () => {
     );
   });
 
+  it("does not save an untouched row on blur", () => {
+    setWalkMinutesAction.mockClear();
+    render(<PlacesPanel places={places} walks={walks} pairs={pairs} />);
+    fireEvent.blur(screen.getByLabelText("Alpha to Beta"));
+    expect(setWalkMinutesAction).not.toHaveBeenCalled();
+  });
+
   it("sets Home from a name and an address", async () => {
     const user = userEvent.setup();
     render(<PlacesPanel places={[]} walks={[]} pairs={[]} />);
