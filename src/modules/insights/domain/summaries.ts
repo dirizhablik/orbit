@@ -358,17 +358,22 @@ export function meSummary(h: History) {
     });
 
   const byArea = bucketMinutes(h.past, h.zone);
-  const heat: Array<{ label: string; color: string | null; buckets: Record<Bucket, number> }> =
-    areas.flatMap((a) => {
-      const buckets = byArea.get(a.id);
-      return buckets && sum(Object.values(buckets)) > 0
-        ? [{ label: a.name, color: a.color, buckets }]
-        : [];
-    });
+  const heat: Array<{
+    /** Null for the "Tasks checked off" row. */
+    areaId: LifeAreaId | null;
+    label: string;
+    color: string | null;
+    buckets: Record<Bucket, number>;
+  }> = areas.flatMap((a) => {
+    const buckets = byArea.get(a.id);
+    return buckets && sum(Object.values(buckets)) > 0
+      ? [{ areaId: a.id, label: a.name, color: a.color, buckets }]
+      : [];
+  });
   if (completed.length) {
     const buckets: Record<Bucket, number> = { morning: 0, afternoon: 0, evening: 0, night: 0 };
     for (const t of completed) buckets[bucketOfInstant(t.completedAt!, h.zone)]++;
-    heat.push({ label: "Tasks checked off", color: null, buckets });
+    heat.push({ areaId: null, label: "Tasks checked off", color: null, buckets });
   }
 
   const input = {

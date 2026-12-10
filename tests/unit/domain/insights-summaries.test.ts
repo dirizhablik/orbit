@@ -164,7 +164,7 @@ describe("archived areas and paused habits (Review Focus 5)", () => {
     const trend = me.trends.find((t) => t.areaId === OLD);
     expect(trend?.weekly).toHaveLength(8);
     expect(trend?.weekly.at(-1)).toBe(180);
-    expect(me.heat.map((r) => r.label)).toEqual(["Reading"]);
+    expect(me.heat.map((r) => [r.areaId, r.label])).toEqual([[OLD, "Reading"]]);
     expect(areaList(h).map((r) => r.area.id)).toEqual([GYM]);
   });
   it("is left out of trends and bars when it has no hours", () => {

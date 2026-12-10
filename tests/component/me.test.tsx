@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MeView } from "@/components/me/me-view";
 import type { Habit } from "@/modules/habits/domain";
 import type { MeSummary } from "@/modules/insights/domain";
@@ -46,11 +46,13 @@ const full: MeSummary = {
   ],
   heat: [
     {
+      areaId: SCHOOL,
       label: "School",
       color: "#2e9e6a",
       buckets: { morning: 300, afternoon: 100, evening: 100, night: 0 },
     },
     {
+      areaId: null,
       label: "Tasks checked off",
       color: null,
       buckets: { morning: 1, afternoon: 3, evening: 0, night: 0 },
@@ -117,7 +119,9 @@ describe("MeView", () => {
     render(<MeView me={full} />);
     expect(screen.getByRole("heading", { name: "Goals" })).toBeInTheDocument();
     expect(screen.getByText("Each square is a week")).toBeInTheDocument();
-    expect(screen.getByText("Gym: met 5 of the last 8 weeks, streak 2")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Gym: met 5 of the last 8 weeks, streak 2" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Twice a week")).toBeInTheDocument();
   });
 
@@ -137,6 +141,22 @@ describe("MeView", () => {
         .map((c) => c.textContent),
     ).toEqual(["60%", "20%", "20%", "0%"]);
     expect(within(table).getByRole("rowheader", { name: "Tasks checked off" })).toBeInTheDocument();
+  });
+
+  it("keys heatmap rows by area, so two areas with the same name both show", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const archived = { ...full.heat[0]!, areaId: GYM };
+    render(<MeView me={{ ...full, heat: [full.heat[0]!, archived] }} />);
+    expect(screen.getAllByRole("rowheader", { name: "School" })).toHaveLength(2);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it("draws a 0% heatmap cell on a muted fill, so it still shows", () => {
+    const { container } = render(<MeView me={full} />);
+    const empty = [...container.querySelectorAll('[data-share="0"]')];
+    expect(empty).toHaveLength(3); // School at night; tasks in the evening and at night
+    for (const cell of empty) expect(cell).toHaveClass("bg-muted");
   });
 
   it("lists patterns with their evidence and source, and no evidence line when it's empty", () => {

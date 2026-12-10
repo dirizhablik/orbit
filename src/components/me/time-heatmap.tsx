@@ -29,7 +29,7 @@ export function TimeHeatmap({ rows }: { rows: MeSummary["heat"] }) {
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={r.label}>
+            <tr key={r.areaId ?? "tasks"}>
               <th scope="row">{r.label}</th>
               {shares[i]!.map((s, j) => (
                 <td key={j}>{`${Math.round(s * 100)}%`}</td>
@@ -48,19 +48,27 @@ export function TimeHeatmap({ rows }: { rows: MeSummary["heat"] }) {
             {label}
           </span>
         ))}
-        {rows.map((r, i) => [
-          <span key={r.label} className="truncate pr-2">
-            {r.label}
-          </span>,
-          ...shares[i]!.map((s, j) => (
-            <span key={`${r.label}-${j}`} className="h-7 overflow-hidden rounded bg-background">
-              <i
-                className="block size-full"
-                style={{ background: r.color ?? NO_AREA_COLOR, opacity: s }}
-              />
-            </span>
-          )),
-        ])}
+        {rows.map((r, i) => {
+          const key = r.areaId ?? "tasks";
+          return [
+            <span key={key} className="truncate pr-2">
+              {r.label}
+            </span>,
+            // bg-muted, not the page's bg-background, so an empty (0%) cell still shows.
+            ...shares[i]!.map((s, j) => (
+              <span
+                key={`${key}-${j}`}
+                data-share={Math.round(s * 100)}
+                className="h-7 overflow-hidden rounded bg-muted"
+              >
+                <i
+                  className="block size-full"
+                  style={{ background: r.color ?? NO_AREA_COLOR, opacity: s }}
+                />
+              </span>
+            )),
+          ];
+        })}
       </div>
     </>
   );

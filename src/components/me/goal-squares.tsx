@@ -1,5 +1,5 @@
 import { NO_AREA_COLOR } from "@/components/calendar/color";
-import { cn } from "@/lib/utils";
+import { WeekSquares } from "@/components/week-squares";
 import type { MeSummary } from "@/modules/insights/domain";
 
 /** A row per active habit: 8 full weeks then this week (dashed until met), and the streak. */
@@ -8,8 +8,6 @@ export function GoalSquares({ goals }: Pick<MeSummary, "goals">) {
     <ul>
       {goals.map((g) => {
         const color = g.color ?? NO_AREA_COLOR;
-        const full = g.squares.slice(0, -1);
-        const met = full.filter((s) => s === true).length;
         return (
           <li
             key={g.habit.id}
@@ -21,25 +19,17 @@ export function GoalSquares({ goals }: Pick<MeSummary, "goals">) {
                 className="size-2 flex-none rounded-full"
                 style={{ background: color }}
               />
-              <span className="sr-only">
-                {`${g.habit.title}: met ${met} of the last ${full.length} weeks, streak ${g.streak}`}
-              </span>
               <span aria-hidden="true" className="truncate">
                 {g.habit.title}
               </span>
             </span>
-            <span aria-hidden="true" className="flex gap-1">
-              {g.squares.map((s, i) => (
-                <i
-                  key={i}
-                  className={cn(
-                    "size-3.5 rounded-[3px]",
-                    s === null ? "border border-dashed border-faint" : !s && "bg-border",
-                  )}
-                  style={s ? { background: color } : undefined}
-                />
-              ))}
-            </span>
+            <WeekSquares
+              squares={g.squares}
+              color={color}
+              label={(met, weeks) =>
+                `${g.habit.title}: met ${met} of the last ${weeks} weeks, streak ${g.streak}`
+              }
+            />
             <span className="pl-[18px] text-[13px] text-muted-foreground">{g.cadence}</span>
             {g.streak > 0 && (
               <span aria-hidden="true" className="text-right text-[13px] text-muted-foreground">

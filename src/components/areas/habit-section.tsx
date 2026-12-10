@@ -8,6 +8,7 @@ import {
 } from "@/app/(app)/areas/actions";
 import { dayLabel } from "@/components/tasks/format";
 import { Button } from "@/components/ui/button";
+import { WeekSquares } from "@/components/week-squares";
 import { cn } from "@/lib/utils";
 import { cadenceText, type Habit } from "@/modules/habits/domain";
 import type { AreaDetail } from "@/modules/insights/domain";
@@ -16,28 +17,6 @@ import { Confirm, HabitDialog, type HabitFields } from "./area-forms";
 import { ROW, RowMenu, SECTION_HEADING, useSave, useServerState } from "./shared";
 
 type Row = AreaDetail["habits"][number];
-
-/** One square per week, oldest first; the last is this week, still open until its target is met. */
-function Squares({ squares, color }: { squares: Row["squares"]; color: string }) {
-  const full = squares.slice(0, -1);
-  const label =
-    `Met in ${full.filter((s) => s === true).length} of the last ${full.length} weeks` +
-    (squares.at(-1) === true ? ", and this week" : "");
-  return (
-    <span role="img" aria-label={label} className="flex gap-1">
-      {squares.map((met, i) => (
-        <i
-          key={i}
-          className={cn(
-            "size-3.5 rounded-[3px]",
-            met === null ? "border border-dashed border-faint" : !met && "bg-border",
-          )}
-          style={met ? { background: color } : undefined}
-        />
-      ))}
-    </span>
-  );
-}
 
 export function HabitSection({
   rows,
@@ -100,7 +79,13 @@ export function HabitSection({
               </div>
             </div>
             <span className="max-[760px]:col-span-full max-[760px]:row-start-2">
-              <Squares squares={squares} color={color} />
+              <WeekSquares
+                squares={squares}
+                color={color}
+                label={(met, weeks, thisWeek) =>
+                  `Met in ${met} of the last ${weeks} weeks` + (thisWeek ? ", and this week" : "")
+                }
+              />
             </span>
             <div className="flex items-center gap-1.5">
               {habit.counting !== "events" && (

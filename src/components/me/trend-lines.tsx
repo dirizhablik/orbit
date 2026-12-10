@@ -43,6 +43,7 @@ export function TrendLines({ trends }: Pick<MeSummary, "trends">) {
             </svg>
             <span aria-hidden="true" className="text-right text-muted-foreground tabular-nums">
               {hoursText(t.weekly.at(-1)!)}
+              <span className="block text-[11px] leading-tight">last week</span>
             </span>
           </li>
         );
