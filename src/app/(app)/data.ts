@@ -24,7 +24,7 @@ import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
-import { getPlaces, getRoutine, notePlaces } from "@/modules/basics/application";
+import { getBasicsContext, getPlaces, getRoutine, notePlaces } from "@/modules/basics/application";
 import { pairsInUse } from "@/modules/basics/domain";
 import { addDays } from "@/modules/events/domain";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
@@ -174,6 +174,11 @@ export async function loadPlaces() {
   );
   const { places, walks } = await getPlaces(await getActor(), await deps());
   return { places, walks, pairs: pairsInUse(view.days, places) };
+}
+
+/** Routine, places, walks and the overrides on `[from, to)`, for Today and Week's live basics. */
+export async function loadBasicsContext(range: { from: LocalDate; to: LocalDate }) {
+  return getBasicsContext(await getActor(), range, await deps());
 }
 
 /** The Inbox with a suggested slot for each task; `asOf` as in loadCalendar. */

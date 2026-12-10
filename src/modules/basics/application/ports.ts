@@ -1,12 +1,21 @@
 import type { PlaceId, UserId } from "@/modules/shared/domain";
-import type { Place, PlaceWalk, Routine } from "../domain";
+import type { BasicOverride, Place, PlaceWalk, Routine } from "../domain";
+import type { LocalDate } from "@/modules/shared/domain";
+import type { MealName } from "../domain";
 
-/** Later stage-5 tasks add `overrides`, `dismissals` and `log` here. */
+/** Later stage-5 tasks add `dismissals` and `log` here. */
 export interface BasicsRepository {
   routine: {
     /** Null when the user has never saved one (callers fall back to defaults). */
     get(userId: UserId): Promise<Routine | null>;
     save(userId: UserId, routine: Routine): Promise<void>;
+  };
+  overrides: {
+    /** Dates in `[from, to)`. */
+    list(userId: UserId, range: { from: LocalDate; to: LocalDate }): Promise<BasicOverride[]>;
+    /** Insert or replace the one row for (date, meal). */
+    set(userId: UserId, override: BasicOverride): Promise<void>;
+    clear(userId: UserId, date: LocalDate, meal: MealName): Promise<void>;
   };
 }
 

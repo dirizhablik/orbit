@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
+import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
@@ -38,6 +40,8 @@ async function setUp(label: string) {
     events: new SupabaseEventRepository(user.client),
     sources: new SupabaseCalendarSourceRepository(user.client),
     items: new SupabaseSyncedItemRepository(user.client),
+    basics: new SupabaseBasicsRepository(user.client),
+    places: new SupabasePlaceRepository(user.client),
   };
   const actor: Actor = { kind: "user", userId };
   return { user, deps, actor };

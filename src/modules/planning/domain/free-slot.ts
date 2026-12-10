@@ -26,8 +26,10 @@ export function findFreeSlot(input: {
   minutes: number;
   now: Instant;
   zone: TimeZoneId;
+  /** Latest end of a slot; defaults to the window's end. */
+  endMinute?: number;
 }): Instant | null {
-  const { busy, minutes, now, zone } = input;
+  const { busy, minutes, now, zone, endMinute = SLOT_WINDOW.endMinute } = input;
   const nowMs = Date.parse(now);
   const step = SLOT_WINDOW.stepMinutes * MINUTE_MS;
   // Today's earliest start, as wall-clock ms: now rounded up to the next half hour.
@@ -39,7 +41,7 @@ export function findFreeSlot(input: {
     const [y = 0, mo = 0, d = 0] = date.split("-").map(Number);
     for (
       let minute = SLOT_WINDOW.startMinute;
-      minute + minutes <= SLOT_WINDOW.endMinute;
+      minute + minutes <= endMinute;
       minute += SLOT_WINDOW.stepMinutes
     ) {
       const wall = utcMs(y, mo, d, 0, 0, 0) + minute * MINUTE_MS;
@@ -63,8 +65,9 @@ export function findSlotOnDay(input: {
   fromMinute: number;
   now: Instant;
   zone: TimeZoneId;
+  endMinute?: number;
 }): Instant | null {
-  const { busy, minutes, date, fromMinute, now, zone } = input;
+  const { busy, minutes, date, fromMinute, now, zone, endMinute = SLOT_WINDOW.endMinute } = input;
   const nowMs = Date.parse(now);
   const step = SLOT_WINDOW.stepMinutes * MINUTE_MS;
   const earliestWall =
@@ -74,7 +77,7 @@ export function findSlotOnDay(input: {
   const [y = 0, mo = 0, d = 0] = date.split("-").map(Number);
   for (
     let minute = SLOT_WINDOW.startMinute;
-    minute + minutes <= SLOT_WINDOW.endMinute;
+    minute + minutes <= endMinute;
     minute += SLOT_WINDOW.stepMinutes
   ) {
     if (minute < fromMinute) continue;
@@ -98,13 +101,20 @@ export function assignSlots<T>(
     now: Instant;
     zone: TimeZoneId;
     minutesOf: (item: T) => number;
+    endMinute?: number;
   },
 ): Map<T, Instant | null> {
   const busy = [...input.busy];
   const slots = new Map<T, Instant | null>();
   for (const item of items) {
     const minutes = input.minutesOf(item);
-    const start = findFreeSlot({ busy, minutes, now: input.now, zone: input.zone });
+    const start = findFreeSlot({
+      busy,
+      minutes,
+      now: input.now,
+      zone: input.zone,
+      endMinute: input.endMinute,
+    });
     slots.set(item, start);
     if (start) {
       busy.push({

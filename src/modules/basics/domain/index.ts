@@ -3,3 +3,4 @@ export * from "./place";
 export * from "./walk";
 export * from "./override";
 export * from "./plan-basics";
+export * from "./day";

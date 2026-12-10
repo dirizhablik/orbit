@@ -6,7 +6,14 @@ import { TaskIdSchema, type EventId, type UserId } from "@/modules/shared/domain
 import { countInbox, getTaskList, scheduleTask } from "@/modules/tasks/application/schedule";
 import { needsTime, type Task } from "@/modules/tasks/domain";
 import { BOB, instant, makeArea, makeSource, makeTask, zone } from "../fixtures";
-import { FakeProfileRepository, FakeTaskRepository, newProfile, USER_ID } from "./fakes";
+import {
+  FakeBasicsRepository,
+  FakePlaceRepository,
+  FakeProfileRepository,
+  FakeTaskRepository,
+  newProfile,
+  USER_ID,
+} from "./fakes";
 import { makeIntegrationDeps } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
@@ -21,6 +28,8 @@ const NOW = instant("2026-12-09T15:00:00Z");
 
 const makeDeps = () => ({
   ...makeIntegrationDeps(),
+  basics: new FakeBasicsRepository(),
+  places: new FakePlaceRepository(),
   tasks: new FakeTaskRepository(),
   profiles: new FakeProfileRepository(newProfile({ timeZone: NY })),
 });
@@ -203,9 +212,22 @@ describe("getTaskList", () => {
     expect(list.count).toBe(4);
     const starts = list.needsTime.map((t) => list.slots[t.id]);
     expect(new Set(starts).size).toBe(4);
-    // 10:00 EST is busy and tasks run 120 minutes: T2 takes 11:00-13:00, T1 follows at 13:00.
-    expect(starts[0]).toBe("2026-12-09T16:00:00Z");
-    expect(starts[1]).toBe("2026-12-09T18:00:00Z");
+    // 10:00 EST is busy, tasks run 120 minutes, and lunch holds 12:30-13:00: T2 takes 13:00-15:00.
+    expect(starts[0]).toBe("2026-12-09T18:00:00Z");
+    expect(starts[1]).toBe("2026-12-09T20:00:00Z");
+  });
+
+  it("does not slot a task over lunch, even when 12:30-13:00 is the only gap", async () => {
+    seed({ id: T1, estimateMinutes: 30 });
+    event("aaaaaaaa-0000-4000-8000-000000000003" as EventId, {
+      timing: timed("2026-12-09T15:00:00Z", "2026-12-09T17:30:00Z"), // 10:00-12:30
+    });
+    event("aaaaaaaa-0000-4000-8000-000000000004" as EventId, {
+      timing: timed("2026-12-09T18:00:00Z", "2026-12-10T03:00:00Z"), // 13:00-22:00
+    });
+    const list = await getTaskList(actor, instant("2026-12-09T15:00:00Z"), deps);
+    expect(list.slots[T1]).not.toBe("2026-12-09T17:30:00Z");
+    expect(Date.parse(list.slots[T1]!)).toBeGreaterThan(Date.parse("2026-12-10T03:00:00Z"));
   });
 
   it("orders slots by due across Orbit and Canvas, with Canvas outside the Inbox", async () => {
