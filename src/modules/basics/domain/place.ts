@@ -16,10 +16,12 @@ export type Place = {
 
 const URL_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 const ONLINE_WORDS_RE = /\b(zoom|meet|teams|online)\b/i;
-const NO_PLACE = new Set(["", "tbd", "tba"]);
+// Segment keys that mean "no place" ("n/a" reads "n a" once split into words).
+const NO_PLACE = new Set(["tbd", "tba", "n a", "none"]);
 const ROOM_RE = /\b(?:room|rm)\.?\s*\d+[a-z]?\b|#\s*\d+[a-z]?/g;
 const NUMBER_RE = /^\d+[a-z]?$/;
-// With one of these as the only word, the number names the place ("Building 4").
+const SHORT_NUMBER_RE = /^\d{1,2}[a-z]?$/;
+// A number after one of these names the place ("Science Building 4"), unless it reads as a room.
 const GENERIC = new Set([
   "building",
   "bldg",
@@ -47,9 +49,12 @@ function segmentKey(segment: string): string {
     .filter(Boolean);
   const words = tokens.filter((t) => !NUMBER_RE.test(t));
   if (words.length === 0) return ""; // a bare number is no place
-  const keepNumbers = words.length === 1 && GENERIC.has(words[0]!);
-  // A leading number is a street address; a trailing one is a room.
-  return tokens.filter((t, i) => i === 0 || keepNumbers || !NUMBER_RE.test(t)).join(" ");
+  // After a generic word a number names the place: always when that word stands alone ("Studio
+  // 54"), else up to two digits, since "Richards Hall 310" is a room.
+  const names = (t: string, i: number) =>
+    GENERIC.has(tokens[i - 1] ?? "") && (words.length === 1 || SHORT_NUMBER_RE.test(t));
+  // A leading number is a street address; any other number is a room.
+  return tokens.filter((t, i) => i === 0 || !NUMBER_RE.test(t) || names(t, i)).join(" ");
 }
 
 /** "Richards Hall, Room 210" -> "richards hall". Null when there is no real place. */
@@ -57,7 +62,8 @@ export function placeKey(location: string | null): string | null {
   if (location === null || isOnlineLocation(location)) return null;
   for (const segment of location.split(",")) {
     const key = segmentKey(segment);
-    if (!NO_PLACE.has(key)) return key;
+    // Only a room-only segment ("Room 310, Richards Hall") passes to the next; "TBD, Boston" is none.
+    if (key !== "") return NO_PLACE.has(key) ? null : key;
   }
   return null;
 }

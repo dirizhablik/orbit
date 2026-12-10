@@ -46,7 +46,16 @@ export async function getPlaces(
 
 const Name = z.string().trim().min(1).max(200);
 const RenameInput = z.object({ id: PlaceIdSchema, name: Name });
-const HomeInput = z.object({ name: Name, address: Name });
+// Spec §4: Home by its address or a name. A blank address is no address.
+const HomeInput = z.object({
+  name: Name,
+  address: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .transform((s) => s || null),
+});
 const WalkInput = z.object({
   a: PlaceIdSchema,
   b: PlaceIdSchema,

@@ -129,6 +129,17 @@ describe("planAdd", () => {
     expect(await plan("read sunday 30m")).toEqual({ kind: "full" });
   });
 
+  it("stops slotting where wind-down starts: bed at 21:00 leaves nothing after 20:00", async () => {
+    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T23:30:00Z" }); // 9:00-18:30
+    event({ start: "2026-12-14T00:00:00Z", end: "2026-12-14T01:00:00Z" }); // 19:00-20:00 (dinner 18:30)
+    expect(await plan("read sunday 30m")).toMatchObject({
+      kind: "slot",
+      start: "2026-12-14T01:00:00Z", // 20:00
+    });
+    deps.basics.routines.set(USER_ID, { ...DEFAULT_ROUTINE, bed: 1260 });
+    expect(await plan("read sunday 30m")).toEqual({ kind: "full" });
+  });
+
   it("ignores all-day and free events, and expands series", async () => {
     event({
       timing: { kind: "all_day", startDate: "2026-12-13", endDate: "2026-12-14" } as never,

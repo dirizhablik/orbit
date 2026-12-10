@@ -95,7 +95,7 @@ describe("home", () => {
 });
 
 describe("geocoded mark", () => {
-  it("is set by a lookup, kept by a rename, and cleared when Home's address changes", async () => {
+  it("is set by a lookup, kept when Home is set again unchanged, and cleared when its address changes", async () => {
     const a = await setup("pl-geo");
     await a.deps.places.setHome(a.userId, { name: "Home", address: "1 Main St" });
     await notePlaces(a.userId, [day(item("Dojang", 9))], a.deps);
@@ -117,6 +117,23 @@ describe("geocoded mark", () => {
     expect((await a.deps.places.list(a.userId)).find((p) => p.isHome)).toMatchObject({
       geocoded: false,
       lat: null,
+    });
+  });
+});
+
+describe("renaming a place", () => {
+  it("clears its coordinates and geocoded mark, so the new name is looked up again", async () => {
+    const a = await setup("pl-ren");
+    await notePlaces(a.userId, [day(item("Dojang", 9))], a.deps);
+    const [dojang] = await a.deps.places.list(a.userId);
+    await a.deps.places.setCoordinates(a.userId, dojang!.id, 40.75, -73.98);
+    expect((await a.deps.places.list(a.userId))[0]).toMatchObject({ geocoded: true, lat: 40.75 });
+    await a.deps.places.rename(a.userId, dojang!.id, "Taekwondo Dojang");
+    expect((await a.deps.places.list(a.userId))[0]).toMatchObject({
+      name: "Taekwondo Dojang",
+      geocoded: false,
+      lat: null,
+      lng: null,
     });
   });
 });
@@ -193,12 +210,26 @@ describe("place use cases", () => {
         setWalkMinutes(a.actor, { a: p!.id, b: q!.id, minutes }, a.deps),
       ).rejects.toMatchObject({ code: "validation_failed" });
     await setHome(a.actor, { name: "  Flat ", address: " 1 Main St " }, a.deps);
-    await expect(setHome(a.actor, { name: "Flat", address: "  " }, a.deps)).rejects.toMatchObject({
-      code: "validation_failed",
-    });
     expect((await a.deps.places.list(a.userId)).find((x) => x.isHome)).toMatchObject({
       name: "Flat",
       address: "1 Main St",
+    });
+    await expect(
+      setHome(a.actor, { name: "  ", address: "1 Main St" }, a.deps),
+    ).rejects.toMatchObject({ code: "validation_failed" });
+  });
+
+  it("sets Home from a name alone: a blank or missing address is stored as none", async () => {
+    const a = await setup("pl-m");
+    await setHome(a.actor, { name: "Dorm", address: "  " }, a.deps);
+    expect((await a.deps.places.list(a.userId)).find((x) => x.isHome)).toMatchObject({
+      name: "Dorm",
+      address: null,
+    });
+    await setHome(a.actor, { name: "Flat" }, a.deps);
+    expect((await a.deps.places.list(a.userId)).find((x) => x.isHome)).toMatchObject({
+      name: "Flat",
+      address: null,
     });
   });
 });

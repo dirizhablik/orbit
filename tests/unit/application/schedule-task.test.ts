@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import { undoEdit } from "@/modules/events/application";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { Actor } from "@/modules/shared/application";
@@ -228,6 +229,17 @@ describe("getTaskList", () => {
     const list = await getTaskList(actor, instant("2026-12-09T15:00:00Z"), deps);
     expect(list.slots[T1]).not.toBe("2026-12-09T17:30:00Z");
     expect(Date.parse(list.slots[T1]!)).toBeGreaterThan(Date.parse("2026-12-10T03:00:00Z"));
+  });
+
+  it("slots nothing after wind-down starts: bed at 21:00 leaves 20:00 as the day's end", async () => {
+    seed({ id: T1, estimateMinutes: 30 });
+    event("aaaaaaaa-0000-4000-8000-000000000003" as EventId, {
+      timing: timed("2026-12-09T15:00:00Z", "2026-12-10T01:00:00Z"), // 10:00-20:00
+    });
+    deps.basics.routines.set(USER_ID, { ...DEFAULT_ROUTINE, bed: 1260 });
+    const list = await getTaskList(actor, NOW, deps);
+    // Not 20:00 today: the next morning.
+    expect(Date.parse(list.slots[T1]!)).toBeGreaterThan(Date.parse("2026-12-10T05:00:00Z"));
   });
 
   it("orders slots by due across Orbit and Canvas, with Canvas outside the Inbox", async () => {

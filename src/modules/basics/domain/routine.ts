@@ -17,6 +17,7 @@ export const RoutineSchema = z
     up: minute(1439),
     /** 0-1440; values under 720 mean after midnight (see `bedMinute`). */
     bed: minute(1440),
+    /** Values under 720 mean after midnight (see `heavyAfterMinute`). */
     heavyAfter: minute(1439),
     protectMeals: z.boolean(),
   })
@@ -42,4 +43,14 @@ export const MEAL_WINDOWS: Record<MealName, { from: number; to: number }> = {
 /** Bed time as minutes after the day's midnight: 00:30 is 1470, so it sorts after 23:00. */
 export function bedMinute(r: Routine): number {
   return r.bed < 720 ? r.bed + 1440 : r.bed;
+}
+
+/** "No heavy work after" as minutes after the day's midnight: 01:00 is 1500, as `bedMinute`. */
+export function heavyAfterMinute(r: Routine): number {
+  return r.heavyAfter < 720 ? r.heavyAfter + 1440 : r.heavyAfter;
+}
+
+/** Where the slot finder's day ends: 22:00, the heavy-work cutoff, or wind-down, whichever is first. */
+export function slotEndMinute(r: Routine): number {
+  return Math.min(1320, heavyAfterMinute(r), bedMinute(r) - 60);
 }

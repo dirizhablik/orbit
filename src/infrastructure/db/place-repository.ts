@@ -49,7 +49,8 @@ export class SupabasePlaceRepository implements PlaceRepository {
   async rename(userId: UserId, id: PlaceId, name: string): Promise<void> {
     const { error } = await this.db
       .from("places")
-      .update({ name, source: "you" })
+      // A new name may be a new place on the map: look it up again.
+      .update({ name, source: "you", lat: null, lng: null, geocoded_at: null })
       .eq("owner_id", userId)
       .eq("id", id);
     if (error) this.fail("rename", error);

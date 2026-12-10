@@ -1,5 +1,5 @@
 import type { Basic, Place, Routine } from "@/modules/basics/domain";
-import { MEAL_WINDOWS } from "@/modules/basics/domain";
+import { heavyAfterMinute, MEAL_WINDOWS } from "@/modules/basics/domain";
 import { addDays, minuteOfDay, wallTimeToInstant } from "@/modules/events/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
@@ -108,7 +108,7 @@ export function noticesFor(input: {
       for (const span of spans) {
         const end = span.to - shift;
         if (!orbitOwned(span.item) || span.to < window.from || span.to >= window.to) continue;
-        if (end <= span.from || at(end) < now) continue;
+        if (end <= span.from || Date.parse(at(end)) < nowMs) continue;
         const rest = [...taken.filter((t) => t !== span), { from: span.from, to: end }];
         for (
           let m = Math.max(window.from, Math.ceil(end / GRID) * GRID);
@@ -149,8 +149,12 @@ export function noticesFor(input: {
     });
   }
 
+  // Spec §4: notices skip past basics. `now` decides, not the plan's `past` flag.
+  const over = (meal: Meal) => Date.parse(meal.end) <= nowMs;
+
   for (const meal of meals) {
-    if (!protect || meal.skipped || !(meal.moved || meal.late)) continue;
+    if (!protect || meal.skipped || meal.pinned || over(meal) || !(meal.moved || meal.late))
+      continue;
     const covering = spans.find((s) => s.from <= meal.usual && meal.usual < s.to);
     const walk = walks.find((w) => {
       const start = Date.parse(w.start);
@@ -173,7 +177,7 @@ export function noticesFor(input: {
   }
 
   for (const meal of meals) {
-    if (!meal.skipped || !nextLong) continue;
+    if (!protect || !meal.skipped || over(meal) || !nextLong) continue;
     out.push({
       id: `skipped:${meal.key}`,
       title: `You skipped ${meal.name}`,
@@ -190,7 +194,7 @@ export function noticesFor(input: {
       continue;
     const place = input.places.find((p) => p.id === walk.to);
     out.push({
-      id: `late:${walk.key}`,
+      id: `late:${walk.before}`,
       title: `You'd be late to ${target.title}`,
       body: `The walk to ${place?.name ?? "there"} takes ${walk.minutes} minutes, and ${target.title} starts at ${clock(target.timing.start)}.`,
       fix: null,
@@ -198,13 +202,13 @@ export function noticesFor(input: {
     });
   }
 
-  const cutoff = at(routine.heavyAfter);
+  const heavyAfter = heavyAfterMinute(routine);
+  const cutoff = at(heavyAfter);
   for (const span of spans) {
     const { item } = span;
     const kind = input.areas.find((a) => a.id === item.lifeAreaId)?.kind;
-    if (item.kind !== "event" || !kind || !HEAVY_KINDS.has(kind) || span.to <= routine.heavyAfter)
-      continue;
-    const canEnd = orbitOwned(item) && cutoff > now && span.from < routine.heavyAfter;
+    if (item.kind !== "event" || !kind || !HEAVY_KINDS.has(kind) || span.to <= heavyAfter) continue;
+    const canEnd = orbitOwned(item) && Date.parse(cutoff) > nowMs && span.from < heavyAfter;
     out.push({
       id: `runs_late:${item.key}`,
       title: `${item.title} runs past ${clock(cutoff)}`,

@@ -67,10 +67,12 @@ function run(
     dismissed?: string[];
     overrides?: BasicOverride[];
     date?: LocalDate;
+    /** An exact instant for now, e.g. with milliseconds; wins over `now`. */
+    nowAt?: Instant;
   } = {},
 ) {
   const routine = { ...DEFAULT_ROUTINE, ...over.routine };
-  const now = at(over.now ?? "10:00");
+  const now = over.nowAt ?? at(over.now ?? "10:00");
   const date = over.date ?? DAY;
   const places = over.places ?? [];
   const basics = planBasics({
@@ -187,17 +189,40 @@ describe("noticesFor: moved and skipped meals", () => {
       item("Lab", "14:30", "15:30", { origin: imported, location: "Hall" }),
     ];
     const places = [mk(homeId, "home", true), mk(hallId, "hall", false)];
-    const [n] = run(items, { now: "14:00", places });
+    const [n] = run(items, { now: "13:45", places }); // lunch 1:30 to 2pm hasn't ended
     expect(n?.body).toBe("Chem runs through 12:30pm. Leave 2:15pm, about 15 min.");
     expect(run(items, { now: "13:00", places })[0]?.body).toBe("Chem runs through 12:30pm.");
   });
 
-  it("still shows a skipped meal with Protect meals off", () => {
+  it("shows no skipped meal with Protect meals off (no meal notices)", () => {
     const out = run([item("Exam", "15:00", "17:00", { origin: imported })], {
       routine: { protectMeals: false },
       overrides: [{ date: DAY, meal: "lunch", skipped: true, movedMinute: null }],
     });
-    expect(out.map((n) => n.id)).toEqual(["skipped:2026-03-02:lunch"]);
+    expect(out).toEqual([]);
+  });
+
+  it("says nothing about a meal the student moved", () => {
+    const out = run([], {
+      now: "09:00",
+      overrides: [{ date: DAY, meal: "lunch", skipped: false, movedMinute: min("14:00") }],
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("says nothing about a moved meal that has ended", () => {
+    const chem = [item("Chem", "12:00", "13:30", { origin: imported })];
+    expect(run(chem, { now: "13:45" }).map((n) => n.id)).toEqual(["moved:2026-03-02:lunch"]);
+    expect(run(chem, { now: "14:00" })).toEqual([]); // lunch 1:30 to 2pm is over
+  });
+
+  it("says nothing about a skipped meal that has ended", () => {
+    const items = [item("Exam", "15:00", "17:00", { origin: imported })];
+    const overrides = [{ date: DAY, meal: "lunch" as const, skipped: true, movedMinute: null }];
+    expect(run(items, { now: "12:45", overrides }).map((n) => n.id)).toEqual([
+      "skipped:2026-03-02:lunch",
+    ]);
+    expect(run(items, { now: "13:00", overrides })).toEqual([]);
   });
 
   it("offers a snack before the next long item when a meal is skipped", () => {
@@ -257,6 +282,7 @@ describe("noticesFor: late walks and late work", () => {
     const out = run(items, { now: "08:00", places: [mk(lib, "Library"), mk(hall, "Hall")] });
     const late = out.find((n) => n.id.startsWith("late:"));
     expect(late).toMatchObject({
+      id: "late:event:Lab", // the walk's target, not its place in the day's walks
       title: "You'd be late to Lab",
       body: "The walk to Hall takes 15 minutes, and Lab starts at 11am.",
       fix: null,
@@ -299,6 +325,16 @@ describe("noticesFor: late walks and late work", () => {
     expect(run([study({ origin: imported })])[0]?.fix).toBeNull();
     expect(run([study()], { now: "22:30" })[0]?.fix).toBeNull();
     expect(run([study({ lifeAreaId: funId })])).toEqual([]);
+  });
+
+  it("compares instants by time, not by text: half a second past the cutoff offers no fix", () => {
+    const nowAt = new Date(Date.parse(at("22:00")) + 500).toISOString() as Instant;
+    expect(run([study()], { nowAt })[0]?.fix).toBeNull();
+  });
+
+  it("reads a cutoff after midnight as late that night: nothing runs past 1am", () => {
+    const late = [study(), item("Paper", "22:00", "23:59", { lifeAreaId: schoolId })];
+    expect(run(late, { routine: { heavyAfter: 60, bed: 120 } })).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { EditDeps } from "@/modules/events/application/ports";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
-import { basicsBusy } from "@/modules/basics/domain";
+import { basicsBusy, slotEndMinute } from "@/modules/basics/domain";
 import { getBasicsContext, type BasicsDeps } from "@/modules/basics/application";
 import { calendarDays } from "@/modules/integrations/application/views";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
@@ -70,7 +70,7 @@ export async function planAdd(
       fromMinute: draft.searchFrom ?? 0,
       now,
       zone,
-      endMinute: Math.min(1320, ctx.routine.heavyAfter),
+      endMinute: slotEndMinute(ctx.routine),
     });
     if (start === null) return { kind: "full" };
   }

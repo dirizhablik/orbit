@@ -19,6 +19,10 @@ describe("placeKey", () => {
     ["Curry Student Center Ballroom", "curry student center ballroom"],
     ["Marino Center", "marino center"],
     ["Studio 54", "studio 54"],
+    ["Science Building 4", "science building 4"],
+    ["Science Building 7", "science building 7"],
+    ["Science Building 4, Room 210", "science building 4"],
+    ["Hall 2", "hall 2"],
   ])("%j -> %j", (input, key) => {
     expect(placeKey(input)).toBe(key);
   });
@@ -36,6 +40,12 @@ describe("placeKey", () => {
     "#4",
     "310",
     "Zoom Room 4",
+    "n/a",
+    "N/A",
+    "none",
+    "TBD, Boston",
+    "n/a, Richards Hall",
+    "None, Boston",
     null,
   ])("%j -> null", (input) => {
     expect(placeKey(input)).toBeNull();
