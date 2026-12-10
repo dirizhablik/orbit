@@ -167,7 +167,10 @@ test.describe("From Orbit", () => {
     await fix.click();
     await expect(toast(page, "Lab now ends at ")).toBeVisible({ timeout: 15_000 });
 
-    const undone = page.waitForResponse((r) => isAction(r.request()));
+    // The fix's suggestion log can still be in flight here: wait for the Undo's own save.
+    const undone = page.waitForResponse(
+      (r) => isAction(r.request()) && (r.request().postData() ?? "").includes('"kind":"patch"'),
+    );
     await toast(page, "Lab now ends at ").getByRole("button", { name: "Undo" }).click();
     expect((await undone).ok()).toBe(true);
     await page.reload();
