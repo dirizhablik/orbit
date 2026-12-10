@@ -148,6 +148,33 @@ describe("saves", () => {
     expect(pendingOf(state.saves).updated.get(a.key)).toEqual({ location: "Lab" });
   });
 
+  it("a newer meal change drops an older failed one of the same meal, so Retry can't write it back", () => {
+    const meal = (id: number, action: "move" | "skip", minute?: number, name = "lunch"): Save => ({
+      id,
+      failed: false,
+      op: "meal",
+      action,
+      input: {
+        date: d("2026-12-08"),
+        meal: name as never,
+        ...(minute !== undefined && { minute }),
+      },
+      item: null,
+      text: "",
+    });
+    const state = run(
+      { type: "start", save: meal(1, "move", 795) }, // lunch to 1:15pm
+      { type: "fail", id: 1 },
+      { type: "start", save: meal(2, "skip", undefined, "dinner") }, // dinner fails too
+      { type: "fail", id: 2 },
+      { type: "start", save: meal(3, "move", 840) }, // lunch to 2pm
+      { type: "succeed", id: 3, done: null, savedAt: 100 },
+    );
+    // Retry resends the failed saves: lunch's 1:15pm is gone; dinner's own failure stays.
+    expect(state.saves.filter((s) => s.failed).map((s) => s.id)).toEqual([2]);
+    expect(pendingOf(state.saves).meals.map((s) => s.id)).toEqual([3]);
+  });
+
   it("a saved save stays shown until a view shows server days read after it", () => {
     const done = {
       id: 1,

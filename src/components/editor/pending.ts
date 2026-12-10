@@ -233,9 +233,12 @@ const isOf = (done: NonNullable<Saves["done"]>, key: string) =>
 
 /**
  * Earlier updates of the same item lose the fields a newer save sets (all of them for a delete),
- * so neither their overlay nor a Retry ever writes an older value over a newer one.
+ * and a meal change drops an earlier failed one of the same meal (in-flight ones are queued
+ * before it), so neither their overlay nor a Retry ever writes an older value over a newer one.
  */
 function withoutCovered(saves: readonly Save[], next: Save): Save[] {
+  if (next.op === "meal")
+    return saves.filter((s) => !(s.op === "meal" && s.failed && keyOf(s) === keyOf(next)));
   if (next.op !== "update" && next.op !== "delete") return [...saves];
   const covered = next.op === "update" ? Object.keys(next.input.patch) : null;
   return saves.flatMap((s) => {
