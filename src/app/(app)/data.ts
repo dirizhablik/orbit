@@ -1,15 +1,18 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
+import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
 import type { Database } from "@/infrastructure/db/database.types";
+import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
@@ -17,13 +20,33 @@ import { SupabaseImportRepository } from "@/infrastructure/db/import-repository"
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { SupabaseTaskRepository } from "@/infrastructure/db/task-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
+import { OpenRouteServiceClient } from "@/infrastructure/maps/openrouteservice-client";
+import { logger } from "@/infrastructure/logging/server-logger";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
+import {
+  dismissedNotices,
+  getBasicsContext,
+  getPlaces,
+  getRoutine,
+  notePlaces,
+  runLookups,
+} from "@/modules/basics/application";
+import { pairsInUse } from "@/modules/basics/domain";
+import { addDays } from "@/modules/events/domain";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
-import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
+import { requireActor } from "@/modules/shared/application";
+import {
+  DomainError,
+  InstantSchema,
+  LocalDateSchema,
+  localDateAt,
+  type Instant,
+  type LocalDate,
+} from "@/modules/shared/domain";
 
 /**
  * Composition root for the signed-in app: wires adapters to use cases for this request.
@@ -41,6 +64,8 @@ export async function deps() {
     events: new SupabaseEventRepository(db),
     imports: new SupabaseImportRepository(db),
     tasks: new SupabaseTaskRepository(db),
+    basics: new SupabaseBasicsRepository(db),
+    places: new SupabasePlaceRepository(db),
   };
 }
 
@@ -95,6 +120,10 @@ export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDep
   };
 }
 
+export async function loadRoutine() {
+  return getRoutine(await getActor(), await deps());
+}
+
 export async function loadProfile() {
   return getProfile(await getActor(), await deps());
 }
@@ -128,7 +157,55 @@ export async function loadConnections() {
 export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, now: Instant) {
   const [actor, d] = [await getActor(), await deps()];
   const asOf = Date.now();
-  return { ...(await getCalendar(actor, range, now, d)), asOf };
+  const view = await getCalendar(actor, range, now, d);
+  try {
+    await notePlaces(requireActor(actor).userId, view.days, d);
+  } catch (error) {
+    // Remembering places must never take the calendar down; log the code only.
+    logger().warn("places.note_failed", {
+      code: error instanceof DomainError ? error.code : "unexpected",
+    });
+  }
+  // Real walking times, only with a key. Runs after the page is sent and reads no extra rows.
+  const mapsKey = serverEnv().OPENROUTESERVICE_API_KEY;
+  if (mapsKey) {
+    const maps = new OpenRouteServiceClient(mapsKey);
+    const userId = requireActor(actor).userId;
+    after(() =>
+      runLookups(userId, view.days, {
+        places: d.places,
+        maps,
+        warn: (event, fields) => logger().warn(event, fields),
+      }),
+    );
+  }
+  return { ...view, asOf };
+}
+
+/**
+ * Places and walking times for Settings. Pairs in use come from the days 7 before to 14 after
+ * today in the profile's zone, read through loadCalendar (which also notes any new places).
+ */
+export async function loadPlaces() {
+  const zone = (await loadProfile()).timeZone;
+  const nowMs = Date.now();
+  const today = LocalDateSchema.parse(localDateAt(nowMs, zone));
+  const view = await loadCalendar(
+    { from: addDays(today, -7), to: addDays(today, 15) },
+    InstantSchema.parse(new Date(nowMs).toISOString()),
+  );
+  const { places, walks } = await getPlaces(await getActor(), await deps());
+  return { places, walks, pairs: pairsInUse(view.days, places) };
+}
+
+/** Routine, places, walks and the overrides on `[from, to)`, for Today and Week's live basics. */
+export async function loadBasicsContext(range: { from: LocalDate; to: LocalDate }) {
+  return getBasicsContext(await getActor(), range, await deps());
+}
+
+/** The From Orbit notices dismissed on `date`. */
+export async function loadDismissedNotices(date: LocalDate) {
+  return dismissedNotices(await getActor(), date, await deps());
 }
 
 /** The Inbox with a suggested slot for each task; `asOf` as in loadCalendar. */

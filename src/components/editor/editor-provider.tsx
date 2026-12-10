@@ -34,10 +34,20 @@ import type {
   undoTaskAction,
   updateTaskAction,
 } from "@/app/(app)/task-action";
+import type {
+  eatMealAction,
+  moveMealAction,
+  resetMealAction,
+  skipMealAction,
+  undoMealAction,
+} from "@/app/(app)/basics-action";
+import type { MealUndo } from "@/modules/basics/application";
+import type { MealChange } from "@/modules/basics/domain";
 import {
   ruleWeekStart,
   type CalendarDay,
   type CalendarItem,
+  type EventPatch,
   type Scope,
   type TimingInput,
   type Undo,
@@ -71,6 +81,8 @@ import {
   pendingOf,
   savesReducer,
   withPatch,
+  type MealInput,
+  type Pending,
   type Save,
   type TaskAction,
   type TaskInputs,
@@ -92,6 +104,11 @@ export interface EditorActions {
   schedule: typeof scheduleTaskAction;
   addFromBar: typeof addFromBarAction;
   previewAdd: typeof previewAddAction;
+  skipMeal: typeof skipMealAction;
+  eatMeal: typeof eatMealAction;
+  moveMeal: typeof moveMealAction;
+  resetMeal: typeof resetMealAction;
+  undoMeal: typeof undoMealAction;
 }
 
 /** Where the add bar's draft would go, drawn as a ghost: minutes of `date`, in the profile zone. */
@@ -129,10 +146,18 @@ export interface Editor {
   closeForDrag(): boolean;
   remove(): void;
   /**
-   * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats);
-   * `text(scope)` is the success toast.
+   * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats, unless
+   * `scope` is given); `text(scope)` is the success toast. True when a save started: false when
+   * something blocked it, or while it waits for the scope answer.
    */
-  reschedule(item: CalendarItem, timing: TimingInput, text: (scope: Scope) => string): void;
+  reschedule(
+    item: CalendarItem,
+    timing: TimingInput,
+    text: (scope: Scope) => string,
+    scope?: Scope,
+  ): boolean;
+  /** Creates a one-off event without opening it: drawn at once, toasted with `text` and Undo. */
+  addEvent(input: Required<Omit<EventPatch, "rule">>, text: string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
@@ -157,6 +182,13 @@ export interface Editor {
     taskId: TaskId | null,
     text: TaskText,
   ): void;
+  /**
+   * Saves a meal change (`minute` for a move), queued per date and meal: drawn at once, toasted
+   * with `text` and Undo; a failure puts the meal back.
+   */
+  meal(action: MealChange["action"], input: MealInput, text: string): void;
+  /** Unsaved meal changes, for `withMealSaves`. */
+  mealSaves: Pending["meals"];
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
@@ -303,19 +335,23 @@ export function EditorProvider({
     dispatch({ type: "start", save });
     const send = (
       save.op === "undo"
-        ? save.input.kind.startsWith("task_")
-          ? actions.undoTask
-          : actions.undo
+        ? "meal" in save.input
+          ? actions.undoMeal
+          : save.input.kind.startsWith("task_")
+            ? actions.undoTask
+            : actions.undo
         : save.op === "task"
           ? actions[save.action]
-          : actions[save.op]
+          : save.op === "meal"
+            ? actions[`${save.action}Meal`]
+            : actions[save.op]
     ) as (input: unknown) => Promise<
       ActionResult<{
         id?: string;
         title?: string;
         start?: Instant | null;
         eventId?: string | null;
-        undo?: Undo | TaskUndo;
+        undo?: Undo | TaskUndo | MealUndo;
       }>
     >;
     // One save of an item at a time: they reach the server in order, and two can't race to
@@ -489,13 +525,13 @@ export function EditorProvider({
         });
       });
     },
-    reschedule(item, timing, text) {
-      if (asking.current) return;
+    reschedule(item, timing, text, forced) {
+      if (asking.current) return false;
       closeAndSave();
       // A safety net: drags don't start while the card asks (closeForDrag), so no move gets here.
-      if (asking.current) return;
+      if (asking.current) return false;
       const ref = item.ref;
-      if (!ref) return;
+      if (!ref) return false;
       const save = (scope?: Scope): NewSave => ({
         op: "update",
         input: scope
@@ -504,7 +540,10 @@ export function EditorProvider({
         item,
         text: text(scope ?? "this"),
       });
-      if (item.repeat === null) return start(save());
+      if (item.repeat === null || forced) {
+        start(save(item.repeat === null ? undefined : forced));
+        return true;
+      }
       // Drawn at its new place (FLIP slides to it) until the answer; Cancel slides it back.
       const id = ++ids.current;
       dispatch({ type: "hold", save: { ...save(), id, failed: false } });
@@ -520,6 +559,15 @@ export function EditorProvider({
           void run({ ...save(scope), id, failed: false });
         },
         cancel: () => dispatch({ type: "unhold", id }),
+      });
+      return false;
+    },
+    addEvent(input, text) {
+      start({
+        op: "create",
+        input,
+        item: withPatch(blankItem(`new:${++ids.current}`, input.timing), input),
+        text,
       });
     },
     withPending,
@@ -555,6 +603,10 @@ export function EditorProvider({
       }
       start({ op: "task", action, input, taskId, text, item });
     },
+    meal(action, input, text) {
+      start({ op: "meal", action, input, item: null, text });
+    },
+    mealSaves: pending.meals,
     notify(text) {
       dispatch({ type: "hide" }); // the older success's Undo goes with its toast
       setNotice({ id: ++ids.current, text });

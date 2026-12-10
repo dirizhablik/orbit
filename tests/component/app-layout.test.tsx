@@ -37,6 +37,13 @@ vi.mock("@/app/(app)/task-action", () => ({
   addFromBarAction: vi.fn(),
   previewAddAction: vi.fn(),
 }));
+vi.mock("@/app/(app)/basics-action", () => ({
+  skipMealAction: vi.fn(),
+  eatMealAction: vi.fn(),
+  moveMealAction: vi.fn(),
+  resetMealAction: vi.fn(),
+  undoMealAction: vi.fn(),
+}));
 
 import AppLayout from "@/app/(app)/layout";
 import { AddBar } from "@/components/layout/add-bar";

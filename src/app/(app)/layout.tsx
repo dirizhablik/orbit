@@ -30,6 +30,13 @@ import {
   undoTaskAction,
   updateTaskAction,
 } from "./task-action";
+import {
+  eatMealAction,
+  moveMealAction,
+  resetMealAction,
+  skipMealAction,
+  undoMealAction,
+} from "./basics-action";
 
 const editorActions = {
   create: createEventAction,
@@ -44,6 +51,11 @@ const editorActions = {
   schedule: scheduleTaskAction,
   addFromBar: addFromBarAction,
   previewAdd: previewAddAction,
+  skipMeal: skipMealAction,
+  eatMeal: eatMealAction,
+  moveMeal: moveMealAction,
+  resetMeal: resetMealAction,
+  undoMeal: undoMealAction,
 };
 
 // Signed-in pages read cookies and the database per request; they are never prerendered.

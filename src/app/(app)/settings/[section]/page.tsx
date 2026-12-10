@@ -4,9 +4,11 @@ import { connection } from "next/server";
 import { AccountForm } from "@/components/settings/account-form";
 import { connectionErrorMessage } from "@/components/settings/connection-errors";
 import { ConnectionsPanel } from "@/components/settings/connections-panel";
+import { PlacesPanel } from "@/components/settings/places-panel";
+import { RoutineForm } from "@/components/settings/routine-form";
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
 import { InstantSchema } from "@/modules/shared/domain";
-import { loadConnections, loadLifeAreas, loadProfile } from "../../data";
+import { loadConnections, loadLifeAreas, loadPlaces, loadProfile, loadRoutine } from "../../data";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -21,9 +23,17 @@ export default async function SettingsSectionPage({
 }) {
   const { section } = await params;
   if (section === "privacy") return <PrivacyPanel />;
-  if (section !== "account" && section !== "connections") notFound();
+  if (
+    section !== "routine" &&
+    section !== "places" &&
+    section !== "account" &&
+    section !== "connections"
+  )
+    notFound();
 
   await connection(); // auth reads the clock
+  if (section === "routine") return <RoutineForm routine={await loadRoutine()} />;
+  if (section === "places") return <PlacesPanel {...await loadPlaces()} />;
   if (section === "connections") {
     const [{ error, picked }, connections, areas] = await Promise.all([
       searchParams,

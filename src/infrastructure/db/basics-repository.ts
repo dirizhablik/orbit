@@ -1,0 +1,166 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { BasicsRepository, SuggestionLogRow } from "@/modules/basics/application/ports";
+import {
+  RoutineSchema,
+  type BasicOverride,
+  type MealName,
+  type Routine,
+} from "@/modules/basics/domain";
+import {
+  DomainError,
+  LifeAreaIdSchema,
+  LocalDateSchema,
+  type LocalDate,
+  type UserId,
+} from "@/modules/shared/domain";
+import type { Database } from "./database.types";
+
+export class SupabaseBasicsRepository implements BasicsRepository {
+  constructor(private readonly db: SupabaseClient<Database>) {}
+
+  routine = {
+    get: async (userId: UserId): Promise<Routine | null> => {
+      const { data, error } = await this.db
+        .from("routine_settings")
+        .select("settings")
+        .eq("owner_id", userId)
+        .maybeSingle();
+      if (error) throw new DomainError("storage_failed", `Routine read failed: ${error.code}`);
+      if (!data) return null;
+      // A row the schema no longer accepts is treated as unset rather than breaking every page.
+      const parsed = RoutineSchema.safeParse(data.settings);
+      return parsed.success ? parsed.data : null;
+    },
+    save: async (userId: UserId, routine: Routine): Promise<void> => {
+      const { error } = await this.db
+        .from("routine_settings")
+        .upsert(
+          { owner_id: userId, settings: routine, updated_at: new Date().toISOString() },
+          { onConflict: "owner_id" },
+        );
+      if (error) throw new DomainError("storage_failed", `Routine save failed: ${error.code}`);
+    },
+  };
+
+  overrides = {
+    list: async (
+      userId: UserId,
+      range: { from: LocalDate; to: LocalDate },
+    ): Promise<BasicOverride[]> => {
+      const { data, error } = await this.db
+        .from("basic_overrides")
+        .select("date, meal, skipped, moved_minute")
+        .eq("owner_id", userId)
+        .gte("date", range.from)
+        .lt("date", range.to);
+      if (error) throw new DomainError("storage_failed", `Override read failed: ${error.code}`);
+      return data.map((r) => ({
+        date: LocalDateSchema.parse(r.date),
+        meal: r.meal as MealName,
+        skipped: r.skipped,
+        movedMinute: r.moved_minute,
+      }));
+    },
+    listAll: async (userId: UserId): Promise<BasicOverride[]> => {
+      const { data, error } = await this.db
+        .from("basic_overrides")
+        .select("date, meal, skipped, moved_minute")
+        .eq("owner_id", userId)
+        .order("date")
+        .order("meal");
+      if (error) throw new DomainError("storage_failed", `Override read failed: ${error.code}`);
+      return data.map((r) => ({
+        date: LocalDateSchema.parse(r.date),
+        meal: r.meal as MealName,
+        skipped: r.skipped,
+        movedMinute: r.moved_minute,
+      }));
+    },
+    set: async (userId: UserId, o: BasicOverride): Promise<void> => {
+      const { error } = await this.db.from("basic_overrides").upsert(
+        {
+          owner_id: userId,
+          date: o.date,
+          meal: o.meal,
+          skipped: o.skipped,
+          moved_minute: o.movedMinute,
+        },
+        { onConflict: "owner_id,date,meal" },
+      );
+      if (error) throw new DomainError("storage_failed", `Override save failed: ${error.code}`);
+    },
+    clear: async (userId: UserId, date: LocalDate, meal: MealName): Promise<void> => {
+      const { error } = await this.db
+        .from("basic_overrides")
+        .delete()
+        .eq("owner_id", userId)
+        .eq("date", date)
+        .eq("meal", meal);
+      if (error) throw new DomainError("storage_failed", `Override clear failed: ${error.code}`);
+    },
+  };
+
+  dismissals = {
+    list: async (userId: UserId, date: LocalDate): Promise<string[]> => {
+      const { data, error } = await this.db
+        .from("notice_dismissals")
+        .select("notice_id")
+        .eq("owner_id", userId)
+        .eq("date", date);
+      if (error) throw new DomainError("storage_failed", `Dismissal read failed: ${error.code}`);
+      return data.map((r) => r.notice_id);
+    },
+    listAll: async (userId: UserId) => {
+      const { data, error } = await this.db
+        .from("notice_dismissals")
+        .select("notice_id, date")
+        .eq("owner_id", userId)
+        .order("date")
+        .order("notice_id");
+      if (error) throw new DomainError("storage_failed", `Dismissal read failed: ${error.code}`);
+      return data.map((r) => ({ noticeId: r.notice_id, date: LocalDateSchema.parse(r.date) }));
+    },
+    add: async (userId: UserId, noticeId: string, date: LocalDate): Promise<void> => {
+      const { error } = await this.db
+        .from("notice_dismissals")
+        .upsert(
+          { owner_id: userId, notice_id: noticeId, date },
+          { onConflict: "owner_id,notice_id,date", ignoreDuplicates: true },
+        );
+      if (error) throw new DomainError("storage_failed", `Dismissal save failed: ${error.code}`);
+    },
+  };
+
+  log = {
+    listAll: async (userId: UserId): Promise<SuggestionLogRow[]> => {
+      const { data, error } = await this.db
+        .from("suggestion_log")
+        .select("kind, life_area_id, weekday, hour, date, outcome")
+        .eq("owner_id", userId)
+        .order("date")
+        .order("hour");
+      if (error)
+        throw new DomainError("storage_failed", `Suggestion log read failed: ${error.code}`);
+      return data.map((r) => ({
+        kind: r.kind as SuggestionLogRow["kind"],
+        lifeAreaId: r.life_area_id === null ? null : LifeAreaIdSchema.parse(r.life_area_id),
+        weekday: r.weekday,
+        hour: r.hour,
+        date: LocalDateSchema.parse(r.date),
+        outcome: r.outcome as SuggestionLogRow["outcome"],
+      }));
+    },
+    add: async (userId: UserId, row: SuggestionLogRow): Promise<void> => {
+      const { error } = await this.db.from("suggestion_log").insert({
+        owner_id: userId,
+        kind: row.kind,
+        life_area_id: row.lifeAreaId,
+        weekday: row.weekday,
+        hour: row.hour,
+        date: row.date,
+        outcome: row.outcome,
+      });
+      if (error) throw new DomainError("storage_failed", `Suggestion log failed: ${error.code}`);
+    },
+  };
+}

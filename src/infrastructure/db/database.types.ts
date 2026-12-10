@@ -23,7 +23,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "calendar_sources": {
+            "basic_overrides": {
+                  Row: {
+                    "date": string,"meal": string,"moved_minute": number | null,"owner_id": string,"skipped": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "date": string,"meal": string,"moved_minute"?: number | null,"owner_id": string,"skipped"?: boolean
+                  }
+                  Update: {
+                    "date"?: string,"meal"?: string,"moved_minute"?: number | null,"owner_id"?: string,"skipped"?: boolean
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"calendar_sources": {
                   Row: {
                     "color": string | null,"connection_id": string,"created_at": string,"default_life_area_id": string | null,"etag": string | null,"external_id": string,"id": string,"included": boolean,"last_synced_at": string | null,"name": string,"owner_id": string,"sync_token": string | null,"time_zone": string | null,"updated_at": string,"window_pulled_at": string | null
                   }
@@ -155,6 +169,60 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"notice_dismissals": {
+                  Row: {
+                    "created_at": string,"date": string,"notice_id": string,"owner_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"date": string,"notice_id": string,"owner_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"date"?: string,"notice_id"?: string,"owner_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"place_walks": {
+                  Row: {
+                    "minutes": number,"owner_id": string,"place_a": string,"place_b": string,"source": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "minutes": number,"owner_id": string,"place_a": string,"place_b": string,"source": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "minutes"?: number,"owner_id"?: string,"place_a"?: string,"place_b"?: string,"source"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "place_walks_owner_id_place_a_fkey"
+      columns: ["owner_id","place_a"]
+isOneToOne: false
+      referencedRelation: "places"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "place_walks_owner_id_place_b_fkey"
+      columns: ["owner_id","place_b"]
+isOneToOne: false
+      referencedRelation: "places"
+      referencedColumns: ["owner_id","id"]
+    }
+                  ]
+                },"places": {
+                  Row: {
+                    "address": string | null,"created_at": string,"geocoded_at": string | null,"id": string,"is_home": boolean,"key": string,"lat": number | null,"lng": number | null,"name": string,"owner_id": string,"source": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"created_at"?: string,"geocoded_at"?: string | null,"id"?: string,"is_home"?: boolean,"key": string,"lat"?: number | null,"lng"?: number | null,"name": string,"owner_id": string,"source": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "address"?: string | null,"created_at"?: string,"geocoded_at"?: string | null,"id"?: string,"is_home"?: boolean,"key"?: string,"lat"?: number | null,"lng"?: number | null,"name"?: string,"owner_id"?: string,"source"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"profiles": {
                   Row: {
                     "ai_enabled": boolean,"created_at": string,"display_name": string,"id": string,"onboarding_status": string,"time_format": string,"time_zone": string,"updated_at": string,"week_starts_on": string
@@ -168,6 +236,40 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"routine_settings": {
+                  Row: {
+                    "owner_id": string,"settings": NonNullable<Json>,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "owner_id": string,"settings": NonNullable<Json>,"updated_at"?: string
+                  }
+                  Update: {
+                    "owner_id"?: string,"settings"?: NonNullable<Json>,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"suggestion_log": {
+                  Row: {
+                    "created_at": string,"date": string,"hour": number,"id": string,"kind": string,"life_area_id": string | null,"outcome": string,"owner_id": string,"weekday": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"date": string,"hour": number,"id"?: string,"kind": string,"life_area_id"?: string | null,"outcome": string,"owner_id": string,"weekday": number
+                  }
+                  Update: {
+                    "created_at"?: string,"date"?: string,"hour"?: number,"id"?: string,"kind"?: string,"life_area_id"?: string | null,"outcome"?: string,"owner_id"?: string,"weekday"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "suggestion_log_life_area_id_fkey"
+      columns: ["life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"tasks": {
                   Row: {

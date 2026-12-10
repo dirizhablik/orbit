@@ -1,0 +1,360 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_ROUTINE,
+  planBasics,
+  type BasicOverride,
+  type Place,
+  type Routine,
+} from "@/modules/basics/domain";
+import type { CalendarItem } from "@/modules/events/domain/calendar";
+import { wallTimeToInstant } from "@/modules/events/domain";
+import type { LifeArea } from "@/modules/life-areas/domain/life-area";
+import { noticesFor } from "@/modules/notices/domain";
+import {
+  LifeAreaIdSchema,
+  PlaceIdSchema,
+  TimeZoneIdSchema,
+  type Instant,
+  type LocalDate,
+} from "@/modules/shared/domain";
+
+const zone = TimeZoneIdSchema.parse("America/New_York");
+const DAY = "2026-03-02" as LocalDate;
+const min = (hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+const at = (hhmm: string, date: LocalDate = DAY) => wallTimeToInstant(date, min(hhmm), zone);
+const clock = (i: Instant) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" })
+    .format(new Date(i))
+    .replace(/:00/, "")
+    .replace(" ", "")
+    .toLowerCase();
+
+const schoolId = LifeAreaIdSchema.parse("00000000-0000-4000-8000-0000000000a1");
+const funId = LifeAreaIdSchema.parse("00000000-0000-4000-8000-0000000000a2");
+const areas = [
+  { id: schoolId, kind: "academics" },
+  { id: funId, kind: "hobbies" },
+] as LifeArea[];
+
+const item = (
+  title: string,
+  from: string,
+  to: string,
+  over: Partial<CalendarItem> = {},
+): CalendarItem =>
+  ({
+    key: `event:${title}`,
+    kind: "event",
+    title,
+    timing: { kind: "timed", start: at(from), end: at(to) },
+    lifeAreaId: null,
+    origin: null,
+    location: null,
+    busy: true,
+    ...over,
+  }) as CalendarItem;
+const imported = { provider: "google", calendarName: "x" } as const;
+
+function run(
+  items: CalendarItem[],
+  over: {
+    now?: string;
+    routine?: Partial<Routine>;
+    places?: Place[];
+    dismissed?: string[];
+    overrides?: BasicOverride[];
+    date?: LocalDate;
+    /** An exact instant for now, e.g. with milliseconds; wins over `now`. */
+    nowAt?: Instant;
+  } = {},
+) {
+  const routine = { ...DEFAULT_ROUTINE, ...over.routine };
+  const now = over.nowAt ?? at(over.now ?? "10:00");
+  const date = over.date ?? DAY;
+  const places = over.places ?? [];
+  const basics = planBasics({
+    date,
+    zone,
+    items,
+    routine,
+    places,
+    walks: [],
+    overrides: over.overrides ?? [],
+    now,
+  });
+  return noticesFor({
+    date,
+    zone,
+    now,
+    items,
+    basics,
+    routine,
+    places,
+    areas,
+    dismissed: over.dismissed ?? [],
+    clock,
+  });
+}
+
+const dinnerDay = (prepOrigin: CalendarItem["origin"]) => [
+  item("Prep", "16:30", "17:30", { origin: prepOrigin }),
+  item("Rehearsal", "17:30", "23:00", { origin: imported, key: "event:reh" }),
+];
+const bed0 = { bed: 0 };
+
+describe("noticesFor: missing meals", () => {
+  it("offers to end an Orbit event early and eat", () => {
+    const [n] = run(dinnerDay(null), { routine: bed0 });
+    expect(n).toMatchObject({
+      id: "no_time:2026-03-02:dinner",
+      title: "There's no time for dinner today",
+      fix: {
+        label: "End Prep at 5pm, eat at 5pm",
+        action: { kind: "end_event", itemKey: "event:Prep", end: at("17:00"), logKind: "meal_fix" },
+      },
+    });
+  });
+
+  it("offers a snack when the blocker is imported", () => {
+    const [n] = run(dinnerDay(imported), { routine: bed0 });
+    expect(n?.fix).toMatchObject({
+      label: "Add a snack at 4:15pm",
+      action: { kind: "add_snack", start: at("16:15"), logKind: "meal_fix" },
+    });
+  });
+
+  it("offers no fix when every minute before the long item is busy", () => {
+    const items = [...dinnerDay(imported), item("Block", "09:00", "17:30", { origin: imported })];
+    const n = run(items, { routine: bed0 }).find((x) => x.id.endsWith(":dinner"));
+    expect(n?.title).toBe("There's no time for dinner today");
+    expect(n?.fix).toBeNull();
+  });
+
+  it("never offers an eat-at time before the meal window", () => {
+    const items = [
+      item("Prep", "16:00", "17:15"),
+      item("Rehearsal", "17:15", "23:00", { origin: imported, key: "event:reh" }),
+    ];
+    const n = run(items, { routine: bed0 }).find((x) => x.id.endsWith(":dinner"));
+    expect(n?.fix?.action.kind).toBe("add_snack");
+  });
+
+  it("needs the eat slot after now and the end not before now", () => {
+    const dinner = (now: string) =>
+      run(dinnerDay(null), { routine: bed0, now }).find((x) => x.id.endsWith(":dinner"));
+    expect(dinner("17:00")?.fix?.action.kind).not.toBe("end_event");
+    expect(dinner("17:15")?.fix?.action.kind).not.toBe("end_event");
+    expect(dinner("16:45")?.fix?.action.kind).toBe("end_event");
+  });
+
+  it("is silent with Protect meals off", () => {
+    expect(run(dinnerDay(null), { routine: { ...bed0, protectMeals: false } })).toEqual([]);
+  });
+
+  it("is silent once the meal's window has ended", () => {
+    expect(run(dinnerDay(null), { routine: bed0, now: "21:00" })).toEqual([]);
+  });
+});
+
+describe("noticesFor: moved and skipped meals", () => {
+  it("names the class that runs through the usual time, with no fix", () => {
+    const [n] = run([item("Chem", "12:00", "13:30", { origin: imported })], { now: "09:00" });
+    expect(n).toMatchObject({
+      id: "moved:2026-03-02:lunch",
+      title: "Lunch moved to 1:30pm",
+      body: "Chem runs through 12:30pm.",
+      fix: null,
+    });
+  });
+
+  it("adds the walk when one starts within the hour", () => {
+    const homeId = PlaceIdSchema.parse("00000000-0000-4000-8000-000000000001");
+    const hallId = PlaceIdSchema.parse("00000000-0000-4000-8000-000000000003");
+    const mk = (id: typeof homeId, key: string, isHome: boolean): Place => ({
+      id,
+      name: key,
+      key,
+      isHome,
+      address: null,
+      lat: null,
+      lng: null,
+      geocoded: false,
+      source: "seen",
+    });
+    const items = [
+      item("Chem", "12:00", "13:30", { origin: imported }),
+      item("Lab", "14:30", "15:30", { origin: imported, location: "Hall" }),
+    ];
+    const places = [mk(homeId, "home", true), mk(hallId, "hall", false)];
+    const [n] = run(items, { now: "13:45", places }); // lunch 1:30 to 2pm hasn't ended
+    expect(n?.body).toBe("Chem runs through 12:30pm. Leave 2:15pm, about 15 min.");
+    expect(run(items, { now: "13:00", places })[0]?.body).toBe("Chem runs through 12:30pm.");
+  });
+
+  it("shows no skipped meal with Protect meals off (no meal notices)", () => {
+    const out = run([item("Exam", "15:00", "17:00", { origin: imported })], {
+      routine: { protectMeals: false },
+      overrides: [{ date: DAY, meal: "lunch", skipped: true, movedMinute: null }],
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("says nothing about a meal the student moved", () => {
+    const out = run([], {
+      now: "09:00",
+      overrides: [{ date: DAY, meal: "lunch", skipped: false, movedMinute: min("14:00") }],
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("says nothing about a moved meal that has ended", () => {
+    const chem = [item("Chem", "12:00", "13:30", { origin: imported })];
+    expect(run(chem, { now: "13:45" }).map((n) => n.id)).toEqual(["moved:2026-03-02:lunch"]);
+    expect(run(chem, { now: "14:00" })).toEqual([]); // lunch 1:30 to 2pm is over
+  });
+
+  it("still offers the snack after the skipped meal's time, until the long item starts", () => {
+    const items = [item("Exam", "15:00", "17:00", { origin: imported })];
+    const overrides = [{ date: DAY, meal: "lunch" as const, skipped: true, movedMinute: null }];
+    for (const now of ["12:45", "13:00", "14:30"])
+      expect(run(items, { now, overrides }).map((n) => n.id)).toEqual(["skipped:2026-03-02:lunch"]);
+    expect(run(items, { now: "15:30", overrides })).toEqual([]);
+  });
+
+  it("offers a snack before the next long item when a meal is skipped", () => {
+    const items = [item("Exam", "15:00", "17:00", { origin: imported })];
+    const now = at("10:00");
+    const routine = DEFAULT_ROUTINE;
+    const basics = planBasics({
+      date: DAY,
+      zone,
+      items,
+      routine,
+      places: [],
+      walks: [],
+      overrides: [{ date: DAY, meal: "lunch", skipped: true, movedMinute: null }],
+      now,
+    });
+    const out = noticesFor({
+      date: DAY,
+      zone,
+      now,
+      items,
+      basics,
+      routine,
+      places: [],
+      areas,
+      dismissed: [],
+      clock,
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      id: "skipped:2026-03-02:lunch",
+      title: "You skipped lunch",
+      fix: { label: "Add a snack at 2:45pm", action: { logKind: "snack" } },
+    });
+  });
+});
+
+describe("noticesFor: late walks and late work", () => {
+  it("warns about a tight walk, verbatim", () => {
+    const hall = PlaceIdSchema.parse("00000000-0000-4000-8000-000000000003");
+    const lib = PlaceIdSchema.parse("00000000-0000-4000-8000-000000000004");
+    const mk = (id: typeof hall, name: string): Place => ({
+      id,
+      name,
+      key: name.toLowerCase(),
+      isHome: false,
+      address: null,
+      lat: null,
+      lng: null,
+      geocoded: false,
+      source: "seen",
+    });
+    const items = [
+      item("Class", "09:00", "10:55", { origin: imported, location: "Library" }),
+      item("Lab", "11:00", "12:00", { origin: imported, location: "Hall" }),
+    ];
+    const out = run(items, { now: "08:00", places: [mk(lib, "Library"), mk(hall, "Hall")] });
+    const late = out.find((n) => n.id.startsWith("late:"));
+    expect(late).toMatchObject({
+      id: "late:event:Lab", // the walk's target, not its place in the day's walks
+      title: "You'd be late to Lab",
+      body: "The walk to Hall takes 15 minutes, and Lab starts at 11am.",
+      fix: null,
+    });
+  });
+
+  const study = (over: Partial<CalendarItem> = {}) =>
+    item("Study", "21:00", "23:00", { lifeAreaId: schoolId, ...over });
+
+  it("offers to end an Orbit study block at the cutoff", () => {
+    const out = run([study()]);
+    expect(out[0]).toMatchObject({
+      id: "runs_late:event:Study",
+      title: "Study runs past 10pm",
+      areaId: schoolId,
+      fix: {
+        label: "End it at 10pm",
+        action: {
+          kind: "end_event",
+          itemKey: "event:Study",
+          end: at("22:00"),
+          logKind: "end_late",
+        },
+      },
+    });
+  });
+
+  it("offers to end an Orbit task block at the cutoff too", () => {
+    const block = study({
+      key: "event:block",
+      task: { id: "t1" as never, done: false, blockStart: at("21:00"), missed: false },
+    });
+    expect(run([block])[0]?.fix).toMatchObject({
+      label: "End it at 10pm",
+      action: { kind: "end_event", itemKey: "event:block", end: at("22:00") },
+    });
+  });
+
+  it("offers no fix for a synced item, a cutoff already past, or a non-heavy area", () => {
+    expect(run([study({ origin: imported })])[0]?.fix).toBeNull();
+    expect(run([study()], { now: "22:30" })[0]?.fix).toBeNull();
+    expect(run([study({ lifeAreaId: funId })])).toEqual([]);
+  });
+
+  it("compares instants by time, not by text: half a second past the cutoff offers no fix", () => {
+    const nowAt = new Date(Date.parse(at("22:00")) + 500).toISOString() as Instant;
+    expect(run([study()], { nowAt })[0]?.fix).toBeNull();
+  });
+
+  it("reads a cutoff after midnight as late that night: nothing runs past 1am", () => {
+    const late = [study(), item("Paper", "22:00", "23:59", { lifeAreaId: schoolId })];
+    expect(run(late, { routine: { heavyAfter: 60, bed: 120 } })).toEqual([]);
+  });
+});
+
+describe("noticesFor: filtering", () => {
+  it("drops dismissed ids", () => {
+    expect(
+      run(dinnerDay(null), { routine: bed0, dismissed: ["no_time:2026-03-02:dinner"] }),
+    ).toEqual([]);
+  });
+
+  it("returns nothing for a day before today", () => {
+    expect(run(dinnerDay(null), { routine: bed0, date: "2026-03-01" as LocalDate })).toEqual([]);
+  });
+
+  it("never puts a title in an id", () => {
+    const items = [
+      ...dinnerDay(null),
+      item("Study", "21:00", "23:00", { lifeAreaId: schoolId, key: "event:k1" }),
+    ];
+    const ids = run(items, { routine: bed0 }).map((n) => n.id);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids.some((id) => /Prep|Study|Rehearsal/.test(id))).toBe(false);
+  });
+});

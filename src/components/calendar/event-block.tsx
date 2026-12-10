@@ -14,10 +14,12 @@ import {
   type CalendarDay,
   type PlacedBlock,
 } from "@/modules/events/domain";
+import type { Basic } from "@/modules/basics/domain";
 import { localDateAt, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/editor/editor-provider";
 import { isMeetingLink } from "@/components/editor/draft";
+import { leaveText } from "./basic-blocks";
 import { NO_AREA_COLOR } from "./color";
 import { dropText, firstOverlap } from "./drag-copy";
 import {
@@ -65,6 +67,7 @@ export function EventBlock({
   day,
   drag,
   dragStore,
+  leave,
   compact = false,
 }: {
   block: PlacedBlock;
@@ -79,6 +82,8 @@ export function EventBlock({
   drag?: BlockDrag;
   /** The timeline's drag: this block dims while its lifted copy is in flight. */
   dragStore?: DragStore;
+  /** The walk that leads here (Today): "Leave 8:45am, about 15 min" beside the title. */
+  leave?: Extract<Basic, { kind: "walk" }>;
   /** Week columns: smaller type, time above the title. */
   compact?: boolean;
 }) {
@@ -126,6 +131,7 @@ export function EventBlock({
   } as CSSProperties;
   // Stop the title before a block drawn over it (titleRoom < 1), so no text hides underneath.
   const room = block.titleRoom < 1 ? { maxWidth: `${block.titleRoom * 100}%` } : undefined;
+  const leaveNote = leave && leaveText(leave, zone, timeFormat);
 
   // Only keyboard focus lifts a block over its neighbours: a press focuses it too, and a block
   // just dragged keeps that focus, which must not cover a block drawn inside it.
@@ -141,7 +147,9 @@ export function EventBlock({
       <button
         type="button"
         data-event-block=""
-        aria-label={[item.title, done && "done", times, areaName].filter(Boolean).join(", ")}
+        aria-label={[item.title, done && "done", times, areaName, leaveNote]
+          .filter(Boolean)
+          .join(", ")}
         onClick={(event) => select(item, event.currentTarget)}
         onPointerDown={(event) => {
           if (!drag) return;
@@ -187,6 +195,16 @@ export function EventBlock({
               {item.title}
             </span>
             <span className={cn("text-[12.5px]", TIME)}>{times}</span>
+          </span>
+        )}
+        {leaveNote && (
+          <span
+            className={cn(
+              "ml-auto flex-none text-xs whitespace-nowrap text-muted-foreground tabular-nums",
+              leave.tight && "font-semibold text-destructive",
+            )}
+          >
+            {leaveNote}
           </span>
         )}
         {resizable && (

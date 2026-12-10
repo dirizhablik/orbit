@@ -52,6 +52,12 @@ export function PrivacyPanel() {
           </form>
         </Row>
         <Row
+          title="Walking times"
+          hint="If this server has a maps key, Orbit sends only your Home address and the place text from your events (never titles) to openrouteservice.org to look up walking times."
+        >
+          <span />
+        </Row>
+        <Row
           title="Delete your account"
           hint="This deletes your account and everything in it. It can't be undone."
         >

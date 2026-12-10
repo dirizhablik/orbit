@@ -6,6 +6,8 @@ import type { Route } from "next";
 import { cn } from "@/lib/utils";
 
 const SECTIONS = [
+  { href: "/settings/routine", label: "Routine" },
+  { href: "/settings/places", label: "Places" },
   { href: "/settings/account", label: "Account" },
   { href: "/settings/connections", label: "Connections" },
   { href: "/settings/privacy", label: "Data and privacy" },
@@ -15,7 +17,7 @@ export function SettingsNav() {
   const pathname = usePathname();
   return (
     <nav aria-label="Settings sections">
-      <ul className="flex flex-col gap-0.5 max-[760px]:flex-row">
+      <ul className="flex flex-col gap-0.5 max-[760px]:flex-row max-[760px]:flex-wrap">
         {SECTIONS.map(({ href, label }) => {
           const active = pathname === href;
           return (

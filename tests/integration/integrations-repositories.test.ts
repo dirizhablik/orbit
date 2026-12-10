@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
+import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
+import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
@@ -420,6 +422,8 @@ describe("integration repositories", () => {
       {
         profiles: new SupabaseProfileRepository(ctx.user.client),
         areas: new SupabaseLifeAreaRepository(ctx.user.client),
+        basics: new SupabaseBasicsRepository(ctx.user.client),
+        places: new SupabasePlaceRepository(ctx.user.client),
         connections: ctx.connections,
         sources: ctx.sources,
         items: ctx.items,

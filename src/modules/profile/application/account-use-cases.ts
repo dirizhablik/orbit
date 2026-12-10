@@ -4,12 +4,18 @@ import {
 } from "@/modules/integrations/application/disconnect";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
 import type { CalendarSource, Connection, ListedImport } from "@/modules/integrations/domain";
+import type {
+  BasicsRepository,
+  PlaceRepository,
+  SuggestionLogRow,
+} from "@/modules/basics/application/ports";
+import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
 import type { Task } from "@/modules/tasks/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { requireActor, type Actor } from "@/modules/shared/application";
-import { DomainError, type Instant } from "@/modules/shared/domain";
+import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
 import type { UserProfile } from "../domain";
 import type { AccountDeleter } from "./account-deleter";
 import type { ProfileRepository } from "./profile-repository";
@@ -27,25 +33,54 @@ export interface AccountExport {
   /** Ids and calendar names only: where each event came from. */
   imports: ListedImport[];
   tasks: Task[];
+  /** Null until the student saves one (then the defaults apply). */
+  routine: Routine | null;
+  places: Place[];
+  placeWalks: PlaceWalk[];
+  basicOverrides: BasicOverride[];
+  noticeDismissals: Array<{ noticeId: string; date: LocalDate }>;
+  /** What the student did with suggestions; never titles or other content. */
+  suggestionLog: SuggestionLogRow[];
 }
 
 export async function exportAccountData(
   actor: Actor | null,
-  deps: { profiles: ProfileRepository; areas: LifeAreaRepository } & Pick<
-    IntegrationDeps,
-    "connections" | "sources" | "items" | "events" | "imports"
-  >,
+  deps: {
+    profiles: ProfileRepository;
+    areas: LifeAreaRepository;
+    basics: BasicsRepository;
+    places: PlaceRepository;
+  } & Pick<IntegrationDeps, "connections" | "sources" | "items" | "events" | "imports">,
   now: Instant,
 ): Promise<AccountExport> {
   const { userId } = requireActor(actor);
   const profile = await getProfile(actor, deps);
-  const [lifeAreas, connections, sources, items, events, imports] = await Promise.all([
+  const [
+    lifeAreas,
+    connections,
+    sources,
+    items,
+    events,
+    imports,
+    routine,
+    places,
+    placeWalks,
+    basicOverrides,
+    noticeDismissals,
+    suggestionLog,
+  ] = await Promise.all([
     deps.areas.list(userId),
     deps.connections.list(userId),
     deps.sources.list(userId),
     deps.items.listAll(userId),
     deps.events.listAll(userId),
     deps.imports.listAll(userId),
+    deps.basics.routine.get(userId),
+    deps.places.list(userId),
+    deps.places.walks(userId),
+    deps.basics.overrides.listAll(userId),
+    deps.basics.dismissals.listAll(userId),
+    deps.basics.log.listAll(userId),
   ]);
   return {
     exportedAt: now,
@@ -60,6 +95,12 @@ export async function exportAccountData(
     events,
     imports,
     tasks: items.tasks,
+    routine,
+    places,
+    placeWalks,
+    basicOverrides,
+    noticeDismissals,
+    suggestionLog,
   };
 }
 

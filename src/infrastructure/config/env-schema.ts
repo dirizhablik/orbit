@@ -39,6 +39,8 @@ export const ServerEnvSchema = z
     CRON_SECRET: optionalString.pipe(z.string().min(32).optional()),
     /** E2E only: origin serving the Canvas fixture feed for `canvas.test`. Honoured only when APP_ENV is test. */
     CANVAS_FIXTURE_ORIGIN: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    /** Optional. Server-only. With Home set, Orbit looks up real walking times (openrouteservice.org). */
+    OPENROUTESERVICE_API_KEY: optionalString,
     SENTRY_DSN: optionalString.pipe(z.url().optional()),
     /** Injected by Vercel; surfaced (shortened) by the health check. */
     VERCEL_GIT_COMMIT_SHA: optionalString,

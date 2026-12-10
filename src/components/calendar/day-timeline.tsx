@@ -5,12 +5,15 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
+import type { Basic } from "@/modules/basics/domain";
 import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
+import { BasicBlocks } from "./basic-blocks";
 import { itemColor } from "./color";
 import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
 import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
@@ -18,6 +21,7 @@ import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 import { useEmptyTime } from "./slot";
 import { useFlip } from "./use-flip";
+import { useNow } from "./use-now";
 import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 1;
@@ -34,6 +38,7 @@ export function DayTimeline({
   areaColors,
   areaNames,
   dropTarget,
+  basics,
 }: {
   day: CalendarDay;
   /** Searched for overlaps too, not shown. */
@@ -46,6 +51,8 @@ export function DayTimeline({
   areaNames: ReadonlyMap<string, string>;
   /** Filled in for drags from the view's task list. */
   dropTarget?: RefObject<DropTarget | null>;
+  /** Meals and wind-down drawn; walks as the leave note on the block they lead to. */
+  basics: readonly Basic[];
 }) {
   const blocks = layoutDay(day, zone);
   const empty = day.allDay.length + day.timed.length + day.due.length === 0;
@@ -63,7 +70,16 @@ export function DayTimeline({
   }));
   const scrolledFor = useRef<string | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  useFlip(content, dragStore.drop, day, start * PX_PER_MINUTE);
+  // Basics re-plan without the day changing (a meal moved or skipped): they glide too.
+  const shown = useMemo(() => [day, basics], [day, basics]);
+  useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE);
+  // As the Now strip: a walk's note shows until the walk starts, by the live clock.
+  const now = useNow();
+  const leaves = new Map(
+    basics.flatMap((b) =>
+      b.kind === "walk" && b.before && Date.parse(b.start) > now ? [[b.before, b]] : [],
+    ),
+  );
   // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
   const shownStart = useRef(start);
   useLayoutEffect(() => {
@@ -147,9 +163,21 @@ export function DayTimeline({
               day={day.date}
               drag={drag}
               dragStore={dragStore}
+              leave={leaves.get(block.item.key)}
             />
           );
         })}
+        <BasicBlocks
+          basics={basics}
+          date={day.date}
+          start={start}
+          pxPerMinute={PX_PER_MINUTE}
+          zone={zone}
+          timeFormat={timeFormat}
+          gesture={gesture}
+          dragStore={dragStore}
+          timed={blocks}
+        />
         <DraftBlock
           date={day.date}
           start={start}

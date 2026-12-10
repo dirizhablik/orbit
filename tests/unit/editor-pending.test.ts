@@ -57,6 +57,7 @@ const none = {
   created: [],
   scheduled: new Map<TaskId, Instant>(),
   closed: new Set<TaskId>(),
+  meals: [],
 };
 
 describe("applyPending", () => {
@@ -145,6 +146,57 @@ describe("saves", () => {
     );
     expect(state.saves).toEqual([{ ...update(1, { location: "Lab" }), failed: true }]);
     expect(pendingOf(state.saves).updated.get(a.key)).toEqual({ location: "Lab" });
+  });
+
+  it("a newer meal change drops an older failed one of the same meal, so Retry can't write it back", () => {
+    const meal = (id: number, action: "move" | "skip", minute?: number, name = "lunch"): Save => ({
+      id,
+      failed: false,
+      op: "meal",
+      action,
+      input: {
+        date: d("2026-12-08"),
+        meal: name as never,
+        ...(minute !== undefined && { minute }),
+      },
+      item: null,
+      text: "",
+    });
+    const state = run(
+      { type: "start", save: meal(1, "move", 795) }, // lunch to 1:15pm
+      { type: "fail", id: 1 },
+      { type: "start", save: meal(2, "skip", undefined, "dinner") }, // dinner fails too
+      { type: "fail", id: 2 },
+      { type: "start", save: meal(3, "move", 840) }, // lunch to 2pm
+      { type: "succeed", id: 3, done: null, savedAt: 100 },
+    );
+    // Retry resends the failed saves: lunch's 1:15pm is gone; dinner's own failure stays.
+    expect(state.saves.filter((s) => s.failed).map((s) => s.id)).toEqual([2]);
+    expect(pendingOf(state.saves).meals.map((s) => s.id)).toEqual([3]);
+  });
+
+  it("a meal change that fails after a newer one of the same meal started is dropped, not kept for Retry", () => {
+    const meal = (id: number, minute: number, name = "lunch"): Save => ({
+      id,
+      failed: false,
+      op: "meal",
+      action: "move",
+      input: { date: d("2026-12-08"), meal: name as never, minute },
+      item: null,
+      text: "",
+    });
+    const state = run(
+      { type: "start", save: meal(1, 600) }, // lunch to 10am
+      { type: "start", save: meal(2, 660) }, // lunch to 11am, queued behind it
+      { type: "start", save: meal(3, 1200, "dinner") },
+      { type: "fail", id: 1 }, // 10am fails: Retry would write it over 11am
+      { type: "fail", id: 3 }, // dinner has no newer change: it waits for Retry
+      { type: "succeed", id: 2, done: null, savedAt: 100 },
+    );
+    expect(state.saves.map((s) => [s.id, s.failed])).toEqual([
+      [2, false],
+      [3, true],
+    ]);
   });
 
   it("a saved save stays shown until a view shows server days read after it", () => {

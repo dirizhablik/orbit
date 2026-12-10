@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { EditDeps } from "@/modules/events/application/ports";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
+import { basicsBusy, slotEndMinute } from "@/modules/basics/domain";
+import { getBasicsContext, type BasicsDeps } from "@/modules/basics/application";
 import { calendarDays } from "@/modules/integrations/application/views";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
 import { findSlotOnDay } from "@/modules/planning/domain";
@@ -38,7 +40,7 @@ export async function planAdd(
   actor: Actor | null,
   draft: AddDraft,
   now: Instant,
-  deps: TaskDeps & Pick<IntegrationDeps, "sources" | "items" | "events">,
+  deps: TaskDeps & Pick<IntegrationDeps, "sources" | "items" | "events"> & BasicsDeps,
 ): Promise<AddPlan> {
   const { userId } = requireActor(actor);
   const { day, minute, minutes } = draft;
@@ -49,8 +51,12 @@ export async function planAdd(
   if (day < today) return { kind: "past" };
 
   // `to` is exclusive: the one local day.
-  const { days } = await calendarDays(userId, { from: day, to: addDays(day, 1) }, now, zone, deps);
-  const busy = busyRanges(days);
+  const range = { from: day, to: addDays(day, 1) };
+  const [{ days }, ctx] = await Promise.all([
+    calendarDays(userId, range, now, zone, deps),
+    getBasicsContext(actor, range, deps),
+  ]);
+  const busy = [...busyRanges(days), ...basicsBusy(days, ctx, zone, now)];
 
   let start: Instant | null;
   if (minute !== null) {
@@ -64,6 +70,7 @@ export async function planAdd(
       fromMinute: draft.searchFrom ?? 0,
       now,
       zone,
+      endMinute: slotEndMinute(ctx.routine),
     });
     if (start === null) return { kind: "full" };
   }
@@ -106,7 +113,7 @@ function honoredStart(draft: AddDraft, start: Instant | undefined, zone: TimeZon
 export async function addFromBar(
   actor: Actor | null,
   input: unknown,
-  deps: TaskDeps & EditDeps & Pick<IntegrationDeps, "sources" | "items" | "events">,
+  deps: TaskDeps & EditDeps & Pick<IntegrationDeps, "sources" | "items" | "events"> & BasicsDeps,
   now: Instant,
 ): Promise<{
   id: TaskId;

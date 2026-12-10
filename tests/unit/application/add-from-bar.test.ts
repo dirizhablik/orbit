@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import { wallTimeToInstant } from "@/modules/events/domain";
 import type { Actor } from "@/modules/shared/application";
@@ -7,7 +8,14 @@ import { addFromBar, planAdd } from "@/modules/tasks/application/add-from-bar";
 import { undoTask } from "@/modules/tasks/application/use-cases";
 import { readAddText } from "@/modules/tasks/domain";
 import { BOB, instant, zone } from "../fixtures";
-import { FakeProfileRepository, FakeTaskRepository, newProfile, USER_ID } from "./fakes";
+import {
+  FakeBasicsRepository,
+  FakePlaceRepository,
+  FakeProfileRepository,
+  FakeTaskRepository,
+  newProfile,
+  USER_ID,
+} from "./fakes";
 import { makeIntegrationDeps } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
@@ -17,6 +25,8 @@ const NOW = instant("2026-12-09T20:00:00Z");
 
 const makeDeps = () => ({
   ...makeIntegrationDeps(),
+  basics: new FakeBasicsRepository(),
+  places: new FakePlaceRepository(),
   tasks: new FakeTaskRepository(),
   profiles: new FakeProfileRepository(newProfile({ timeZone: NY })),
 });
@@ -95,11 +105,39 @@ describe("planAdd", () => {
     expect(await plan("party midnight")).toEqual({ kind: "midnight" });
   });
 
-  it("starts 'tonight' at 6pm or later", async () => {
+  it("starts 'tonight' at 6pm or later, after dinner's 6:30", async () => {
     expect(await plan("read tonight")).toMatchObject({
       kind: "slot",
-      start: "2026-12-09T23:00:00Z",
+      start: "2026-12-10T00:00:00Z",
     });
+  });
+
+  it("is full when lunch holds the only free half hour", async () => {
+    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T17:30:00Z" }); // 9:00-12:30
+    event({ start: "2026-12-13T18:00:00Z", end: "2026-12-14T03:00:00Z" }); // 13:00-22:00
+    expect(await plan("read sunday 30m")).toEqual({ kind: "full" });
+  });
+
+  it("stops slotting at 'No heavy work after'", async () => {
+    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T23:30:00Z" }); // 9:00-18:30
+    event({ start: "2026-12-14T00:00:00Z", end: "2026-12-14T02:00:00Z" }); // 19:00-21:00 (dinner 18:30)
+    expect(await plan("read sunday 30m")).toMatchObject({
+      kind: "slot",
+      start: "2026-12-14T02:00:00Z", // 21:00
+    });
+    deps.basics.routines.set(USER_ID, { ...DEFAULT_ROUTINE, heavyAfter: 1260 });
+    expect(await plan("read sunday 30m")).toEqual({ kind: "full" });
+  });
+
+  it("stops slotting where wind-down starts: bed at 21:00 leaves nothing after 20:00", async () => {
+    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T23:30:00Z" }); // 9:00-18:30
+    event({ start: "2026-12-14T00:00:00Z", end: "2026-12-14T01:00:00Z" }); // 19:00-20:00 (dinner 18:30)
+    expect(await plan("read sunday 30m")).toMatchObject({
+      kind: "slot",
+      start: "2026-12-14T01:00:00Z", // 20:00
+    });
+    deps.basics.routines.set(USER_ID, { ...DEFAULT_ROUTINE, bed: 1260 });
+    expect(await plan("read sunday 30m")).toEqual({ kind: "full" });
   });
 
   it("ignores all-day and free events, and expands series", async () => {

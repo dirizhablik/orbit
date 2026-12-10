@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { addDays, type CalendarDay, type Undo } from "@/modules/events/domain";
 import type { EditDeps } from "@/modules/events/application/ports";
+import { basicsBusy, slotEndMinute } from "@/modules/basics/domain";
+import { getBasicsContext, type BasicsDeps } from "@/modules/basics/application";
 import { calendarDays } from "@/modules/integrations/application/views";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
 import { assignSlots } from "@/modules/planning/domain";
@@ -107,7 +109,7 @@ export function busyRanges(days: readonly CalendarDay[]): InstantRange[] {
 export async function getTaskList(
   actor: Actor | null,
   now: Instant,
-  deps: TaskDeps & Pick<IntegrationDeps, "sources" | "items" | "events">,
+  deps: TaskDeps & Pick<IntegrationDeps, "sources" | "items" | "events"> & BasicsDeps,
 ): Promise<{
   needsTime: Task[];
   slots: Record<TaskId, Instant | null>;
@@ -117,9 +119,11 @@ export async function getTaskList(
   const { userId } = requireActor(actor);
   const { timeZone: zone } = await getProfile(actor, deps);
   const from = localDateAt(Date.parse(now), zone) as LocalDate;
-  const [open, { days }] = await Promise.all([
+  const range = { from, to: addDays(from, 15) };
+  const [open, { days }, ctx] = await Promise.all([
     deps.tasks.listOpen(userId),
-    calendarDays(userId, { from, to: addDays(from, 15) }, now, zone, deps),
+    calendarDays(userId, range, now, zone, deps),
+    getBasicsContext(actor, range, deps),
   ]);
   const waiting = open.filter((t) => needsTime(t, now)).sort(byUrgency);
   const orbit = waiting.filter((t) => t.source === "orbit");
@@ -127,10 +131,11 @@ export async function getTaskList(
   // past-due Canvas task gets no slot: the feed can't say it was submitted, and no list shows it.
   const slotted = waiting.filter((t) => t.source === "orbit" || !pastDue(t, now));
   const slots = assignSlots(slotted, {
-    busy: busyRanges(days),
+    busy: [...busyRanges(days), ...basicsBusy(days, ctx, zone, now)],
     now,
     zone,
     minutesOf: taskLength,
+    endMinute: slotEndMinute(ctx.routine),
   });
   return {
     needsTime: orbit,

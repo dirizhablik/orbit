@@ -1,3 +1,5 @@
+import type { BasicsRepository, PlaceRepository } from "@/modules/basics/application/ports";
+import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { LifeArea, LifeAreaTemplate } from "@/modules/life-areas/domain";
 import type {
@@ -114,5 +116,66 @@ export class FakeTaskRepository implements TaskRepository {
     const before = this.rows.length;
     this.rows = this.rows.filter((t) => !(t.ownerId === ownerId && t.id === id));
     if (this.rows.length === before) throw new DomainError("not_found", "Task not found");
+  }
+}
+
+/** Routine and overrides in memory; the overrides' primary key is (owner, date, meal). */
+export class FakeBasicsRepository implements BasicsRepository {
+  routines = new Map<UserId, Routine>();
+  rows: (BasicOverride & { ownerId: UserId })[] = [];
+
+  routine = {
+    get: async (userId: UserId) => this.routines.get(userId) ?? null,
+    save: async (userId: UserId, routine: Routine) => void this.routines.set(userId, routine),
+  };
+  overrides = {
+    list: async (userId: UserId, range: { from: string; to: string }) =>
+      this.rows
+        .filter((r) => r.ownerId === userId && r.date >= range.from && r.date < range.to)
+        .map(({ ownerId: _owner, ...o }) => ({ ...o })),
+    set: async (userId: UserId, o: BasicOverride) => {
+      await this.overrides.clear(userId, o.date, o.meal);
+      this.rows.push({ ...o, ownerId: userId });
+    },
+    clear: async (userId: UserId, date: string, meal: string) => {
+      this.rows = this.rows.filter(
+        (r) => !(r.ownerId === userId && r.date === date && r.meal === meal),
+      );
+    },
+    listAll: async (userId: UserId) =>
+      this.rows.filter((r) => r.ownerId === userId).map(({ ownerId: _owner, ...o }) => ({ ...o })),
+  };
+  dismissals = {
+    list: async () => [],
+    add: async () => {},
+    listAll: async () => [],
+  };
+  log = { add: async () => {}, listAll: async () => [] };
+}
+
+/** Only what the scheduling tests need: read-only places and walks. */
+export class FakePlaceRepository implements PlaceRepository {
+  places: Place[] = [];
+  walkRows: PlaceWalk[] = [];
+  async list() {
+    return this.places;
+  }
+  async walks() {
+    return this.walkRows;
+  }
+  async upsertSeen(): Promise<void> {}
+  async rename(): Promise<void> {}
+  async setHome(): Promise<void> {}
+  stored: Array<{ a: string; b: string; minutes: number; source: string }> = [];
+  coords: Array<[string, number, number]> = [];
+  async setWalk(_u: unknown, a: string, b: string, minutes: number, source: string) {
+    this.stored.push({ a, b, minutes, source });
+  }
+  async setCoordinates(_u: unknown, id: string, lat: number, lng: number) {
+    this.coords.push([id, lat, lng]);
+  }
+  marked: string[] = [];
+  async markGeocoded(_u: unknown, id: string) {
+    this.marked.push(id);
   }
 }

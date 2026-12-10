@@ -1,7 +1,9 @@
 "use client";
 
 import { OrbitMark } from "@/components/brand/orbit-mark";
+import type { Basic } from "@/modules/basics/domain";
 import { nowState, type CalendarDay } from "@/modules/events/domain";
+import { cn } from "@/lib/utils";
 import { formatClock, formatDuration, type TimeFormat } from "./format";
 import { useNow } from "./use-now";
 
@@ -10,13 +12,20 @@ export function NowStrip({
   day,
   zone,
   timeFormat,
+  basics = [],
 }: {
   day: CalendarDay;
   zone: string;
   timeFormat: TimeFormat;
+  basics?: readonly Basic[];
 }) {
   const now = useNow();
   const state = nowState(day, now);
+  // The next walk to an item that hasn't started (the walk home has nothing to be late for).
+  const leave = basics.find(
+    (b): b is Extract<Basic, { kind: "walk" }> =>
+      b.kind === "walk" && b.before !== null && Date.parse(b.start) > now,
+  );
   const clock = (at: string) => formatClock(at, zone, timeFormat);
 
   return (
@@ -53,6 +62,12 @@ export function NowStrip({
           </>
         ) : (
           "Nothing else today."
+        )}
+        {leave && (
+          <span className={cn(leave.tight && "font-semibold text-destructive")}>
+            {" "}
+            Leave at {clock(leave.start)}.
+          </span>
         )}
       </span>
     </div>

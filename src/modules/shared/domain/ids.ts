@@ -15,6 +15,7 @@ export const RoutineIdSchema = uuid.brand<"RoutineId">();
 export const ProtectedTimeIdSchema = uuid.brand<"ProtectedTimeId">();
 export const CalendarConnectionIdSchema = uuid.brand<"CalendarConnectionId">();
 export const CalendarSourceIdSchema = uuid.brand<"CalendarSourceId">();
+export const PlaceIdSchema = uuid.brand<"PlaceId">();
 
 export type UserId = z.infer<typeof UserIdSchema>;
 export type LifeAreaId = z.infer<typeof LifeAreaIdSchema>;
@@ -25,3 +26,4 @@ export type RoutineId = z.infer<typeof RoutineIdSchema>;
 export type ProtectedTimeId = z.infer<typeof ProtectedTimeIdSchema>;
 export type CalendarConnectionId = z.infer<typeof CalendarConnectionIdSchema>;
 export type CalendarSourceId = z.infer<typeof CalendarSourceIdSchema>;
+export type PlaceId = z.infer<typeof PlaceIdSchema>;

@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+/** Minutes of the day on a 15-minute step. */
+const minute = (max: number) =>
+  z
+    .number()
+    .int()
+    .min(0)
+    .max(max)
+    .refine((m) => m % 15 === 0, "15-minute step");
+
+export const RoutineSchema = z
+  .object({
+    meals: z
+      .object({ breakfast: minute(1439), lunch: minute(1439), dinner: minute(1439) })
+      .strict(),
+    up: minute(1439),
+    /** 0-1440; values under 720 mean after midnight (see `bedMinute`). */
+    bed: minute(1440),
+    /** Values under 720 mean after midnight (see `heavyAfterMinute`). */
+    heavyAfter: minute(1439),
+    protectMeals: z.boolean(),
+  })
+  .strict();
+export type Routine = z.infer<typeof RoutineSchema>;
+
+export const DEFAULT_ROUTINE: Routine = {
+  meals: { breakfast: 510, lunch: 750, dinner: 1110 },
+  up: 480,
+  bed: 1440,
+  heavyAfter: 1320,
+  protectMeals: true,
+};
+
+export type MealName = keyof Routine["meals"];
+
+export const MEAL_WINDOWS: Record<MealName, { from: number; to: number }> = {
+  breakfast: { from: 420, to: 630 },
+  lunch: { from: 690, to: 900 },
+  dinner: { from: 1020, to: 1260 },
+};
+
+/** Bed time as minutes after the day's midnight: 00:30 is 1470, so it sorts after 23:00. */
+export function bedMinute(r: Routine): number {
+  return r.bed < 720 ? r.bed + 1440 : r.bed;
+}
+
+/** "No heavy work after" as minutes after the day's midnight: 01:00 is 1500, as `bedMinute`. */
+export function heavyAfterMinute(r: Routine): number {
+  return r.heavyAfter < 720 ? r.heavyAfter + 1440 : r.heavyAfter;
+}
+
+/** Where the slot finder's day ends: 22:00, the heavy-work cutoff, or wind-down, whichever is first. */
+export function slotEndMinute(r: Routine): number {
+  return Math.min(1320, heavyAfterMinute(r), bedMinute(r) - 60);
+}

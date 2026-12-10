@@ -57,6 +57,26 @@ the Inbox with its due day; a question gets "Ask Orbit arrives in a later stage.
 an overlap warns and is scheduled anyway. Day labels are computed in New York, so the run day
 doesn't matter. Week-grid checks are desktop-only.
 
+Stage 5 (autopilot and notices) adds suites at every level. Unit: the meal planner and its windows
+(`plan-basics.test.ts`: the grid, moved, late dinner, pinned meals, midnight-crossing events, both DST
+days with a profile zone different from the browser's), the routine's bed, heavy-work and slot-end
+minutes (`routine.test.ts`), the day's busy time for scheduling (`basics-day.test.ts`), meal
+overrides (`override.test.ts`), place keys and junk locations (`place.test.ts`),
+walks and leave times (`walk.test.ts`), the notice rules (`notices.test.ts`), the use cases with
+fakes (`basics.test.ts`), the map lookups (`lookups.test.ts`) and pending meal saves and their
+Retry (`editor-pending.test.ts`). Component: meals, leave notes
+and the meal card on Today (`basics-today.test.tsx`, including Review Focus 1 on 2026-03-08), meals on
+Week (`basics-week.test.tsx`), From Orbit (`from-orbit.test.tsx`), the Routine panel
+(`routine-form.test.tsx`) and the Places panel (`places-panel.test.tsx`). Integration: the six new
+tables' RLS and grants (`autopilot-rls.test.ts`), their repositories (`basics-repositories.test.ts`, `places.test.ts`), the OpenRouteService client
+(`openrouteservice-client.test.ts`, against a local stub server) and
+the account export holding all six, for the user only (`account.test.ts`). End-to-end
+(`autopilot.spec.ts`, browser in Tokyo and profile in New York, no Routine or Places setup, tomorrow
+so the clock doesn't matter): a class 12:00-13:30 pushes Lunch after it with "Moved from 12:30pm";
+dragging an Orbit event onto dinner's time moves dinner (desktop only); Lunch Skipped with its
+Undo; "Leave ..., about 15 min" and "you'd be late" between two buildings; and a From Orbit fix
+that ends an event earlier, with Undo restoring it. No test calls the real OpenRouteService.
+
 ## Commands
 
 | Command                 | What it does                                           |
