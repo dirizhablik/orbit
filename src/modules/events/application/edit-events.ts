@@ -358,7 +358,7 @@ function withUntil(rule: RepeatRule, timing: EventTiming): RepeatRule {
   return { ...rule, end: { kind: "until", until: endOfDay(date.data, timing.timeZone) } };
 }
 
-/** An area must be one of the owner's that isn't archived (`list` returns the active ones). */
+/** An area must be one of the owner's that isn't archived (`list` returns archived ones too; filter here). */
 async function checkArea(
   userId: UserId,
   lifeAreaId: LifeAreaId | null | undefined,

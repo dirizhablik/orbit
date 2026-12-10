@@ -103,13 +103,18 @@ what the prototype shows: upcoming items, hours this week, checklists, habits wi
 short written status ("Six steady weeks…"), and the area-specific lists the prototype has: an
 applications tracker for Career (company, role, stage, next step) and a People list for Friends
 (person, usual cadence, last seen). The written status comes from templates filled with real numbers;
-when Ask Orbit is on, the LLM may reword it. No per-area stats pages.
+when Ask Orbit is on, the LLM may reword it. No per-area stats pages. (Amended by the Stage 6a
+spec §7: the per-area lists are People (any area) and Checklists; the applications tracker is
+dropped, since applications are tasks with due dates; Courses aren't a separate table, since Coming
+up shows Canvas due items.)
 
 **Inbox** — things added without a time; Orbit suggests a slot for each; drag or one-tap to
 schedule.
 
 **Me** — weekly recap, goals (a square per week), patterns Orbit noticed, each with its source
-("From 6 weeks of your calendar").
+("From 6 weeks of your calendar"). (Amended by the Stage 6a spec §7: Me adds 8-week trends and a
+time-of-day heatmap; patterns come from events, tasks, basics and the suggestion log; enjoyment is
+out of v1 for now.)
 
 **Settings** (avatar menu, not a tab) — Routine (meals, walk times, bed/up, snack before practice,
 late dinner after practice, protected time, "nothing heavy after 10pm"; "Orbit noticed" suggestions
@@ -117,7 +122,8 @@ to confirm), Places (named places and walk minutes between them), Connections (G
 Canvas: what Orbit can and can't do, connect/disconnect, last sync), Data and privacy (Ask Orbit
 on/off, export, delete account). (Amended by the Stage 5 spec §7: "Orbit noticed" suggestions move
 to Stage 6; Places' walking minutes come from a map service, OpenRouteService, when a key is set
-and Home is set, otherwise an estimate, and the student can fix any.)
+and Home is set, otherwise an estimate, and the student can fix any. Amended by the Stage 6a spec
+§7: "Orbit noticed" routine suggestions move to Stage 6b.)
 
 **Add bar + Ask Orbit**
 - Add bar parses "gym sunday 10am 1h", "reply to dance captain", questions ("what should I do with
@@ -307,6 +313,8 @@ after the developer approves it. Each stage gets its own plan (superpowers:writi
    (Amended by the Stage 5 spec §7: Slipping moves to Stage 6, with habits on Areas.)
 6. **Ask Orbit, Areas, Me.** Free-time picker, LLM adapter behind the switch (lights up when a key
    is added), Areas, Me (recap, goals, patterns). *Usable:* the whole prototype, real.
+   (Amended by the Stage 6a spec §7: Stage 6 is split into 6a (Areas, habits, Slipping, Me) and
+   6b (Ask Orbit, LLM adapter, routine suggestions).)
 7. **Ship.** Vercel deploy (staging + production), Sentry with redaction, Playwright E2E for the
    main flows, CI on GitHub Actions, CSP with nonces. *Usable:* Orbit at a real URL on your phone.
 

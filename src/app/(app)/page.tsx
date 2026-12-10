@@ -14,11 +14,14 @@ import {
   loadCalendar,
   loadDismissedNotices,
   loadProfileOrSignIn,
+  loadSlipping,
   loadTaskList,
 } from "./data";
+import { toggleCheckoffAction } from "./areas/actions";
 import { dismissNoticeAction, logSuggestionAction } from "./notice-action";
 
 const noticeActions = { dismiss: dismissNoticeAction, log: logSuggestionAction };
+const slippingActions = { ...noticeActions, checkoff: toggleCheckoffAction };
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -40,12 +43,14 @@ export default async function TodayPage({
   const { date: param } = await searchParams;
   const date = parseDayParam(typeof param === "string" ? param : undefined, today);
 
-  const [view, tasks, basics, dismissed] = await Promise.all([
+  const [view, tasks, basics, dismissed, slipping] = await Promise.all([
     loadCalendar({ from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) }, now),
     loadTaskList(now),
     loadBasicsContext({ from: date, to: addDays(date, 1) }),
     // Past days have no notices: no read.
     date < today ? [] : loadDismissedNotices(date),
+    // Slipping is about today only.
+    date === today ? loadSlipping() : null,
   ]);
   const dayOf = (d: LocalDate) =>
     view.days.find((v) => v.date === d) ?? { date: d, allDay: [], timed: [], due: [] };
@@ -68,6 +73,7 @@ export default async function TodayPage({
       timeFormat={profile.preferences.timeFormat}
       basics={basics}
       notices={{ dismissed, actions: noticeActions }}
+      slipping={slipping ? { rows: slipping.rows, actions: slippingActions } : undefined}
       // The note is about the shown day, not the 15 days loaded for the Due list.
       windowNotes={
         view.googleConnected

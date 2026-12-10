@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { UserProfileSchema } from "@/modules/profile/domain";
-import { RoutineSchema } from "@/modules/routines/domain";
 import { ALICE } from "../fixtures";
 
 const owned = {
@@ -25,24 +24,5 @@ describe("user profile", () => {
       weekStartsOn: "monday",
       timeFormat: "12h",
     });
-  });
-});
-
-describe("routines", () => {
-  it("requires a positive duration", () => {
-    const routine = {
-      id: "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
-      ...owned,
-      lifeAreaId: null,
-      goalId: null,
-      title: "Run",
-      notes: null,
-      durationMinutes: 30,
-      cadence: { kind: "fixed", weekdays: [1, 3], startTime: "07:00", timeZone: "America/Chicago" },
-      optional: false,
-      active: true,
-    };
-    expect(RoutineSchema.safeParse(routine).success).toBe(true);
-    expect(RoutineSchema.safeParse({ ...routine, durationMinutes: 0 }).success).toBe(false);
   });
 });

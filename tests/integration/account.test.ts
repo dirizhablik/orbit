@@ -2,16 +2,27 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
+import { SupabaseChecklistRepository } from "@/infrastructure/db/checklist-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
+import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
+import { SupabaseHiddenSuggestionRepository } from "@/infrastructure/db/hidden-suggestion-repository";
 import { SupabaseImportRepository } from "@/infrastructure/db/import-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
+import { SupabasePeopleRepository } from "@/infrastructure/db/people-repository";
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
+import { AREA_PALETTE } from "@/modules/life-areas/domain";
 import { exportAccountData } from "@/modules/profile/application/account-use-cases";
-import { InstantSchema, UserIdSchema, type LocalDate, type UserId } from "@/modules/shared/domain";
+import {
+  InstantSchema,
+  UserIdSchema,
+  type Instant,
+  type LocalDate,
+  type UserId,
+} from "@/modules/shared/domain";
 import { adminClient, createTestUser } from "./helpers";
 
 describe("account deletion", () => {
@@ -91,6 +102,10 @@ describe("account export of autopilot data", () => {
         areas: new SupabaseLifeAreaRepository(a.user.client),
         basics: new SupabaseBasicsRepository(db),
         places: new SupabasePlaceRepository(db),
+        habits: new SupabaseHabitRepository(db),
+        people: new SupabasePeopleRepository(db),
+        checklist: new SupabaseChecklistRepository(db),
+        hidden: new SupabaseHiddenSuggestionRepository(db),
         connections: new SupabaseConnectionRepository(a.user.client),
         sources: new SupabaseCalendarSourceRepository(a.user.client),
         items: new SupabaseSyncedItemRepository(a.user.client),
@@ -118,5 +133,102 @@ describe("account export of autopilot data", () => {
       },
     ]);
     expect(JSON.stringify(result)).not.toContain("exp-b");
+  });
+});
+
+describe("account export and deletion of areas data", () => {
+  const created: string[] = [];
+  afterAll(async () => {
+    await Promise.all(created.map((id) => adminClient().auth.admin.deleteUser(id)));
+  });
+  const at = "2026-12-01T12:00:00Z" as Instant;
+
+  /** One of every Stage 6a row for `label`'s user, through the repositories. */
+  async function seedAreas(label: string) {
+    const user = await createTestUser(label);
+    created.push(user.id);
+    const userId = user.id as UserId;
+    const area = await new SupabaseLifeAreaRepository(user.client).insert(
+      userId,
+      { name: `${label} area`, color: AREA_PALETTE[1]!, kind: "custom", weight: 5, sortOrder: 0 },
+      at,
+    );
+    const habits = new SupabaseHabitRepository(user.client);
+    const habit = await habits.insert(
+      userId,
+      {
+        lifeAreaId: area.id,
+        title: `${label} habit`,
+        cadence: { kind: "per_week", times: 3 },
+        counting: "checkoff",
+        keyword: null,
+        active: true,
+      },
+      at,
+    );
+    await habits.addCheckoff(userId, habit.id, "2026-12-02" as LocalDate);
+    await new SupabasePeopleRepository(user.client).insert(
+      userId,
+      { lifeAreaId: area.id, name: `${label} person`, everyDays: 14, lastSeenOn: null },
+      at,
+    );
+    await new SupabaseChecklistRepository(user.client).insert(
+      userId,
+      { lifeAreaId: area.id, text: `${label} item`, done: false, sortOrder: 0 },
+      at,
+    );
+    await new SupabaseHiddenSuggestionRepository(user.client).add(userId, `${label}-key`);
+    return { user, userId, habit };
+  }
+
+  it("holds the five new collections for the user only; deletion leaves none of them", async () => {
+    const [a] = [await seedAreas("six-a"), await seedAreas("six-b")];
+    // The admin client bypasses RLS: the export must filter by owner itself.
+    const db = adminClient();
+    const result = await exportAccountData(
+      { kind: "user", userId: a.userId },
+      {
+        profiles: new SupabaseProfileRepository(a.user.client),
+        areas: new SupabaseLifeAreaRepository(a.user.client),
+        basics: new SupabaseBasicsRepository(a.user.client),
+        places: new SupabasePlaceRepository(a.user.client),
+        habits: new SupabaseHabitRepository(db),
+        people: new SupabasePeopleRepository(db),
+        checklist: new SupabaseChecklistRepository(db),
+        hidden: new SupabaseHiddenSuggestionRepository(db),
+        connections: new SupabaseConnectionRepository(a.user.client),
+        sources: new SupabaseCalendarSourceRepository(a.user.client),
+        items: new SupabaseSyncedItemRepository(a.user.client),
+        events: new SupabaseEventRepository(a.user.client),
+        imports: new SupabaseImportRepository(a.user.client),
+      },
+      InstantSchema.parse("2026-12-09T12:00:00.000Z"),
+    );
+
+    expect(result.habits).toMatchObject([
+      { title: "six-a habit", cadence: { kind: "per_week", times: 3 } },
+    ]);
+    expect(result.habitCheckoffs).toEqual([{ habitId: a.habit.id, date: "2026-12-02" }]);
+    expect(result.people).toMatchObject([{ name: "six-a person", everyDays: 14 }]);
+    expect(result.checklistItems).toMatchObject([{ text: "six-a item", done: false }]);
+    expect(result.hiddenSuggestions).toMatchObject([{ key: "six-a-key" }]);
+    expect(JSON.stringify(result)).not.toContain("six-b");
+
+    await new SupabaseAccountDeleter().deleteUser(a.userId);
+    const tables = [
+      "habits",
+      "habit_checkoffs",
+      "people",
+      "checklist_items",
+      "hidden_suggestions",
+    ] as const;
+    for (const table of tables) {
+      const { count, error } = await db
+        .from(table)
+        .select("*", { count: "exact", head: true })
+        .eq("owner_id", a.userId);
+      expect(error).toBeNull();
+      expect(count, table).toBe(0);
+    }
   });
 });

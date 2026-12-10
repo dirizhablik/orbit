@@ -51,3 +51,9 @@ test("an unknown settings section shows not-found content", async ({ page }) => 
   await page.goto("/settings/nope");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
 });
+
+test("an area that isn't yours shows not-found content", async ({ page }) => {
+  await signIn(page);
+  await page.goto(`/areas/${crypto.randomUUID()}`);
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+});

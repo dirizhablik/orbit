@@ -13,7 +13,15 @@ import {
   type Connection,
   type SyncedTaskDraft,
 } from "@/modules/integrations/domain";
-import { LifeAreaSchema, type LifeArea } from "@/modules/life-areas/domain";
+import { HabitSchema, type Habit } from "@/modules/habits/domain";
+import {
+  ChecklistItemSchema,
+  LifeAreaSchema,
+  PersonSchema,
+  type ChecklistItem,
+  type LifeArea,
+  type Person,
+} from "@/modules/life-areas/domain";
 import { UserProfileSchema, type UserProfile } from "@/modules/profile/domain";
 import {
   DomainError,
@@ -350,4 +358,56 @@ export function sealedFromRow(
     authTag: fromHex(row.auth_tag),
     keyVersion: row.key_version,
   };
+}
+
+type HabitRow = Database["public"]["Tables"]["habits"]["Row"];
+
+export function habitFromRow(row: HabitRow): Habit {
+  return parseRow(
+    "habits",
+    HabitSchema.safeParse({
+      id: row.id,
+      lifeAreaId: row.life_area_id,
+      title: row.title,
+      cadence:
+        row.cadence_kind === "per_week"
+          ? { kind: "per_week", times: row.cadence_n }
+          : { kind: "every_days", days: row.cadence_n },
+      counting: row.counting,
+      keyword: row.keyword,
+      active: row.active,
+      createdAt: instant(row.created_at),
+    }),
+  );
+}
+
+type PersonRow = Database["public"]["Tables"]["people"]["Row"];
+
+export function personFromRow(row: PersonRow): Person {
+  return parseRow(
+    "people",
+    PersonSchema.safeParse({
+      id: row.id,
+      lifeAreaId: row.life_area_id,
+      name: row.name,
+      everyDays: row.every_days,
+      lastSeenOn: row.last_seen_on,
+      createdAt: instant(row.created_at),
+    }),
+  );
+}
+
+type ChecklistRow = Database["public"]["Tables"]["checklist_items"]["Row"];
+
+export function checklistItemFromRow(row: ChecklistRow): ChecklistItem {
+  return parseRow(
+    "checklist_items",
+    ChecklistItemSchema.safeParse({
+      id: row.id,
+      lifeAreaId: row.life_area_id,
+      text: row.text,
+      done: row.done,
+      sortOrder: row.sort_order,
+    }),
+  );
 }

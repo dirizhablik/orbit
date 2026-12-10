@@ -3,6 +3,10 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
+import { SupabaseChecklistRepository } from "@/infrastructure/db/checklist-repository";
+import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
+import { SupabaseHiddenSuggestionRepository } from "@/infrastructure/db/hidden-suggestion-repository";
+import { SupabasePeopleRepository } from "@/infrastructure/db/people-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
@@ -424,6 +428,10 @@ describe("integration repositories", () => {
         areas: new SupabaseLifeAreaRepository(ctx.user.client),
         basics: new SupabaseBasicsRepository(ctx.user.client),
         places: new SupabasePlaceRepository(ctx.user.client),
+        habits: new SupabaseHabitRepository(ctx.user.client),
+        people: new SupabasePeopleRepository(ctx.user.client),
+        checklist: new SupabaseChecklistRepository(ctx.user.client),
+        hidden: new SupabaseHiddenSuggestionRepository(ctx.user.client),
         connections: ctx.connections,
         sources: ctx.sources,
         items: ctx.items,

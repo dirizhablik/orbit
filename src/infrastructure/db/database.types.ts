@@ -63,6 +63,26 @@ isOneToOne: false
       referencedColumns: ["owner_id","id"]
     }
                   ]
+                },"checklist_items": {
+                  Row: {
+                    "created_at": string,"done": boolean,"id": string,"life_area_id": string,"owner_id": string,"sort_order": number,"text": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"done"?: boolean,"id"?: string,"life_area_id": string,"owner_id": string,"sort_order": number,"text": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"done"?: boolean,"id"?: string,"life_area_id"?: string,"owner_id"?: string,"sort_order"?: number,"text"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "checklist_items_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    }
+                  ]
                 },"connection_secrets": {
                   Row: {
                     "auth_tag": string,"ciphertext": string,"connection_id": string,"iv": string,"key_version": number,"owner_id": string,"updated_at": string
@@ -129,6 +149,60 @@ isOneToOne: false
       referencedColumns: ["owner_id","id"]
     }
                   ]
+                },"habit_checkoffs": {
+                  Row: {
+                    "created_at": string,"date": string,"habit_id": string,"owner_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"date": string,"habit_id": string,"owner_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"date"?: string,"habit_id"?: string,"owner_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "habit_checkoffs_owner_id_habit_id_fkey"
+      columns: ["owner_id","habit_id"]
+isOneToOne: false
+      referencedRelation: "habits"
+      referencedColumns: ["owner_id","id"]
+    }
+                  ]
+                },"habits": {
+                  Row: {
+                    "active": boolean,"cadence_kind": string,"cadence_n": number,"counting": string,"created_at": string,"id": string,"keyword": string | null,"life_area_id": string,"owner_id": string,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"cadence_kind": string,"cadence_n": number,"counting": string,"created_at"?: string,"id"?: string,"keyword"?: string | null,"life_area_id": string,"owner_id": string,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "active"?: boolean,"cadence_kind"?: string,"cadence_n"?: number,"counting"?: string,"created_at"?: string,"id"?: string,"keyword"?: string | null,"life_area_id"?: string,"owner_id"?: string,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "habits_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    }
+                  ]
+                },"hidden_suggestions": {
+                  Row: {
+                    "created_at": string,"key": string,"owner_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"key": string,"owner_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"key"?: string,"owner_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"imports": {
                   Row: {
                     "calendar_external_id": string,"calendar_name": string,"calendar_source_id": string | null,"event_id": string | null,"external_id": string,"ical_uid": string | null,"id": string,"imported_at": string,"owner_id": string,"provider": string
@@ -182,6 +256,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"people": {
+                  Row: {
+                    "created_at": string,"every_days": number,"id": string,"last_seen_on": string | null,"life_area_id": string,"name": string,"owner_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"every_days": number,"id"?: string,"last_seen_on"?: string | null,"life_area_id": string,"name": string,"owner_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"every_days"?: number,"id"?: string,"last_seen_on"?: string | null,"life_area_id"?: string,"name"?: string,"owner_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "people_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    }
                   ]
                 },"place_walks": {
                   Row: {

@@ -6,12 +6,12 @@ or Google.
 
 ## Layout
 
-| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                                                                          |
-| ----------- | -------------------- | ------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions                                                                  |
-| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state, task lists; accessibility and interactions                                                       |
-| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                                                                                |
-| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check, repeating events, the repeat editor, tasks and the Inbox |
+| Suite       | Location             | Runner                         | Environment                | Scope                                                                                                                                                                                  |
+| ----------- | -------------------- | ------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit        | `tests/unit/**`      | Vitest                         | `node`                     | Domain logic, use cases with fakes, infrastructure helpers, route handlers and server actions                                                                                          |
+| Component   | `tests/component/**` | Vitest + React Testing Library | `jsdom`                    | Client components: tab navigation, account menu, empty state, task lists; accessibility and interactions                                                                               |
+| Integration | `tests/integration/` | Vitest                         | Local Supabase (Docker)    | Repositories, RLS policies, account export and deletion against a real database                                                                                                        |
+| End-to-end  | `tests/e2e/**`       | Playwright                     | `next build && next start` | Sign-in via Mailpit, auth flows, routing, accessibility, security headers, export auth, health check, repeating events, the repeat editor, tasks and the Inbox, Areas, Slipping and Me |
 
 Playwright runs two projects: **Desktop Chrome** and **Pixel 7** (mobile Chromium, with touch). Only
 Chromium is installed in CI, to keep it fast. Calendar drags (`drag.spec.ts`) use the mouse on
@@ -76,6 +76,30 @@ so the clock doesn't matter): a class 12:00-13:30 pushes Lunch after it with "Mo
 dragging an Orbit event onto dinner's time moves dinner (desktop only); Lunch Skipped with its
 Undo; "Leave ..., about 15 min" and "you'd be late" between two buildings; and a From Orbit fix
 that ends an event earlier, with Undo restoring it. No test calls the real OpenRouteService.
+
+Stage 6a (Areas, habits, Slipping and Me) adds suites at every level. Unit: habit cadences and
+their text (`habit.test.ts`), the history window's weeks, hours per area and time-of-day buckets
+(`insights-time.test.ts`, with the fall-back week in New York from a Tokyo browser and an event
+crossing midnight and the week boundary), habit occurrences (`insights-habits.test.ts`), people's
+whole-word name matches and last seen (`insights-people.test.ts`), the status templates
+(`insights-status.test.ts`), the "Track it?" suggestion (`insights-track.test.ts`), the patterns
+(`insights-patterns.test.ts`), Slipping and Me's summaries with archived areas and paused habits
+(`insights-summaries.test.ts`), and the use cases with fakes (`habits.test.ts`,
+`people-checklist.test.ts`, `track.test.ts`). Component: the area list and an area's page
+(`areas.test.tsx`), Today's Slipping list (`slipping.test.tsx`) and Me's charts with their text
+alternatives (`me.test.tsx`). Integration: the five new tables' RLS and deletion cascade
+(`areas-me-rls.test.ts`), the repositories (`habit-repository.test.ts`,
+`people-checklist-repository.test.ts`, `life-area-repository.test.ts`), the history read
+(`insights-history.test.ts`) and the account export holding all five, for the user only, with
+deletion leaving none of them (`account.test.ts`). End-to-end (`areas-me.spec.ts`, browser in Tokyo
+and profile in New York): add "Gym", 3 times a week, on an area page; with the habit backdated 10
+days by the service role it slips on Today, Plan books it with a "Scheduled: Gym, …" toast and its
+block, and Undo removes it (the test waits on the Undo's own request, the one naming the event); add,
+check and "Clear done" a checklist item across reloads; and, with events seeded in two areas last
+week and this week, Me's "This week" bars show both areas' hours, and axe finds nothing on `/areas`,
+an area page and `/me`. This week's events sit at fixed times from Monday 00:00 New York, so that test
+skips only while the week is under 2 hours old. A slot on a later day is checked through the
+service role, and Undo goes at once, before its toast hides.
 
 ## Commands
 

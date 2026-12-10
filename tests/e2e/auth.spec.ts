@@ -10,7 +10,7 @@ test("signs in with a magic link and sees the shell", async ({ page }) => {
   }
   await tabs.getByRole("link", { name: "Areas" }).click();
   await expect(page).toHaveURL("/areas");
-  await expect(page.getByText("School")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^School/ })).toBeVisible();
 });
 
 test("an expired link explains itself", async ({ page }) => {

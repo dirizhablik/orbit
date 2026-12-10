@@ -12,8 +12,15 @@ import type {
 import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
 import type { Task } from "@/modules/tasks/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
-import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
-import type { LifeArea } from "@/modules/life-areas/domain";
+import type {
+  ChecklistRepository,
+  LifeAreaRepository,
+  PeopleRepository,
+} from "@/modules/life-areas/application/life-area-repository";
+import type { ChecklistItem, LifeArea, Person } from "@/modules/life-areas/domain";
+import type { HabitRepository } from "@/modules/habits/application/ports";
+import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
+import type { HiddenSuggestionRepository } from "@/modules/insights/application/ports";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
 import type { UserProfile } from "../domain";
@@ -41,6 +48,12 @@ export interface AccountExport {
   noticeDismissals: Array<{ noticeId: string; date: LocalDate }>;
   /** What the student did with suggestions; never titles or other content. */
   suggestionLog: SuggestionLogRow[];
+  habits: Habit[];
+  habitCheckoffs: HabitCheckoff[];
+  people: Person[];
+  checklistItems: ChecklistItem[];
+  /** Keys of suggestions hidden for good; a key holds the normalized title: personal content. */
+  hiddenSuggestions: Array<{ key: string; createdAt: Instant }>;
 }
 
 export async function exportAccountData(
@@ -50,6 +63,10 @@ export async function exportAccountData(
     areas: LifeAreaRepository;
     basics: BasicsRepository;
     places: PlaceRepository;
+    habits: HabitRepository;
+    people: PeopleRepository;
+    checklist: ChecklistRepository;
+    hidden: HiddenSuggestionRepository;
   } & Pick<IntegrationDeps, "connections" | "sources" | "items" | "events" | "imports">,
   now: Instant,
 ): Promise<AccountExport> {
@@ -68,6 +85,11 @@ export async function exportAccountData(
     basicOverrides,
     noticeDismissals,
     suggestionLog,
+    habits,
+    habitCheckoffs,
+    people,
+    checklistItems,
+    hiddenSuggestions,
   ] = await Promise.all([
     deps.areas.list(userId),
     deps.connections.list(userId),
@@ -81,6 +103,11 @@ export async function exportAccountData(
     deps.basics.overrides.listAll(userId),
     deps.basics.dismissals.listAll(userId),
     deps.basics.log.listAll(userId),
+    deps.habits.list(userId),
+    deps.habits.listAllCheckoffs(userId),
+    deps.people.list(userId),
+    deps.checklist.list(userId),
+    deps.hidden.listAll(userId),
   ]);
   return {
     exportedAt: now,
@@ -101,6 +128,11 @@ export async function exportAccountData(
     basicOverrides,
     noticeDismissals,
     suggestionLog,
+    habits,
+    habitCheckoffs,
+    people,
+    checklistItems,
+    hiddenSuggestions,
   };
 }
 

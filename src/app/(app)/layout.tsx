@@ -84,7 +84,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (!(await isSignedIn())) redirect("/sign-in");
   const { timeZone, preferences } = await loadProfileOrSignIn();
   // After the profile: a deleted account redirects to sign-in instead of failing here.
-  const areas = await loadLifeAreas();
+  const areas = (await loadLifeAreas()).filter((a) => a.archivedAt === null);
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col lg:h-dvh">
       <a
