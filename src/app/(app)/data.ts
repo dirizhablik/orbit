@@ -24,7 +24,13 @@ import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
-import { getBasicsContext, getPlaces, getRoutine, notePlaces } from "@/modules/basics/application";
+import {
+  dismissedNotices,
+  getBasicsContext,
+  getPlaces,
+  getRoutine,
+  notePlaces,
+} from "@/modules/basics/application";
 import { pairsInUse } from "@/modules/basics/domain";
 import { addDays } from "@/modules/events/domain";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
@@ -179,6 +185,11 @@ export async function loadPlaces() {
 /** Routine, places, walks and the overrides on `[from, to)`, for Today and Week's live basics. */
 export async function loadBasicsContext(range: { from: LocalDate; to: LocalDate }) {
   return getBasicsContext(await getActor(), range, await deps());
+}
+
+/** The From Orbit notices dismissed on `date`. */
+export async function loadDismissedNotices(date: LocalDate) {
+  return dismissedNotices(await getActor(), date, await deps());
 }
 
 /** The Inbox with a suggested slot for each task; `asOf` as in loadCalendar. */

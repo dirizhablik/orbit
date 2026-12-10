@@ -71,8 +71,8 @@ export type Save = {
       /** Toast text; the default is "Event deleted". */
       text?: string;
     }
-  /** `item` is the new event, shown until the server has it. */
-  | { op: "create"; input: EventPatch; item: CalendarItem }
+  /** `item` is the new event, shown until the server has it; `text` toasts, "Event added" without. */
+  | { op: "create"; input: EventPatch; item: CalendarItem; text?: string }
   /**
    * `item` is the task's new block, shown like a create until the server has it; `replaces` is a
    * missed task's old block, hidden meanwhile.

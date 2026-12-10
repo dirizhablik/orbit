@@ -1,9 +1,18 @@
-import type { PlaceId, UserId } from "@/modules/shared/domain";
+import type { LifeAreaId, LocalDate, PlaceId, UserId } from "@/modules/shared/domain";
 import type { BasicOverride, Place, PlaceWalk, Routine } from "../domain";
-import type { LocalDate } from "@/modules/shared/domain";
 import type { MealName } from "../domain";
 
-/** Later stage-5 tasks add `dismissals` and `log` here. */
+/** One `suggestion_log` row: no title, place or notice text, ever. */
+export interface SuggestionLogRow {
+  kind: "meal_fix" | "snack" | "end_late";
+  lifeAreaId: LifeAreaId | null;
+  /** 0 = Sunday, in the profile zone, like `hour` and `date`. */
+  weekday: number;
+  hour: number;
+  date: LocalDate;
+  outcome: "accepted" | "dismissed";
+}
+
 export interface BasicsRepository {
   routine: {
     /** Null when the user has never saved one (callers fall back to defaults). */
@@ -16,6 +25,14 @@ export interface BasicsRepository {
     /** Insert or replace the one row for (date, meal). */
     set(userId: UserId, override: BasicOverride): Promise<void>;
     clear(userId: UserId, date: LocalDate, meal: MealName): Promise<void>;
+  };
+  dismissals: {
+    list(userId: UserId, date: LocalDate): Promise<string[]>;
+    /** Dismissing twice keeps the one row. */
+    add(userId: UserId, noticeId: string, date: LocalDate): Promise<void>;
+  };
+  log: {
+    add(userId: UserId, row: SuggestionLogRow): Promise<void>;
   };
 }
 

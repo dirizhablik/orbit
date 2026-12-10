@@ -47,6 +47,7 @@ import {
   ruleWeekStart,
   type CalendarDay,
   type CalendarItem,
+  type EventPatch,
   type Scope,
   type TimingInput,
   type Undo,
@@ -149,6 +150,8 @@ export interface Editor {
    * `text(scope)` is the success toast.
    */
   reschedule(item: CalendarItem, timing: TimingInput, text: (scope: Scope) => string): void;
+  /** Creates a one-off event without opening it: drawn at once, toasted with `text` and Undo. */
+  addEvent(input: Required<Omit<EventPatch, "rule">>, text: string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
@@ -547,6 +550,14 @@ export function EditorProvider({
           void run({ ...save(scope), id, failed: false });
         },
         cancel: () => dispatch({ type: "unhold", id }),
+      });
+    },
+    addEvent(input, text) {
+      start({
+        op: "create",
+        input,
+        item: withPatch(blankItem(`new:${++ids.current}`, input.timing), input),
+        text,
       });
     },
     withPending,

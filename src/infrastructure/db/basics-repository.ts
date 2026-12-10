@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BasicsRepository } from "@/modules/basics/application/ports";
+import type { BasicsRepository, SuggestionLogRow } from "@/modules/basics/application/ports";
 import {
   RoutineSchema,
   type BasicOverride,
@@ -76,6 +76,42 @@ export class SupabaseBasicsRepository implements BasicsRepository {
         .eq("date", date)
         .eq("meal", meal);
       if (error) throw new DomainError("storage_failed", `Override clear failed: ${error.code}`);
+    },
+  };
+
+  dismissals = {
+    list: async (userId: UserId, date: LocalDate): Promise<string[]> => {
+      const { data, error } = await this.db
+        .from("notice_dismissals")
+        .select("notice_id")
+        .eq("owner_id", userId)
+        .eq("date", date);
+      if (error) throw new DomainError("storage_failed", `Dismissal read failed: ${error.code}`);
+      return data.map((r) => r.notice_id);
+    },
+    add: async (userId: UserId, noticeId: string, date: LocalDate): Promise<void> => {
+      const { error } = await this.db
+        .from("notice_dismissals")
+        .upsert(
+          { owner_id: userId, notice_id: noticeId, date },
+          { onConflict: "owner_id,notice_id,date", ignoreDuplicates: true },
+        );
+      if (error) throw new DomainError("storage_failed", `Dismissal save failed: ${error.code}`);
+    },
+  };
+
+  log = {
+    add: async (userId: UserId, row: SuggestionLogRow): Promise<void> => {
+      const { error } = await this.db.from("suggestion_log").insert({
+        owner_id: userId,
+        kind: row.kind,
+        life_area_id: row.lifeAreaId,
+        weekday: row.weekday,
+        hour: row.hour,
+        date: row.date,
+        outcome: row.outcome,
+      });
+      if (error) throw new DomainError("storage_failed", `Suggestion log failed: ${error.code}`);
     },
   };
 }

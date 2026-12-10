@@ -143,6 +143,11 @@ export class FakeBasicsRepository implements BasicsRepository {
       );
     },
   };
+  dismissals = {
+    list: async () => [],
+    add: async () => {},
+  };
+  log = { add: async () => {} };
 }
 
 /** Only what the scheduling tests need: read-only places and walks. */

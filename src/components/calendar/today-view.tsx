@@ -23,6 +23,7 @@ import { DayNav } from "./day-nav";
 import { DayTimeline } from "./day-timeline";
 import { DueList } from "./due-list";
 import { formatDayTitle, formatDuration, type TimeFormat } from "./format";
+import { FromOrbit, type NoticeActions } from "./from-orbit";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
@@ -48,6 +49,7 @@ export function TodayView({
   timeFormat,
   windowNotes,
   basics: basicsContext,
+  notices,
 }: {
   date: LocalDate;
   today: LocalDate;
@@ -74,6 +76,8 @@ export function TodayView({
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
   /** loadBasicsContext for the shown day; without it, no basics are drawn. */
   basics?: BasicsContext;
+  /** The day's dismissed notice ids and the actions a notice tap calls; without it, no From Orbit. */
+  notices?: { dismissed: readonly string[]; actions: NoticeActions };
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
@@ -138,6 +142,20 @@ export function TodayView({
         <aside className="flex min-w-0 flex-col gap-6 lg:-mx-1 lg:min-h-0 lg:overflow-y-auto lg:px-1 lg:pt-14 lg:pb-6">
           <DropTargetContext.Provider value={dropTarget}>
             <SelectedEventPanel areaNames={areaNames} timeFormat={timeFormat} zone={zone} />
+            {notices && basicsContext && (
+              <FromOrbit
+                key={date} // a new day starts with no notices hidden and the pager at 1
+                date={date}
+                zone={zone}
+                timeFormat={timeFormat}
+                items={day.timed}
+                basics={basics}
+                context={basicsContext}
+                areas={areas}
+                dismissed={notices.dismissed}
+                actions={notices.actions}
+              />
+            )}
             <NotScheduledList
               tasks={tasks.needsTime}
               slots={tasks.slots}

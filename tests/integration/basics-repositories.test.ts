@@ -1,15 +1,21 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
+import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
+import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import {
+  dismissedNotices,
+  dismissNotice,
   eatMeal,
   getRoutine,
+  logSuggestion,
   moveMeal,
   saveRoutine,
   skipMeal,
   undoMeal,
 } from "@/modules/basics/application";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
-import type { UserId } from "@/modules/shared/domain";
+import { updateProfile } from "@/modules/profile/application/use-cases";
+import type { LocalDate, UserId } from "@/modules/shared/domain";
 import { adminClient, createTestUser } from "./helpers";
 
 const created: string[] = [];
@@ -89,5 +95,122 @@ describe("meal overrides", () => {
     await undoMeal(b.actor, { ...key, previous: null }, b.deps);
     expect(await list(a)).toEqual([{ ...key, skipped: true, movedMinute: null }]);
     expect(await list(b)).toEqual([]);
+  });
+});
+
+describe("notices", () => {
+  async function withNotices(label: string) {
+    const user = await createTestUser(label);
+    created.push(user.id);
+    return {
+      actor: { kind: "user" as const, userId: user.id as UserId },
+      client: user.client,
+      deps: {
+        basics: new SupabaseBasicsRepository(user.client),
+        areas: new SupabaseLifeAreaRepository(user.client),
+        profiles: new SupabaseProfileRepository(user.client),
+      },
+    };
+  }
+  const area = (owner_id: string) => ({
+    owner_id,
+    name: "School",
+    kind: "academics",
+    color: "#4f46e5",
+    weight: 5,
+    sort_order: 0,
+  });
+
+  it("a dismissal hides only that day's notice", async () => {
+    const a = await withNotices("nd-a");
+    const b = await withNotices("nd-b");
+    const id = "no_time:2026-12-09:lunch";
+    await dismissNotice(a.actor, { id, date: "2026-12-09" }, a.deps);
+    await dismissNotice(a.actor, { id, date: "2026-12-09" }, a.deps); // twice is fine
+    expect(await dismissedNotices(a.actor, "2026-12-09" as LocalDate, a.deps)).toEqual([id]);
+    expect(await dismissedNotices(a.actor, "2026-12-10" as LocalDate, a.deps)).toEqual([]);
+    expect(await dismissedNotices(b.actor, "2026-12-09" as LocalDate, b.deps)).toEqual([]);
+  });
+
+  it("logs kind, area, weekday, hour and date in the profile zone, and never a title", async () => {
+    const a = await withNotices("sl-a");
+    await updateProfile(a.actor, { timeZone: "America/New_York" }, a.deps);
+    const { data: made } = await a.client.from("life_areas").insert(area(a.actor.userId)).select();
+    const areaId = made![0]!.id;
+    // DST day: 07:30Z is 3:30am EDT, just after the 2am gap (a fixed EST offset would say 2am).
+    // 2026-03-09T03:30Z is Monday in UTC but still Sunday, 11:30pm, in New York.
+    await logSuggestion(
+      a.actor,
+      { kind: "snack", areaId, at: "2026-03-08T07:30:00.000Z", outcome: "accepted" },
+      a.deps,
+    );
+    await logSuggestion(
+      a.actor,
+      { kind: "end_late", areaId: null, at: "2026-03-09T03:30:00.000Z", outcome: "dismissed" },
+      a.deps,
+    );
+    const { data: rows, error } = await a.client
+      .from("suggestion_log")
+      .select("*")
+      .order("created_at");
+    expect(error).toBeNull();
+    expect(rows!.map((r) => Object.keys(r).sort())[0]).toEqual([
+      "created_at",
+      "date",
+      "hour",
+      "id",
+      "kind",
+      "life_area_id",
+      "outcome",
+      "owner_id",
+      "weekday",
+    ]);
+    expect(
+      rows!.map(({ kind, life_area_id, weekday, hour, date, outcome }) => ({
+        kind,
+        life_area_id,
+        weekday,
+        hour,
+        date,
+        outcome,
+      })),
+    ).toEqual([
+      {
+        kind: "snack",
+        life_area_id: areaId,
+        weekday: 0,
+        hour: 3,
+        date: "2026-03-08",
+        outcome: "accepted",
+      },
+      {
+        kind: "end_late",
+        life_area_id: null,
+        weekday: 0,
+        hour: 23,
+        date: "2026-03-08",
+        outcome: "dismissed",
+      },
+    ]);
+  });
+
+  it("refuses a log for another user's area", async () => {
+    const a = await withNotices("sl-b");
+    const b = await withNotices("sl-c");
+    const { data: made } = await b.client.from("life_areas").insert(area(b.actor.userId)).select();
+    await expect(
+      logSuggestion(
+        a.actor,
+        {
+          kind: "meal_fix",
+          areaId: made![0]!.id,
+          at: "2026-12-09T17:00:00.000Z",
+          outcome: "accepted",
+        },
+        a.deps,
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const { data: rows } = await a.client.from("suggestion_log").select("id");
+    expect(rows).toEqual([]);
   });
 });
