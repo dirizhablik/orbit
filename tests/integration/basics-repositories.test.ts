@@ -73,6 +73,14 @@ describe("meal overrides", () => {
     expect(await list(a)).toEqual([{ ...key, skipped: false, movedMinute: 805 }]);
   });
 
+  it("ate it on a skipped, moved meal clears the skip and keeps the move", async () => {
+    const a = await setup("ov-e");
+    await moveMeal(a.actor, { ...key, minute: 805 }, a.deps);
+    await skipMeal(a.actor, key, a.deps);
+    await eatMeal(a.actor, key, a.deps);
+    expect(await list(a)).toEqual([{ ...key, skipped: false, movedMinute: 805 }]);
+  });
+
   it("does not let another user clear or restore over someone's override", async () => {
     const a = await setup("ov-c");
     const b = await setup("ov-d");

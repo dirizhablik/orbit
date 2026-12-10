@@ -42,6 +42,15 @@ describe("meal changes", () => {
     expect(rows()).toEqual([{ ...key, skipped: true, movedMinute: null }]);
   });
 
+  it("eat on a skipped, moved meal clears the skip and keeps the move; undo skips again", async () => {
+    await moveMeal(actor, { ...key, minute: 800 }, deps);
+    await skipMeal(actor, key, deps);
+    const { undo } = await eatMeal(actor, key, deps);
+    expect(rows()).toEqual([{ ...key, skipped: false, movedMinute: 800 }]);
+    await undoMeal(actor, undo, deps);
+    expect(rows()).toEqual([{ ...key, skipped: true, movedMinute: 800 }]);
+  });
+
   it("reset clears the move; a skipped meal stays skipped", async () => {
     await moveMeal(actor, { ...key, minute: 800 }, deps);
     await resetMeal(actor, key, deps);

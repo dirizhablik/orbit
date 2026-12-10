@@ -86,7 +86,7 @@ export async function skipMeal(actor: Actor | null, input: unknown, deps: Deps) 
   return change(actor, parse(Key, input), { action: "skip" }, deps);
 }
 
-/** "Ate it" clears the row; it stores no time. */
+/** "Ate it" only clears a skip and stores no time; a moved time stays. */
 export async function eatMeal(actor: Actor | null, input: unknown, deps: Deps) {
   requireActor(actor);
   return change(actor, parse(Key, input), { action: "eat" }, deps);

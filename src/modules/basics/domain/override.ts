@@ -16,16 +16,18 @@ type Row = Pick<BasicOverride, "skipped" | "movedMinute">;
 
 /**
  * The override after `change`; null when nothing is left to store. Skip keeps a moved minute, move
- * keeps a skip, "Ate it" clears the row, and "Back to Orbit's time" keeps only a skip.
+ * keeps a skip, "Ate it" clears only a skip (eaten at the time the student gave it), and "Back to
+ * Orbit's time" keeps only a skip.
  */
 export function overrideAfter(previous: Row | null, change: MealChange): Row | null {
+  const moved = previous?.movedMinute ?? null;
   const row =
     change.action === "skip"
-      ? { skipped: true, movedMinute: previous?.movedMinute ?? null }
+      ? { skipped: true, movedMinute: moved }
       : change.action === "move"
         ? { skipped: previous?.skipped ?? false, movedMinute: change.minute }
-        : change.action === "reset" && previous?.skipped
-          ? { skipped: true, movedMinute: null }
-          : null;
+        : change.action === "eat"
+          ? { skipped: false, movedMinute: moved }
+          : { skipped: previous?.skipped ?? false, movedMinute: null };
   return row && (row.skipped || row.movedMinute !== null) ? row : null;
 }

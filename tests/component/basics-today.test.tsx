@@ -328,6 +328,15 @@ describe("The meal card", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Lunch eaten");
   });
 
+  it("Ate it on a moved, skipped lunch keeps it at the time the student gave it", () => {
+    const both: BasicOverride = { date: DATE, meal: "lunch", skipped: true, movedMinute: 795 };
+    renderToday([], ctx({ overrides: [both] }));
+    fireEvent.click(mealButton("Lunch"));
+    fireEvent.click(screen.getByRole("button", { name: "Ate it" }));
+    expect(meal("lunch")?.querySelector(".line-through")).toBeNull();
+    expect(top(meal("lunch"))).toBe("315px"); // still 1:15pm
+  });
+
   it("a basic has no resize handle, no delete and no event card", () => {
     renderToday([]);
     expect(meal("lunch")?.querySelector("[data-resize-handle]")).toBeNull();
