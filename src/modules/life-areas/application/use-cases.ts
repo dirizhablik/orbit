@@ -36,8 +36,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 async function requireOwnedArea(actor: Actor | null, id: LifeAreaId, deps: Deps) {
   const { userId } = requireActor(actor);
   const area = (await deps.areas.list(userId)).find((a) => a.id === id) ?? null;
-  requireOwned(actor, area);
-  return userId;
+  return { userId, area: requireOwned(actor, area) };
 }
 
 export async function createLifeArea(
@@ -59,7 +58,7 @@ export async function updateLifeArea(
   deps: Deps,
 ): Promise<void> {
   const { id, ...fields } = parse(UpdateInput, input);
-  const userId = await requireOwnedArea(actor, id, deps);
+  const { userId } = await requireOwnedArea(actor, id, deps);
   await deps.areas.update(userId, id, fields);
 }
 
@@ -70,6 +69,7 @@ export async function archiveLifeArea(
   now: Instant,
 ): Promise<void> {
   const { id } = parse(Id, input);
-  const userId = await requireOwnedArea(actor, id, deps);
+  const { userId, area } = await requireOwnedArea(actor, id, deps);
+  if (area.archivedAt !== null) return; // already archived: keep the first time
   await deps.areas.archive(userId, id, now);
 }

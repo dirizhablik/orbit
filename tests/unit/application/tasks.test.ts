@@ -204,7 +204,7 @@ describe("undoTask", () => {
     expect(stored()?.title).toBe("Draft essay");
   });
 
-  it("refuses another user's area in a patch or restore Undo, cannot reach an archived one", async () => {
+  it("refuses another user's area in a patch or restore Undo, allows an archived one", async () => {
     seed();
     const patch = { kind: "task_patch", taskId: MINE, fields: { lifeAreaId: OTHER.id } };
     expect(await code(undoTask(actor, patch, deps))).toBe("validation_failed");
@@ -222,9 +222,7 @@ describe("undoTask", () => {
       "validation_failed",
     );
     const own = { kind: "task_patch", taskId: MINE, fields: { lifeAreaId: ARCHIVED.id } };
-    // list() hides archived areas (as the real repository does), so checkArea's allowArchived
-    // branch is unreachable today: an Undo cannot bring an archived area back.
-    expect(await code(undoTask(actor, own, deps))).toBe("validation_failed");
+    expect(await code(undoTask(actor, own, deps))).toBeNull();
   });
 
   it("refuses restoring an id that exists, as validation_failed", async () => {

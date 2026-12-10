@@ -37,7 +37,9 @@ describe("manage areas under RLS", () => {
       { name: "Yard", color: AREA_PALETTE[4] },
     ]);
     await archiveLifeArea(actor, { id: made.id }, { areas }, now());
-    expect(await areas.list(user.id as UserId)).toEqual([]);
+    const [listed] = await areas.list(user.id as UserId);
+    expect(listed).toMatchObject({ id: made.id });
+    expect(listed!.archivedAt).not.toBeNull();
   });
 
   it("another user cannot update or archive my area", async () => {

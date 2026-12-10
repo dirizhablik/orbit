@@ -9,7 +9,7 @@ export const instant = false;
 
 export default async function AreasPage() {
   await connection(); // auth reads the clock; a prefetch must not try to prerender it
-  const areas = await loadLifeAreas();
+  const areas = (await loadLifeAreas()).filter((a) => a.archivedAt === null);
   return (
     <>
       <PageHeader title="Areas" />

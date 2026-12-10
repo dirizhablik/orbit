@@ -15,7 +15,6 @@ export class SupabaseLifeAreaRepository implements LifeAreaRepository {
       .from("life_areas")
       .select("*")
       .eq("owner_id", ownerId)
-      .is("archived_at", null)
       .order("sort_order");
     if (error) throw new DomainError("storage_failed", `Life area read failed: ${error.code}`);
     return data.map(lifeAreaFromRow);

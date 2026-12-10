@@ -50,7 +50,7 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
   rows: LifeArea[] = [];
 
   async list(ownerId: UserId): Promise<LifeArea[]> {
-    return this.rows.filter((a) => a.ownerId === ownerId && a.archivedAt === null);
+    return this.rows.filter((a) => a.ownerId === ownerId);
   }
 
   async insertMany(

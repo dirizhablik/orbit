@@ -2,7 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { LifeArea } from "@/modules/life-areas/domain";
 
-const AREAS = [{ id: "a1", name: "Health" }] as unknown as LifeArea[];
+const AREAS = [{ id: "a1", name: "Health", archivedAt: null }] as unknown as LifeArea[];
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ connection: async () => {} }));

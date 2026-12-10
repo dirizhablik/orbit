@@ -112,7 +112,7 @@ export async function setCalendarSources(
 
   const [sources, areas] = await Promise.all([deps.sources.list(userId), deps.areas.list(userId)]);
   const owned = new Map(sources.map((s) => [s.id as string, s]));
-  const areaIds = new Set(areas.map((a) => a.id as string));
+  const areaIds = new Set(areas.filter((a) => a.archivedAt === null).map((a) => a.id as string));
   // Check every choice before writing any, so a bad one changes nothing.
   for (const choice of parsed.data) {
     const areaOk = choice.defaultLifeAreaId === null || areaIds.has(choice.defaultLifeAreaId);
