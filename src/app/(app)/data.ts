@@ -19,6 +19,7 @@ import { SupabaseImportRepository } from "@/infrastructure/db/import-repository"
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { SupabaseTaskRepository } from "@/infrastructure/db/task-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
+import { logger } from "@/infrastructure/logging/server-logger";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
@@ -139,7 +140,14 @@ export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, no
   const [actor, d] = [await getActor(), await deps()];
   const asOf = Date.now();
   const view = await getCalendar(actor, range, now, d);
-  await notePlaces(requireActor(actor).userId, view.days, d);
+  try {
+    await notePlaces(requireActor(actor).userId, view.days, d);
+  } catch (error) {
+    // Remembering places must never take the calendar down; log the code only.
+    logger().warn("places.note_failed", {
+      code: error instanceof DomainError ? error.code : "unexpected",
+    });
+  }
   return { ...view, asOf };
 }
 

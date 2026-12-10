@@ -99,12 +99,27 @@ export class SupabasePlaceRepository implements PlaceRepository {
     source: PlaceWalk["source"],
   ): Promise<void> {
     const [place_a, place_b] = a < b ? [a, b] : [b, a];
-    const { error } = await this.db
-      .from("place_walks")
-      .upsert(
-        { owner_id: userId, place_a, place_b, minutes, source },
-        { onConflict: "owner_id,place_a,place_b" },
-      );
+    const row = { owner_id: userId, place_a, place_b, minutes, source };
+    const table = this.db.from("place_walks");
+    // A map service never replaces the student's own number: add the row if missing, then
+    // refresh it only while it is still a map row.
+    const { error } =
+      source === "you"
+        ? await table.upsert(row, { onConflict: "owner_id,place_a,place_b" })
+        : await table.upsert(row, {
+            onConflict: "owner_id,place_a,place_b",
+            ignoreDuplicates: true,
+          });
+    if (!error && source === "maps") {
+      const { error: e2 } = await this.db
+        .from("place_walks")
+        .update({ minutes })
+        .eq("owner_id", userId)
+        .eq("place_a", place_a)
+        .eq("place_b", place_b)
+        .eq("source", "maps");
+      if (e2) this.fail("walk save", e2);
+    }
     if (error) this.fail("walk save", error);
   }
 

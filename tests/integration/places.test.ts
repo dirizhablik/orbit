@@ -102,6 +102,25 @@ describe("walks", () => {
   });
 });
 
+describe("walks from a map service", () => {
+  it("never overwrite the student's own minutes", async () => {
+    const a = await setup("pl-h");
+    await notePlaces(a.userId, [day(item("Alpha", 9), item("Beta", 10))], a.deps);
+    const [p, q] = await a.deps.places.list(a.userId);
+    await a.deps.places.setWalk(a.userId, p!.id, q!.id, 5, "you");
+    await a.deps.places.setWalk(a.userId, p!.id, q!.id, 9, "maps");
+    expect((await a.deps.places.walks(a.userId))[0]).toMatchObject({ minutes: 5, source: "you" });
+  });
+});
+
+describe("long locations", () => {
+  it("are skipped instead of failing the write", async () => {
+    const a = await setup("pl-i");
+    await notePlaces(a.userId, [day(item("x".repeat(250), 9), item("Alpha", 10))], a.deps);
+    expect((await a.deps.places.list(a.userId)).map((p) => p.key)).toEqual(["alpha"]);
+  });
+});
+
 describe("ownership", () => {
   it("never lists another user's places", async () => {
     const a = await setup("pl-f");

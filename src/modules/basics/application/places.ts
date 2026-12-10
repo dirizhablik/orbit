@@ -23,7 +23,9 @@ export async function notePlaces(
     for (const item of day.timed) {
       if (!item.busy || item.timing.kind !== "timed") continue;
       const key = placeKey(item.location);
-      if (key !== null && !found.has(key)) found.set(key, displayName(item.location!, key));
+      // The column holds 200 characters; a longer key is junk, and cutting it could merge two places.
+      if (key !== null && key.length <= 200 && !found.has(key))
+        found.set(key, displayName(item.location!, key));
     }
   }
   if (found.size === 0) return;
