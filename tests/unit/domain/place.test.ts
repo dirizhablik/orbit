@@ -9,6 +9,16 @@ describe("placeKey", () => {
     ["Snell Library 2F", "snell library"],
     ["Dojang", "dojang"],
     ["  Studio  B. ", "studio b"],
+    ["Building 4", "building 4"],
+    ["Building 7", "building 7"],
+    ["360 Huntington Ave, Boston", "360 huntington ave"],
+    ["Room 310, Richards Hall", "richards hall"],
+    ["Snell Library, 360 Huntington Ave, Boston, MA", "snell library"],
+    ["ISEC 102", "isec"],
+    ["West Village H 108", "west village h"],
+    ["Curry Student Center Ballroom", "curry student center ballroom"],
+    ["Marino Center", "marino center"],
+    ["Studio 54", "studio 54"],
   ])("%j -> %j", (input, key) => {
     expect(placeKey(input)).toBe(key);
   });
@@ -24,6 +34,8 @@ describe("placeKey", () => {
     "online",
     "Room 310",
     "#4",
+    "310",
+    "Zoom Room 4",
     null,
   ])("%j -> null", (input) => {
     expect(placeKey(input)).toBeNull();
