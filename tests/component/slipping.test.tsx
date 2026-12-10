@@ -97,6 +97,35 @@ describe("Slipping", () => {
     expect(screen.getByText("12 days")).toBeTruthy();
   });
 
+  it("renders two rows most overdue first, and 1 day for a single day", () => {
+    setup([row({ title: "Gym", days: 12 }), row({ id: "slip:habit:h2", title: "Read", days: 1 })]);
+    const items = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items[0]).toContain("Gym");
+    expect(items[0]).toContain("12 days");
+    expect(items[1]).toContain("Read");
+    expect(items[1]).toContain("1 day");
+    expect(items[1]).not.toContain("1 days");
+  });
+
+  it("plans a person row in the person's area", async () => {
+    const PERSON_AREA = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const { editorActions } = setup([
+      row({ id: "slip:person:p1", title: "See Sam", areaId: PERSON_AREA as never }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^Plan / }));
+    await act(() => Promise.resolve());
+    expect(editorActions.create).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "See Sam", lifeAreaId: PERSON_AREA }),
+    );
+  });
+
+  it("hiding one row leaves the other", () => {
+    setup([row({}), row({ id: "slip:habit:h2", title: "Read" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Hide Gym for today" }));
+    expect(screen.queryByText("Gym")).toBeNull();
+    expect(screen.getByText("Read")).toBeTruthy();
+  });
+
   it("plans the slot: books the event, toasts, logs without a title, hides the row", async () => {
     const { editorActions, log } = setup([row({})]);
     fireEvent.click(screen.getByRole("button", { name: /^Plan / }));

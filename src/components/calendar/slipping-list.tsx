@@ -98,7 +98,7 @@ export function SlippingList({
 
   return (
     <section aria-labelledby={headingId}>
-      <h2 id={headingId} className="mb-1.5 text-[13px] font-semibold text-muted-foreground">
+      <h2 id={headingId} className="mb-2.5 text-[13px] font-semibold text-muted-foreground">
         Slipping
       </h2>
       <ul>
@@ -118,7 +118,7 @@ export function SlippingList({
               <span className="truncate">{row.title}</span>
             </span>
             <span className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
-              {row.days} days
+              {row.days === 1 ? "1 day" : `${row.days} days`}
               <button
                 type="button"
                 aria-label={`Hide ${row.title} for today`}
