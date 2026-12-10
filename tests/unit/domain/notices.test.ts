@@ -282,6 +282,17 @@ describe("noticesFor: late walks and late work", () => {
     });
   });
 
+  it("offers to end an Orbit task block at the cutoff too", () => {
+    const block = study({
+      key: "event:block",
+      task: { id: "t1" as never, done: false, blockStart: at("21:00"), missed: false },
+    });
+    expect(run([block])[0]?.fix).toMatchObject({
+      label: "End it at 10pm",
+      action: { kind: "end_event", itemKey: "event:block", end: at("22:00") },
+    });
+  });
+
   it("offers no fix for a synced item, a cutoff already past, or a non-heavy area", () => {
     expect(run([study({ origin: imported })])[0]?.fix).toBeNull();
     expect(run([study()], { now: "22:30" })[0]?.fix).toBeNull();

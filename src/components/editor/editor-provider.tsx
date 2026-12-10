@@ -146,10 +146,16 @@ export interface Editor {
   closeForDrag(): boolean;
   remove(): void;
   /**
-   * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats);
-   * `text(scope)` is the success toast.
+   * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats, unless
+   * `scope` is given); `text(scope)` is the success toast. True when a save started: false when
+   * something blocked it, or while it waits for the scope answer.
    */
-  reschedule(item: CalendarItem, timing: TimingInput, text: (scope: Scope) => string): void;
+  reschedule(
+    item: CalendarItem,
+    timing: TimingInput,
+    text: (scope: Scope) => string,
+    scope?: Scope,
+  ): boolean;
   /** Creates a one-off event without opening it: drawn at once, toasted with `text` and Undo. */
   addEvent(input: Required<Omit<EventPatch, "rule">>, text: string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
@@ -519,13 +525,13 @@ export function EditorProvider({
         });
       });
     },
-    reschedule(item, timing, text) {
-      if (asking.current) return;
+    reschedule(item, timing, text, forced) {
+      if (asking.current) return false;
       closeAndSave();
       // A safety net: drags don't start while the card asks (closeForDrag), so no move gets here.
-      if (asking.current) return;
+      if (asking.current) return false;
       const ref = item.ref;
-      if (!ref) return;
+      if (!ref) return false;
       const save = (scope?: Scope): NewSave => ({
         op: "update",
         input: scope
@@ -534,7 +540,10 @@ export function EditorProvider({
         item,
         text: text(scope ?? "this"),
       });
-      if (item.repeat === null) return start(save());
+      if (item.repeat === null || forced) {
+        start(save(item.repeat === null ? undefined : forced));
+        return true;
+      }
       // Drawn at its new place (FLIP slides to it) until the answer; Cancel slides it back.
       const id = ++ids.current;
       dispatch({ type: "hold", save: { ...save(), id, failed: false } });
@@ -551,6 +560,7 @@ export function EditorProvider({
         },
         cancel: () => dispatch({ type: "unhold", id }),
       });
+      return false;
     },
     addEvent(input, text) {
       start({

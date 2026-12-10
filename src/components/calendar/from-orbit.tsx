@@ -99,14 +99,20 @@ export function FromOrbit({
       const item = items.find((i) => i.key === fix.itemKey);
       if (!item || item.timing.kind !== "timed") return;
       const timing = { kind: "timed" as const, start: item.timing.start, end: fix.end };
-      editor.reschedule(item, timing, (scope) =>
-        dropText(
-          { kind: "resize", title: item.title, timing, newDay: null, overlap: null },
-          zone,
-          timeFormat,
-          scope,
-        ),
+      // One occurrence only, never the series; the live day then clears the notice.
+      const started = editor.reschedule(
+        item,
+        timing,
+        (scope) =>
+          dropText(
+            { kind: "resize", title: item.title, timing, newDay: null, overlap: null },
+            zone,
+            timeFormat,
+            scope,
+          ),
+        "this",
       );
+      if (!started) return;
     } else {
       const end = canonicalInstant(Date.parse(fix.start) + SNACK_MS);
       editor.addEvent(
@@ -121,8 +127,10 @@ export function FromOrbit({
         },
         `Snack added at ${formatClock(fix.start, zone, timeFormat)}`,
       );
+      // A 15-minute snack doesn't change what the rule sees: without this the notice would offer
+      // another snack after a reload. Stored like "Not now", but logged only as accepted.
+      void actions.dismiss({ id: n.id, date }).catch(() => {});
     }
-    // The fix answers it; a skipped meal would otherwise offer the next snack slot.
     hide(n.id, true);
     log(n, "accepted");
   }

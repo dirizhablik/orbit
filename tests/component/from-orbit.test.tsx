@@ -184,11 +184,47 @@ describe("From Orbit on Today", () => {
     expect(actions.undo).toHaveBeenCalledWith({ kind: "patch", eventId: ID_1, fields: {} });
   });
 
+  it("on a repeating Orbit event the fix changes only that occurrence, with no scope question", async () => {
+    const occurrence = { kind: "occurrence", seriesId: ID_1, originalStart: ny("11:00") } as const;
+    const weekly = {
+      ...LAB,
+      key: `event:${ID_1}:${ny("11:00")}`,
+      ref: occurrence as never,
+      repeat: "Weekly on Tuesday",
+    };
+    const { actions, log } = renderToday([weekly]);
+    fireEvent.click(
+      within(panel()).getByRole("button", { name: "End Lab at 2:30pm, eat at 2:30pm" }),
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(actions.update).toHaveBeenCalledWith({
+      target: occurrence,
+      patch: { timing: { kind: "timed", start: ny("11:00"), end: ny("14:30") } },
+      scope: "this",
+    });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ outcome: "accepted" }));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Lab now ends at 2:30pm");
+  });
+
+  it("a fix the editor can't start logs nothing and the notice stays", () => {
+    const { actions, log } = renderToday([{ ...LAB, ref: null }]);
+    fireEvent.click(
+      within(panel()).getByRole("button", { name: "End Lab at 2:30pm, eat at 2:30pm" }),
+    );
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+    expect(within(panel()).getByText("There's no time for lunch today")).toBeInTheDocument();
+  });
+
   it("add_snack adds a 15-minute Snack event at the fix time, with Undo", async () => {
     const skipped = ctx({
       overrides: [{ date: DATE, meal: "lunch", skipped: true, movedMinute: null }],
     });
-    const { actions, log } = renderToday([event(ID_2, "Seminar", "14:00", "16:00")], skipped);
+    const { actions, log, dismiss } = renderToday(
+      [event(ID_2, "Seminar", "14:00", "16:00")],
+      skipped,
+    );
     expect(within(panel()).getByText("You skipped lunch")).toBeInTheDocument();
     fireEvent.click(within(panel()).getByRole("button", { name: "Add a snack at 1:45pm" }));
     expect(actions.create).toHaveBeenCalledWith({
@@ -206,6 +242,10 @@ describe("From Orbit on Today", () => {
       at: ny("13:45"),
       outcome: "accepted",
     });
+    expect(log).toHaveBeenCalledTimes(1); // stored as dismissed for the day, but not logged so
+    // The snack doesn't change what the rule sees, so the notice is stored as gone for the day.
+    expect(dismiss).toHaveBeenCalledWith({ id: `skipped:${DATE}:lunch`, date: DATE });
+    expect(screen.queryByText("You skipped lunch")).not.toBeInTheDocument();
     // Drawn at once, before the server answers.
     expect(screen.getByRole("button", { name: /^Snack,/ })).toBeInTheDocument();
     await settle();
