@@ -21,6 +21,7 @@ import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
 import { useEmptyTime } from "./slot";
 import { useFlip } from "./use-flip";
+import { useNow } from "./use-now";
 import { useDragGesture } from "./use-drag-gesture";
 
 const PX_PER_MINUTE = 1;
@@ -72,8 +73,12 @@ export function DayTimeline({
   // Basics re-plan without the day changing (a meal moved or skipped): they glide too.
   const shown = useMemo(() => [day, basics], [day, basics]);
   useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE);
+  // As the Now strip: a walk's note shows until the walk starts, by the live clock.
+  const now = useNow();
   const leaves = new Map(
-    basics.flatMap((b) => (b.kind === "walk" && b.before && !b.past ? [[b.before, b]] : [])),
+    basics.flatMap((b) =>
+      b.kind === "walk" && b.before && Date.parse(b.start) > now ? [[b.before, b]] : [],
+    ),
   );
   // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
   const shownStart = useRef(start);
@@ -171,6 +176,7 @@ export function DayTimeline({
           timeFormat={timeFormat}
           gesture={gesture}
           dragStore={dragStore}
+          timed={blocks}
         />
         <DraftBlock
           date={day.date}

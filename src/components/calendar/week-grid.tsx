@@ -162,6 +162,7 @@ export function WeekGrid({
                 timeFormat={timeFormat}
                 gesture={gesture}
                 dragStore={dragStore}
+                timed={blocks}
                 compact
               />
               <DraftBlock

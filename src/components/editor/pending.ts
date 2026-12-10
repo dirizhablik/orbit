@@ -208,12 +208,20 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         }),
       };
     }
-    case "fail":
+    case "fail": {
+      // A meal change with a newer one of the same meal already started: Retry would write the
+      // older time over it, so it's dropped.
+      const failed = saves.find((s) => s.id === event.id);
+      const covered =
+        failed?.op === "meal" &&
+        saves.some((s) => s.id > failed.id && s.op === "meal" && keyOf(s) === keyOf(failed));
+      if (covered) return { ...state, saves: saves.filter((s) => s.id !== event.id) };
       return {
         ...state,
         saves: saves.map((s) => (s.id === event.id ? { ...s, failed: true } : s)),
         done: null,
       };
+    }
     case "undoFailed":
       return {
         ...state,

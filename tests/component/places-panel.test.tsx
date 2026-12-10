@@ -89,6 +89,30 @@ describe("PlacesPanel", () => {
     expect(setHomeAction).toHaveBeenCalledWith({ name: "My flat", address: "2 High St" });
   });
 
+  it("sets Home from a name alone, with the address left empty", async () => {
+    const user = userEvent.setup();
+    render(<PlacesPanel places={[]} walks={[]} pairs={[]} />);
+    await user.type(screen.getByLabelText("Home name"), "Dorm");
+    await user.click(screen.getByRole("button", { name: "Set Home" }));
+    expect(setHomeAction).toHaveBeenCalledWith({ name: "Dorm", address: "" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+  });
+
+  it("puts a name or minutes back when their save fails", async () => {
+    renamePlaceAction.mockResolvedValueOnce({ ok: false } as never);
+    setWalkMinutesAction.mockResolvedValueOnce({ ok: false } as never);
+    render(<PlacesPanel places={places} walks={walks} pairs={pairs} />);
+    const name = screen.getByLabelText("Name of Alpha");
+    fireEvent.change(name, { target: { value: "Alpha Hall" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(name).toHaveValue("Alpha"));
+    expect(screen.getByRole("status")).toHaveTextContent("Check your entries and try again.");
+    const minutes = screen.getByLabelText("Alpha to Beta");
+    fireEvent.change(minutes, { target: { value: "9" } });
+    fireEvent.blur(minutes);
+    await waitFor(() => expect(minutes).toHaveValue(15));
+  });
+
   it("credits the map service only when some minutes are from maps", () => {
     const credit = "Walking times © openrouteservice.org, map data © OpenStreetMap contributors";
     const { unmount } = render(<PlacesPanel places={places} walks={walks} pairs={pairs} />);

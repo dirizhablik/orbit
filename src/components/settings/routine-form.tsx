@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { saveRoutineAction } from "@/app/(app)/settings/routine-action";
 import type { Routine } from "@/modules/basics/domain";
 
@@ -37,10 +37,17 @@ const timeInput =
 export function RoutineForm({ routine }: { routine: Routine }) {
   const [value, setValue] = useState(routine);
   const [notice, setNotice] = useState("");
+  // The last routine the server took, and the newest save: only its answer sets the fields.
+  const saved = useRef(routine);
+  const latest = useRef(0);
 
   async function change(next: Routine) {
     setValue(next);
+    const id = ++latest.current;
     const result = await saveRoutineAction(next);
+    if (result.ok) saved.current = next;
+    if (id !== latest.current) return;
+    if (!result.ok) setValue(saved.current); // a failed save leaves nothing unsaved on screen
     setNotice(result.ok ? "Saved" : "Check your entries and try again.");
   }
 

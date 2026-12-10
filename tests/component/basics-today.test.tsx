@@ -113,16 +113,16 @@ function fakeActions() {
 }
 
 /** Today at `now` (a New York wall time), 1 px a minute; the scroller spans y 0 to 2000. */
-function renderToday(items: CalendarItem[], basics = ctx(), now = "08:00") {
+function renderToday(items: CalendarItem[], basics = ctx(), now = "08:00", date: LocalDate = DATE) {
   const actions = fakeActions();
   const tree = (timed: CalendarItem[]) => (
     <EditorProvider actions={actions}>
       <TodayView
-        date={DATE}
-        today={DATE}
-        now={Date.parse(ny(now))}
-        day={{ date: DATE, allDay: [], timed, due: [] }}
-        nextDay={{ date: addDays(DATE, 1), allDay: [], timed: [], due: [] }}
+        date={date}
+        today={date}
+        now={Date.parse(ny(now, date))}
+        day={{ date, allDay: [], timed, due: [] }}
+        nextDay={{ date: addDays(date, 1), allDay: [], timed: [], due: [] }}
         dueDays={[]}
         showDue={false}
         tasks={{ needsTime: [], slots: {}, canvas: [], asOf: 0 }}
@@ -206,6 +206,15 @@ describe("Meals on Today", () => {
     expect(top(wind)).toBe("900px"); // 11pm to midnight
   });
 
+  it("Review Focus 1: on the spring-forward day, browser in Tokyo and profile in New York, lunch sits at 12:30pm New York time", () => {
+    // process.env.TZ is Asia/Tokyo for this file (first line), set before any Date use.
+    const sunday = "2026-03-08" as LocalDate; // New York springs forward at 2am
+    renderToday([], ctx(), "08:00", sunday);
+    const lunch = document.querySelector<HTMLElement>(`[data-basic="${sunday}:lunch"]`);
+    expect(top(lunch)).toBe("270px"); // 12:30pm on a timeline from 8am
+    expect(within(lunch!).getByRole("button")).toHaveAccessibleName("Lunch, 12:30pm, until 1pm");
+  });
+
   it("starts the timeline at the earliest basic: breakfast at 7am", () => {
     renderToday(
       [],
@@ -254,6 +263,16 @@ describe("Meals on Today", () => {
     expect(meal("breakfast")).not.toBeNull();
   });
 
+  it("a free event under lunch stays tappable: lunch draws narrow on the right, the event opens", () => {
+    renderToday([{ ...event(ID_1, "Office hours", "12:30", "13:00"), busy: false }]);
+    expect(top(meal("lunch"))).toBe("270px"); // free time: lunch stays at 12:30
+    expect(meal("lunch")).toHaveClass("left-1/2");
+    expect(meal("lunch")).not.toHaveClass("inset-x-0");
+    expect(meal("dinner")).toHaveClass("inset-x-0"); // nothing under dinner: full width
+    fireEvent.click(block("Office hours"));
+    expect(within(screen.getByRole("dialog")).getByLabelText("Title")).toHaveValue("Office hours");
+  });
+
   it("a late dinner reads Late dinner, after Rehearsal", () => {
     renderToday([event(ID_1, "Rehearsal", "17:00", "21:00")]);
     expect(meal("dinner")).toHaveTextContent("Late dinner, after Rehearsal");
@@ -279,6 +298,20 @@ describe("Leave times", () => {
     expect(block("Algebra")).toHaveTextContent("Leave 8:45am, about 15 min");
     expect(block("Study group")).toHaveTextContent("Leave 9:50am, you'd be late");
     expect(block("Lab")).toHaveTextContent("Leave 11:50am, 10 min walk");
+  });
+
+  it("a leave note goes once its walk has started by the live clock, not the server's render time", () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    });
+    vi.setSystemTime(Date.parse(ny("08:50"))); // the browser's clock, past the 8:45 walk
+    renderToday(day, ctx({ places, walks }), "08:00"); // rendered on the server at 8:00
+    expect(block("Algebra")).toHaveTextContent("Leave 8:45am"); // first render matches the server
+    act(() => {
+      vi.advanceTimersByTime(0); // the live clock takes over
+    });
+    expect(block("Algebra")).not.toHaveTextContent("Leave");
+    expect(block("Study group")).toHaveTextContent("Leave 9:50am"); // not started yet
   });
 
   it("the Now strip shows Leave at 9:50am before that walk", () => {

@@ -163,6 +163,12 @@ describe("Meals on Week", () => {
     expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
   });
 
+  it("a free event under Monday's lunch draws that lunch narrow on the right", () => {
+    renderWeek({ [MONDAY]: [{ ...event("Office hours", "12:30", "13:00", MONDAY), busy: false }] });
+    expect(basic(MONDAY, "lunch")).toHaveClass("left-1/2");
+    expect(basic(TUESDAY, "lunch")).toHaveClass("inset-x-0");
+  });
+
   it("a pending drag of the class from Monday to Tuesday re-plans both days' lunch", () => {
     renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
     const y = 240 * PX + 6; // 12:10

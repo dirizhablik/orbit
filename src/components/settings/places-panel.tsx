@@ -33,8 +33,13 @@ function WalkRow({
   async function commit() {
     const minutes = Number(value);
     if (minutes === walk.minutes) return; // tabbing past must not turn an estimate into "yours"
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) return onResult(false);
-    onResult((await setWalkMinutesAction({ a, b, minutes })).ok);
+    const ok =
+      Number.isInteger(minutes) &&
+      minutes >= 1 &&
+      minutes <= 180 &&
+      (await setWalkMinutesAction({ a, b, minutes })).ok;
+    if (!ok) setValue(String(walk.minutes)); // back to the saved minutes
+    onResult(ok);
   }
 
   return (
@@ -66,7 +71,9 @@ function PlaceRow({ place, onResult }: { place: Place; onResult: (ok: boolean) =
   async function commit() {
     const next = name.trim();
     if (next === place.name) return;
-    onResult((await renamePlaceAction({ id: place.id, name: next })).ok);
+    const { ok } = await renamePlaceAction({ id: place.id, name: next });
+    if (!ok) setName(place.name); // back to the saved name
+    onResult(ok);
   }
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t px-4 py-3 first:border-t-0">

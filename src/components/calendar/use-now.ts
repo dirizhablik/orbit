@@ -10,7 +10,7 @@ export function NowProvider({ now, children }: { now: number; children: React.Re
 }
 
 /**
- * The current time in epoch ms, refreshed every minute. Only the now line and Now strip read it.
+ * The current time in epoch ms, refreshed every minute. The now line, the Now strip and leave notes read it.
  * It starts at the server's render time, then moves to the browser's clock right after hydration.
  */
 export function useNow(): number {

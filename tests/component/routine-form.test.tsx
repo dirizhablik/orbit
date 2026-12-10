@@ -61,4 +61,20 @@ describe("RoutineForm", () => {
       expect(saveRoutineAction).toHaveBeenCalledWith({ ...DEFAULT_ROUTINE, protectMeals: false }),
     );
   });
+
+  it("puts a field back to its saved value when the save fails", async () => {
+    saveRoutineAction.mockResolvedValueOnce({ ok: false } as never);
+    render(<RoutineForm routine={DEFAULT_ROUTINE} />);
+    fireEvent.change(screen.getByLabelText("Lunch"), { target: { value: "13:00" } });
+    expect(await screen.findByText("Check your entries and try again.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Lunch")).toHaveValue("12:30");
+    // The next change starts from what was saved, not the failed value.
+    fireEvent.change(screen.getByLabelText("Dinner"), { target: { value: "19:00" } });
+    await waitFor(() =>
+      expect(saveRoutineAction).toHaveBeenLastCalledWith({
+        ...DEFAULT_ROUTINE,
+        meals: { ...DEFAULT_ROUTINE.meals, dinner: 1140 },
+      }),
+    );
+  });
 });

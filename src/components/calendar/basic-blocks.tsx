@@ -43,6 +43,7 @@ export function BasicBlocks({
   timeFormat,
   gesture,
   dragStore,
+  timed = [],
   compact = false,
 }: {
   basics: readonly Basic[];
@@ -53,6 +54,8 @@ export function BasicBlocks({
   timeFormat: TimeFormat;
   gesture: ReturnType<typeof useDragGesture>;
   dragStore: DragStore;
+  /** The column's timed blocks: a meal over one draws narrow, so the block stays tappable. */
+  timed?: readonly { startMinute: number; endMinute: number }[];
   /** Week: meals only (no wind-down band), and no time in the label. */
   compact?: boolean;
 }) {
@@ -89,6 +92,7 @@ export function BasicBlocks({
         }
         if (!isPlaced(b)) return null; // a walk, or a missing meal: the notice covers it
         const { top, a } = box(b.start, b.end);
+        const narrow = timed.some((t) => t.startMinute < a + MEAL_MINUTES && a < t.endMinute);
         return (
           <MealBlock
             key={b.key}
@@ -100,6 +104,7 @@ export function BasicBlocks({
             timeFormat={timeFormat}
             dragStore={dragStore}
             compact={compact}
+            narrow={narrow}
             onOpen={(from) => setCard({ key: b.key, from })}
             onDrag={(event) => drag(event, b, a)}
           />
@@ -123,6 +128,7 @@ function MealBlock({
   timeFormat,
   dragStore,
   compact,
+  narrow,
   onOpen,
   onDrag,
 }: {
@@ -134,6 +140,7 @@ function MealBlock({
   timeFormat: TimeFormat;
   dragStore: DragStore;
   compact: boolean;
+  narrow: boolean;
   onOpen(from: HTMLElement): void;
   onDrag(event: PointerEvent<HTMLElement>): void;
 }) {
@@ -156,7 +163,8 @@ function MealBlock({
       data-basic={meal.key}
       style={{ top, height }}
       className={cn(
-        "absolute inset-x-0 z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]",
+        "absolute z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]",
+        narrow ? "right-0 left-1/2" : "inset-x-0",
         lifted && "opacity-40",
       )}
     >
