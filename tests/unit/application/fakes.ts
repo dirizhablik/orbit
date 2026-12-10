@@ -163,6 +163,12 @@ export class FakePlaceRepository implements PlaceRepository {
   async upsertSeen(): Promise<void> {}
   async rename(): Promise<void> {}
   async setHome(): Promise<void> {}
-  async setWalk(): Promise<void> {}
-  async setCoordinates(): Promise<void> {}
+  stored: Array<{ a: string; b: string; minutes: number; source: string }> = [];
+  coords: Array<[string, number, number]> = [];
+  async setWalk(_u: unknown, a: string, b: string, minutes: number, source: string) {
+    this.stored.push({ a, b, minutes, source });
+  }
+  async setCoordinates(_u: unknown, id: string, lat: number, lng: number) {
+    this.coords.push([id, lat, lng]);
+  }
 }

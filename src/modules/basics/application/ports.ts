@@ -54,3 +54,17 @@ export interface PlaceRepository {
   ): Promise<void>;
   setCoordinates(userId: UserId, id: PlaceId, lat: number, lng: number): Promise<void>;
 }
+
+export type LatLng = { lat: number; lng: number };
+
+/** Optional map service. Only place text and Home's address ever go to it; failures are null. */
+export interface MapService {
+  geocode(text: string, near: LatLng | null): Promise<LatLng | null>;
+  /** Whole minutes (rounded up, 1 to 180), one per pair; null when unknown. */
+  walkingMinutes(pairs: Array<{ from: LatLng; to: LatLng }>): Promise<Array<number | null>>;
+}
+
+export const nullMapService: MapService = {
+  geocode: async () => null,
+  walkingMinutes: async (pairs) => pairs.map(() => null),
+};

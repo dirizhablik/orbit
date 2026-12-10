@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
@@ -19,6 +20,7 @@ import { SupabaseImportRepository } from "@/infrastructure/db/import-repository"
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { SupabaseTaskRepository } from "@/infrastructure/db/task-repository";
 import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calendar-client";
+import { OpenRouteServiceClient } from "@/infrastructure/maps/openrouteservice-client";
 import { logger } from "@/infrastructure/logging/server-logger";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
@@ -30,6 +32,7 @@ import {
   getPlaces,
   getRoutine,
   notePlaces,
+  runLookups,
 } from "@/modules/basics/application";
 import { pairsInUse } from "@/modules/basics/domain";
 import { addDays } from "@/modules/events/domain";
@@ -162,6 +165,19 @@ export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, no
     logger().warn("places.note_failed", {
       code: error instanceof DomainError ? error.code : "unexpected",
     });
+  }
+  // Real walking times, only with a key. Runs after the page is sent and reads no extra rows.
+  const mapsKey = serverEnv().OPENROUTESERVICE_API_KEY;
+  if (mapsKey) {
+    const maps = new OpenRouteServiceClient(mapsKey);
+    const userId = requireActor(actor).userId;
+    after(() =>
+      runLookups(userId, view.days, {
+        places: d.places,
+        maps,
+        warn: (event, fields) => logger().warn(event, fields),
+      }),
+    );
   }
   return { ...view, asOf };
 }
