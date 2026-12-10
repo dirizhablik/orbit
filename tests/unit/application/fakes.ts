@@ -2,8 +2,17 @@ import type { BasicsRepository, PlaceRepository } from "@/modules/basics/applica
 import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
 import type { HabitFields, HabitRepository } from "@/modules/habits/application/ports";
 import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
-import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
-import type { LifeArea, LifeAreaTemplate } from "@/modules/life-areas/domain";
+import type {
+  ChecklistRepository,
+  LifeAreaRepository,
+  PeopleRepository,
+} from "@/modules/life-areas/application/life-area-repository";
+import type {
+  ChecklistItem,
+  LifeArea,
+  LifeAreaTemplate,
+  Person,
+} from "@/modules/life-areas/domain";
 import type {
   ProfilePatch,
   ProfileRepository,
@@ -11,9 +20,12 @@ import type {
 import { UserProfileSchema, type UserProfile } from "@/modules/profile/domain";
 import {
   DomainError,
+  type ChecklistItemId,
   type HabitId,
   type Instant,
+  type LifeAreaId,
   type LocalDate,
+  type PersonId,
   type TaskId,
   type UserId,
 } from "@/modules/shared/domain";
@@ -273,5 +285,74 @@ export class FakeHabitRepository implements HabitRepository {
     return this.checks
       .filter((c) => c.ownerId === userId)
       .map(({ habitId, date }) => ({ habitId, date }));
+  }
+}
+
+export class FakePeopleRepository implements PeopleRepository {
+  rows: (Person & { ownerId: UserId })[] = [];
+
+  async list(userId: UserId): Promise<Person[]> {
+    return this.rows.filter((p) => p.ownerId === userId);
+  }
+
+  async insert(userId: UserId, person: Omit<Person, "id" | "createdAt">, now: Instant) {
+    const row = { ...person, id: crypto.randomUUID() as PersonId, createdAt: now, ownerId: userId };
+    this.rows.push(row);
+    return row;
+  }
+
+  async update(
+    userId: UserId,
+    id: PersonId,
+    fields: Partial<Pick<Person, "name" | "everyDays" | "lastSeenOn">>,
+  ) {
+    const row = this.rows.find((p) => p.ownerId === userId && p.id === id);
+    if (row) Object.assign(row, fields);
+  }
+
+  async remove(userId: UserId, id: PersonId) {
+    this.rows = this.rows.filter((p) => !(p.ownerId === userId && p.id === id));
+  }
+}
+
+export class FakeChecklistRepository implements ChecklistRepository {
+  rows: (ChecklistItem & { ownerId: UserId })[] = [];
+
+  async list(userId: UserId): Promise<ChecklistItem[]> {
+    return this.rows.filter((i) => i.ownerId === userId).sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async insert(userId: UserId, item: Omit<ChecklistItem, "id">, _now: Instant) {
+    const row = { ...item, id: crypto.randomUUID() as ChecklistItemId, ownerId: userId };
+    this.rows.push(row);
+    return row;
+  }
+
+  async update(
+    userId: UserId,
+    id: ChecklistItemId,
+    fields: Partial<Pick<ChecklistItem, "text" | "done">>,
+  ) {
+    const row = this.rows.find((i) => i.ownerId === userId && i.id === id);
+    if (row) Object.assign(row, fields);
+  }
+
+  async remove(userId: UserId, id: ChecklistItemId) {
+    this.rows = this.rows.filter((i) => !(i.ownerId === userId && i.id === id));
+  }
+
+  async removeDone(userId: UserId, areaId: LifeAreaId) {
+    this.rows = this.rows.filter(
+      (i) => !(i.ownerId === userId && i.lifeAreaId === areaId && i.done),
+    );
+  }
+
+  async reorder(userId: UserId, areaId: LifeAreaId, ids: ChecklistItemId[]) {
+    ids.forEach((id, index) => {
+      const row = this.rows.find(
+        (i) => i.ownerId === userId && i.lifeAreaId === areaId && i.id === id,
+      );
+      if (row) row.sortOrder = index;
+    });
   }
 }
