@@ -179,6 +179,8 @@ function MealBlock({
           >
             {label}
           </span>
+          {/* A real space, so the visible text reads "Lunch 12:30pm" and matches the accessible name. */}
+          {!compact && " "}
           {!compact && (
             <span className="text-[12.5px] tabular-nums">
               {clockOfMinute(minute, timeFormat)}

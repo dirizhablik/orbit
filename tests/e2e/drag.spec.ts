@@ -103,7 +103,7 @@ test.describe("mouse", () => {
     expect((await undone).ok()).toBe(true);
     await page.reload();
     await expect(on(tuesday!).filter({ hasText: "Gym" })).toBeVisible();
-    await expect(on(thursday!)).toHaveCount(0);
+    await expect(on(thursday!).filter({ hasText: "Gym" })).toHaveCount(0); // meals show on every day
   });
 
   test("Today: after dragging a block, one drawn inside it stays on top", async ({ page }) => {

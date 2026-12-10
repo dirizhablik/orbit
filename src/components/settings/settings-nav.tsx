@@ -17,7 +17,7 @@ export function SettingsNav() {
   const pathname = usePathname();
   return (
     <nav aria-label="Settings sections">
-      <ul className="flex flex-col gap-0.5 max-[760px]:flex-row">
+      <ul className="flex flex-col gap-0.5 max-[760px]:flex-row max-[760px]:flex-wrap">
         {SECTIONS.map(({ href, label }) => {
           const active = pathname === href;
           return (

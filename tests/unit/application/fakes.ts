@@ -142,12 +142,15 @@ export class FakeBasicsRepository implements BasicsRepository {
         (r) => !(r.ownerId === userId && r.date === date && r.meal === meal),
       );
     },
+    listAll: async (userId: UserId) =>
+      this.rows.filter((r) => r.ownerId === userId).map(({ ownerId: _owner, ...o }) => ({ ...o })),
   };
   dismissals = {
     list: async () => [],
     add: async () => {},
+    listAll: async () => [],
   };
-  log = { add: async () => {} };
+  log = { add: async () => {}, listAll: async () => [] };
 }
 
 /** Only what the scheduling tests need: read-only places and walks. */

@@ -25,14 +25,18 @@ export interface BasicsRepository {
     /** Insert or replace the one row for (date, meal). */
     set(userId: UserId, override: BasicOverride): Promise<void>;
     clear(userId: UserId, date: LocalDate, meal: MealName): Promise<void>;
+    /** Every row the user owns (for the account export). */
+    listAll(userId: UserId): Promise<BasicOverride[]>;
   };
   dismissals: {
     list(userId: UserId, date: LocalDate): Promise<string[]>;
     /** Dismissing twice keeps the one row. */
     add(userId: UserId, noticeId: string, date: LocalDate): Promise<void>;
+    listAll(userId: UserId): Promise<Array<{ noticeId: string; date: LocalDate }>>;
   };
   log: {
     add(userId: UserId, row: SuggestionLogRow): Promise<void>;
+    listAll(userId: UserId): Promise<SuggestionLogRow[]>;
   };
 }
 

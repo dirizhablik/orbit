@@ -88,6 +88,8 @@ The prototype is the behavioral and visual spec. Each item below works on real d
 - Free gaps with "What should I do?" (free-time picker).
 - Side column: From Orbit notices (paged, each with one-tap actions and a reason), Not scheduled
   yet (drag into a slot or Schedule = first slot that fits), Due from Canvas, Slipping habits.
+  (Amended by the Stage 5 spec §7: From Orbit notices show with Ask Orbit off, since they are rules;
+  Slipping habits arrive in Stage 6 with habits on Areas.)
 - Re-plan motion: blocks glide to new spots; moved basics say "Moved from X" / "Fit in by Orbit";
   respects reduced motion.
 
@@ -113,7 +115,9 @@ schedule.
 late dinner after practice, protected time, "nothing heavy after 10pm"; "Orbit noticed" suggestions
 to confirm), Places (named places and walk minutes between them), Connections (Google Calendar,
 Canvas: what Orbit can and can't do, connect/disconnect, last sync), Data and privacy (Ask Orbit
-on/off, export, delete account).
+on/off, export, delete account). (Amended by the Stage 5 spec §7: "Orbit noticed" suggestions move
+to Stage 6; Places' walking minutes come from a map service, OpenRouteService, when a key is set
+and Home is set, otherwise an estimate, and the student can fix any.)
 
 **Add bar + Ask Orbit**
 - Add bar parses "gym sunday 10am 1h", "reply to dance captain", questions ("what should I do with
@@ -128,7 +132,9 @@ on/off, export, delete account).
 **Autopilot (basics)** — meals (3 a day, within allowed windows, nearest free half hour to usual
 time), snack before practice, late dinner after practice, walks/leave times between places,
 wind-down before bed. Computed, not stored; the student's overrides (moved, skipped, eaten) are
-stored. Bigger things are suggestions only.
+stored. Bigger things are suggestions only. (Amended by the Stage 5 spec §7: "snack before practice"
+and "late dinner after practice" are general behaviors: a late dinner when dinner can't fit, and a
+snack offered when a meal can't fit or is skipped.)
 
 ## 6. Architecture
 
@@ -298,6 +304,7 @@ after the developer approves it. Each stage gets its own plan (superpowers:writi
    (Amended by the Stage 4b spec §7: the add bar creates tasks only; plain events from it are not in v1's Stage 4.)
 5. **Autopilot and notices.** Routine and Places settings, `planBasics`, overrides, From Orbit
    notices, Slipping. *Usable:* meals and leave times show up and move by themselves.
+   (Amended by the Stage 5 spec §7: Slipping moves to Stage 6, with habits on Areas.)
 6. **Ask Orbit, Areas, Me.** Free-time picker, LLM adapter behind the switch (lights up when a key
    is added), Areas, Me (recap, goals, patterns). *Usable:* the whole prototype, real.
 7. **Ship.** Vercel deploy (staging + production), Sentry with redaction, Playwright E2E for the

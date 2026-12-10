@@ -4,7 +4,14 @@ import { deleteAccount, exportAccountData } from "@/modules/profile/application/
 import type { Actor } from "@/modules/shared/application";
 import { DomainError, type UserId } from "@/modules/shared/domain";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
-import { FakeLifeAreaRepository, FakeProfileRepository, NOW, USER_ID } from "./fakes";
+import {
+  FakeBasicsRepository,
+  FakeLifeAreaRepository,
+  FakePlaceRepository,
+  FakeProfileRepository,
+  NOW,
+  USER_ID,
+} from "./fakes";
 import { makeIntegrationDeps, seedImported } from "./integrations-fakes";
 
 const actor: Actor = { kind: "user", userId: USER_ID };
@@ -76,7 +83,13 @@ describe("exportAccountData", () => {
     await areas.insertMany(OTHER, DEFAULT_LIFE_AREAS.slice(0, 2), NOW);
     const result = await exportAccountData(
       actor,
-      { ...makeIntegrationDeps(), profiles: new FakeProfileRepository(), areas },
+      {
+        ...makeIntegrationDeps(),
+        profiles: new FakeProfileRepository(),
+        areas,
+        basics: new FakeBasicsRepository(),
+        places: new FakePlaceRepository(),
+      },
       NOW,
     );
     expect(result.exportedAt).toBe(NOW);
@@ -128,7 +141,11 @@ describe("exportAccountData", () => {
       },
     ]);
 
-    const result = await exportAccountData(actor, deps, NOW);
+    const result = await exportAccountData(
+      actor,
+      { ...deps, basics: new FakeBasicsRepository(), places: new FakePlaceRepository() },
+      NOW,
+    );
 
     expect(result.connections).toEqual([
       { provider: "google", status: "active", lastSyncedAt: NOW },

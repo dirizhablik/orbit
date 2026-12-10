@@ -6,7 +6,13 @@ import {
   type MealName,
   type Routine,
 } from "@/modules/basics/domain";
-import { DomainError, LocalDateSchema, type LocalDate, type UserId } from "@/modules/shared/domain";
+import {
+  DomainError,
+  LifeAreaIdSchema,
+  LocalDateSchema,
+  type LocalDate,
+  type UserId,
+} from "@/modules/shared/domain";
 import type { Database } from "./database.types";
 
 export class SupabaseBasicsRepository implements BasicsRepository {
@@ -55,6 +61,21 @@ export class SupabaseBasicsRepository implements BasicsRepository {
         movedMinute: r.moved_minute,
       }));
     },
+    listAll: async (userId: UserId): Promise<BasicOverride[]> => {
+      const { data, error } = await this.db
+        .from("basic_overrides")
+        .select("date, meal, skipped, moved_minute")
+        .eq("owner_id", userId)
+        .order("date")
+        .order("meal");
+      if (error) throw new DomainError("storage_failed", `Override read failed: ${error.code}`);
+      return data.map((r) => ({
+        date: LocalDateSchema.parse(r.date),
+        meal: r.meal as MealName,
+        skipped: r.skipped,
+        movedMinute: r.moved_minute,
+      }));
+    },
     set: async (userId: UserId, o: BasicOverride): Promise<void> => {
       const { error } = await this.db.from("basic_overrides").upsert(
         {
@@ -89,6 +110,16 @@ export class SupabaseBasicsRepository implements BasicsRepository {
       if (error) throw new DomainError("storage_failed", `Dismissal read failed: ${error.code}`);
       return data.map((r) => r.notice_id);
     },
+    listAll: async (userId: UserId) => {
+      const { data, error } = await this.db
+        .from("notice_dismissals")
+        .select("notice_id, date")
+        .eq("owner_id", userId)
+        .order("date")
+        .order("notice_id");
+      if (error) throw new DomainError("storage_failed", `Dismissal read failed: ${error.code}`);
+      return data.map((r) => ({ noticeId: r.notice_id, date: LocalDateSchema.parse(r.date) }));
+    },
     add: async (userId: UserId, noticeId: string, date: LocalDate): Promise<void> => {
       const { error } = await this.db
         .from("notice_dismissals")
@@ -101,6 +132,24 @@ export class SupabaseBasicsRepository implements BasicsRepository {
   };
 
   log = {
+    listAll: async (userId: UserId): Promise<SuggestionLogRow[]> => {
+      const { data, error } = await this.db
+        .from("suggestion_log")
+        .select("kind, life_area_id, weekday, hour, date, outcome")
+        .eq("owner_id", userId)
+        .order("date")
+        .order("hour");
+      if (error)
+        throw new DomainError("storage_failed", `Suggestion log read failed: ${error.code}`);
+      return data.map((r) => ({
+        kind: r.kind as SuggestionLogRow["kind"],
+        lifeAreaId: r.life_area_id === null ? null : LifeAreaIdSchema.parse(r.life_area_id),
+        weekday: r.weekday,
+        hour: r.hour,
+        date: LocalDateSchema.parse(r.date),
+        outcome: r.outcome as SuggestionLogRow["outcome"],
+      }));
+    },
     add: async (userId: UserId, row: SuggestionLogRow): Promise<void> => {
       const { error } = await this.db.from("suggestion_log").insert({
         owner_id: userId,
