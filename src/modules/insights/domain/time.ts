@@ -155,3 +155,8 @@ export function hoursText(minutes: number): string {
   if (minutes > 0 && minutes < 60) return `${Math.round(minutes)}m`;
   return `${Number((minutes / 60).toFixed(1))}h`;
 }
+
+/** Whole local days from `from` to `to` (LocalDate arithmetic; negative if `to` is earlier). */
+export function daysBetween(from: LocalDate, to: LocalDate): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
