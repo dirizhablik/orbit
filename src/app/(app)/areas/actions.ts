@@ -153,7 +153,8 @@ export async function reorderChecklistAction(input: unknown): Promise<ActionResu
 /** "Track it" or "Not now" on an area's suggestion: `{ key, accept, areaId, title, perWeek }`. */
 export async function answerTrackAction(input: unknown): Promise<ActionResult<object>> {
   return run("habits.track_failed", async (a, d) => {
-    await answerTrack(a, input, d, canonicalInstant(Date.now()));
+    const warn = (event: string, fields: { code: string }) => logger().warn(event, fields);
+    await answerTrack(a, input, { ...d, warn }, canonicalInstant(Date.now()));
     return {};
   });
 }

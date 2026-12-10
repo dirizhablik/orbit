@@ -3,7 +3,7 @@ import type { SuggestionLogRow } from "@/modules/basics/application";
 import { answerTrack } from "@/modules/insights/application";
 import { DEFAULT_LIFE_AREAS } from "@/modules/life-areas/domain";
 import type { Actor } from "@/modules/shared/application";
-import type { Instant, UserId } from "@/modules/shared/domain";
+import { DomainError, type Instant, type UserId } from "@/modules/shared/domain";
 import {
   FakeBasicsRepository,
   FakeHabitRepository,
@@ -30,7 +30,9 @@ async function setup() {
     add: async (_u: UserId, row: SuggestionLogRow) => void logged.push(row),
   };
   const hiddenKeys: string[] = [];
+  const warned: Array<[string, { code: string }]> = [];
   const deps = {
+    warn: (event: string, fields: { code: string }) => void warned.push([event, fields]),
     areas,
     basics,
     habits: new FakeHabitRepository(),
@@ -50,7 +52,7 @@ async function setup() {
     perWeek: 2,
     ...extra,
   });
-  return { deps, area, input, logged, hiddenKeys };
+  return { deps, area, input, logged, hiddenKeys, warned };
 }
 
 describe("answerTrack", () => {
@@ -103,5 +105,19 @@ describe("answerTrack", () => {
     });
     expect(hiddenKeys).toEqual([]);
     expect(await deps.habits.list(USER_ID)).toEqual([]);
+  });
+
+  it("a failed log write warns with the code only and the answer still stands", async () => {
+    const { deps, input, hiddenKeys, warned } = await setup();
+    deps.basics.log = {
+      ...deps.basics.log,
+      add: async () => {
+        throw new DomainError("storage_failed", "Suggestion log failed: 500");
+      },
+    };
+    await expect(answerTrack(actor, input(), deps, AT)).resolves.toBeUndefined();
+    expect(await deps.habits.list(USER_ID)).toHaveLength(1);
+    expect(hiddenKeys).toHaveLength(1);
+    expect(warned).toEqual([["habits.track_log_failed", { code: "storage_failed" }]]);
   });
 });
