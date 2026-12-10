@@ -33,3 +33,18 @@ export function useBasics(
     [day, ctx, mealSaves, zone, now],
   );
 }
+
+/** `useBasics` for each day of a view (Week's seven columns); same memo rules, one per day. */
+export function useWeekBasics(
+  days: readonly CalendarDay[],
+  ctx: BasicsContext | undefined,
+  zone: TimeZoneId,
+  now: Instant,
+): Basic[][] {
+  const { mealSaves } = useEditor();
+  return useMemo(() => {
+    if (!ctx) return days.map(() => NONE);
+    const withSaves = { ...ctx, overrides: withMealSaves(ctx.overrides, mealSaves) };
+    return days.map((day) => basicsOfDay(day, withSaves, zone, now));
+  }, [days, ctx, mealSaves, zone, now]);
+}

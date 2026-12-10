@@ -43,6 +43,7 @@ export function BasicBlocks({
   timeFormat,
   gesture,
   dragStore,
+  compact = false,
 }: {
   basics: readonly Basic[];
   date: LocalDate;
@@ -52,6 +53,8 @@ export function BasicBlocks({
   timeFormat: TimeFormat;
   gesture: ReturnType<typeof useDragGesture>;
   dragStore: DragStore;
+  /** Week: meals only (no wind-down band), and no time in the label. */
+  compact?: boolean;
 }) {
   const [card, setCard] = useState<{ key: string; from: HTMLElement } | null>(null);
   const drag = useMealDrag(date, start, pxPerMinute, gesture, dragStore, timeFormat, () =>
@@ -67,6 +70,7 @@ export function BasicBlocks({
     <>
       {basics.map((b) => {
         if (b.kind === "wind") {
+          if (compact) return null;
           const { top, height } = box(b.start, b.end);
           return (
             <div
@@ -95,6 +99,7 @@ export function BasicBlocks({
             zone={zone}
             timeFormat={timeFormat}
             dragStore={dragStore}
+            compact={compact}
             onOpen={(from) => setCard({ key: b.key, from })}
             onDrag={(event) => drag(event, b, a)}
           />
@@ -117,6 +122,7 @@ function MealBlock({
   zone,
   timeFormat,
   dragStore,
+  compact,
   onOpen,
   onDrag,
 }: {
@@ -127,6 +133,7 @@ function MealBlock({
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   dragStore: DragStore;
+  compact: boolean;
   onOpen(from: HTMLElement): void;
   onDrag(event: PointerEvent<HTMLElement>): void;
 }) {
@@ -157,7 +164,10 @@ function MealBlock({
         aria-label={[label, times, why, meal.skipped && "skipped"].filter(Boolean).join(", ")}
         onClick={(event) => onOpen(event.currentTarget)}
         onPointerDown={onDrag}
-        className="flex size-full items-center overflow-hidden rounded-md border border-dashed border-[#cfd1d5] bg-card px-2.5 text-left text-sm leading-[1.3] text-muted-foreground hover:brightness-[.98]"
+        className={cn(
+          "flex size-full items-center overflow-hidden rounded-md border border-dashed border-[#cfd1d5] bg-card text-left leading-[1.3] text-muted-foreground hover:brightness-[.98]",
+          compact ? "px-1.5 text-xs" : "px-2.5 text-sm",
+        )}
         style={{ borderLeft: `3px solid ${MEAL_EDGE}` }}
       >
         <span className="min-w-0 truncate">
@@ -169,10 +179,12 @@ function MealBlock({
           >
             {label}
           </span>
-          <span className="text-[12.5px] tabular-nums">
-            {clockOfMinute(minute, timeFormat)}
-            {why && `, ${why}`}
-          </span>
+          {!compact && (
+            <span className="text-[12.5px] tabular-nums">
+              {clockOfMinute(minute, timeFormat)}
+              {why && `, ${why}`}
+            </span>
+          )}
         </span>
       </button>
     </div>

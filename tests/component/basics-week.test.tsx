@@ -1,0 +1,201 @@
+process.env.TZ = "Asia/Tokyo"; // the laptop's zone differs from the profile's
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/week",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { WeekView } from "@/components/calendar/week-view";
+import { EditorProvider } from "@/components/editor/editor-provider";
+import { addDays, type CalendarItem } from "@/modules/events/domain";
+import { DEFAULT_ROUTINE, type BasicsContext } from "@/modules/basics/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
+
+const NY = "America/New_York" as TimeZoneId;
+const MONDAY = "2026-12-07" as LocalDate; // EST: New York = UTC-5
+const TUESDAY = "2026-12-08" as LocalDate;
+const ID_1 = "11111111-1111-4111-8111-111111111111";
+const UNDO = { kind: "patch", eventId: ID_1, fields: { title: "Class" } } as const;
+const PX = 0.6; // the week's pixels per minute
+
+const ny = (hm: string, date: string) => {
+  const [h, m] = hm.split(":").map(Number);
+  const utc = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8), h! + 5, m);
+  return new Date(utc).toISOString() as Instant;
+};
+
+const event = (title: string, start: string, end: string, date: LocalDate): CalendarItem => ({
+  key: `event:${ID_1}`,
+  kind: "event",
+  title,
+  timing: { kind: "timed", start: ny(start, date), end: ny(end, date) },
+  lifeAreaId: null,
+  origin: null,
+  sourceColor: null,
+  location: null,
+  notes: null,
+  meetingLink: null,
+  busy: true,
+  ref: { kind: "event", id: ID_1 as never },
+  repeat: null,
+  rule: null,
+  firstOfSeries: false,
+  overdue: false,
+  task: null,
+});
+
+const ctx: BasicsContext = { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] };
+
+function fakeActions() {
+  const change = (input: unknown) =>
+    Promise.resolve({
+      ok: true as const,
+      savedAt: 0,
+      undo: { date: MONDAY, meal: (input as { meal: string }).meal, previous: null } as never,
+    });
+  return {
+    create: vi.fn(),
+    update: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO as never })),
+    delete: vi.fn(),
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    addTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskDone: vi.fn(),
+    deleteTask: vi.fn(),
+    undoTask: vi.fn(),
+    schedule: vi.fn(),
+    addFromBar: vi.fn(),
+    previewAdd: vi.fn(),
+    skipMeal: vi.fn(change),
+    eatMeal: vi.fn(change),
+    moveMeal: vi.fn(change),
+    resetMeal: vi.fn(change),
+    undoMeal: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+  };
+}
+
+function renderWeek(on: Partial<Record<LocalDate, CalendarItem[]>> = {}) {
+  const actions = fakeActions();
+  render(
+    <EditorProvider actions={actions}>
+      <WeekView
+        start={MONDAY}
+        today={MONDAY}
+        now={Date.parse(ny("07:00", MONDAY))}
+        days={Array.from({ length: 7 }, (_, i) => ({
+          date: addDays(MONDAY, i),
+          allDay: [],
+          timed: on[addDays(MONDAY, i)] ?? [],
+          due: [],
+        }))}
+        tasks={{ needsTime: [], asOf: 0 }}
+        areas={[]}
+        asOf={0}
+        zone={NY}
+        timeFormat="12h"
+        windowNotes={{ before: null, after: null }}
+        basics={ctx}
+      />
+    </EditorProvider>,
+  );
+  const scroller = screen.getByRole("region", { name: "Week timeline" });
+  scroller.scrollTop = 0;
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 700, height: 2000 }),
+  );
+  return actions;
+}
+
+const basic = (date: LocalDate, name: string) =>
+  document.querySelector<HTMLElement>(`[data-basic="${date}:${name}"]`);
+const mealButton = (date: LocalDate, name: string) =>
+  within(basic(date, name)!).getByRole("button");
+const down = (on: Element, y: number) =>
+  fireEvent.pointerDown(on, {
+    pointerId: 1,
+    pointerType: "mouse",
+    button: 0,
+    clientX: 50,
+    clientY: y,
+  });
+const move = (y: number, x = 50) =>
+  fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: x, clientY: y });
+const up = (on: Element, y: number, x = 50) => {
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
+  fireEvent.click(on, { clientX: x, clientY: y });
+};
+const settle = () => act(() => new Promise((resolve) => setImmediate(resolve)));
+
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+});
+
+describe("Meals on Week", () => {
+  it("draws three meals in every day's column, with no walks and no wind-down", () => {
+    renderWeek();
+    for (let i = 0; i < 7; i++) {
+      const date = addDays(MONDAY, i);
+      const column = screen.getAllByRole("group")[i]!;
+      for (const name of ["breakfast", "lunch", "dinner"])
+        expect(
+          within(column).getByText(name[0]!.toUpperCase() + name.slice(1)),
+        ).toBeInTheDocument();
+      expect(basic(date, "lunch")).not.toBeNull();
+    }
+    expect(basic(MONDAY, "wind")).toBeNull();
+    // The week starts at 8am: lunch 12:30 is 270 minutes down.
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
+    expect(basic(MONDAY, "lunch")).toHaveAttribute("data-flip-key");
+  });
+
+  it("a class over lunch on Monday moves Monday's lunch only", () => {
+    renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${330 * PX}px`); // 1:30pm
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
+  });
+
+  it("a pending drag of the class from Monday to Tuesday re-plans both days' lunch", () => {
+    renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
+    const y = 240 * PX + 6; // 12:10
+    const block = screen.getByRole("button", { name: /^Class,/ });
+    down(block, y);
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => screen.getByRole("group", { name: "Tuesday, Dec 8" }),
+    });
+    move(y, 400);
+    up(block, y, 400);
+    // Monday's lunch is back at 12:30; Tuesday's moved to 1:30pm.
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${330 * PX}px`);
+  });
+
+  it("dragging Tuesday's lunch within its column saves a move for Tuesday", async () => {
+    const actions = renderWeek();
+    const lunch = mealButton(TUESDAY, "lunch");
+    const y = 285 * PX;
+    down(lunch, y);
+    move(y + 45 * PX, 400); // the pointer wanders right: it stays in the column
+    up(lunch, y + 45 * PX, 400);
+    expect(actions.moveMeal).toHaveBeenCalledWith({ date: TUESDAY, meal: "lunch", minute: 795 });
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${315 * PX}px`);
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Lunch moved to 1:15pm");
+  });
+
+  it("tapping a meal opens the meal card", () => {
+    renderWeek();
+    fireEvent.click(mealButton(TUESDAY, "dinner"));
+    expect(screen.getByRole("dialog", { name: "Dinner" })).toBeInTheDocument();
+  });
+});

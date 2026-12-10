@@ -5,13 +5,16 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import type { Basic } from "@/modules/basics/domain";
 import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
 import { itemColor } from "./color";
+import { BasicBlocks } from "./basic-blocks";
 import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
 import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
@@ -32,8 +35,11 @@ export function WeekGrid({
   areaColors,
   areaNames,
   dropTarget,
+  basics,
 }: {
   days: readonly CalendarDay[];
+  /** Each day's meals (useWeekBasics), in `days` order; omitted, none are drawn. */
+  basics?: readonly (readonly Basic[])[];
   start: number;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
@@ -42,7 +48,11 @@ export function WeekGrid({
   /** Filled in for drags from the view's task list. */
   dropTarget?: RefObject<DropTarget | null>;
 }) {
-  const columns = days.map((day) => ({ day, blocks: layoutDay(day, zone) }));
+  const columns = days.map((day, i) => ({
+    day,
+    blocks: layoutDay(day, zone),
+    basics: basics?.[i] ?? [],
+  }));
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
   const height = (1440 - start) * PX_PER_MINUTE;
   const firstBlock = Math.min(...columns.flatMap(({ blocks }) => blocks.map((b) => b.startMinute)));
@@ -59,7 +69,8 @@ export function WeekGrid({
   const emptyTime = useEmptyTime(start, PX_PER_MINUTE, gesture, dragStore, timeFormat);
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
   const content = useRef<HTMLDivElement>(null);
-  useFlip(content, dragStore.drop, days, start * PX_PER_MINUTE);
+  const shown = useMemo(() => [days, basics], [days, basics]);
+  useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE);
   // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
   const shownStart = useRef(start);
   useLayoutEffect(() => {
@@ -112,7 +123,7 @@ export function WeekGrid({
             </span>
           ))}
         </div>
-        {columns.map(({ day, blocks }) => (
+        {columns.map(({ day, blocks, basics: dayBasics }) => (
           <div
             key={day.date}
             role="group"
@@ -142,6 +153,17 @@ export function WeekGrid({
                   />
                 );
               })}
+              <BasicBlocks
+                basics={dayBasics}
+                date={day.date}
+                start={start}
+                pxPerMinute={PX_PER_MINUTE}
+                zone={zone}
+                timeFormat={timeFormat}
+                gesture={gesture}
+                dragStore={dragStore}
+                compact
+              />
               <DraftBlock
                 date={day.date}
                 start={start}
