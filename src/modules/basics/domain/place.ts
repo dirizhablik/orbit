@@ -9,6 +9,8 @@ export type Place = {
   address: string | null;
   lat: number | null;
   lng: number | null;
+  /** A map lookup was tried (found or not); it is not tried again unless the address changes. */
+  geocoded: boolean;
   source: "seen" | "you";
 };
 

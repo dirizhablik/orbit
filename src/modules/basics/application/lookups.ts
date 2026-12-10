@@ -1,5 +1,5 @@
 import type { CalendarDay } from "@/modules/events/domain/calendar";
-import type { UserId } from "@/modules/shared/domain";
+import type { PlaceId, UserId } from "@/modules/shared/domain";
 import { pairsInUse, type Place } from "../domain";
 import type { LatLng, MapService, PlaceRepository } from "./ports";
 
@@ -13,6 +13,7 @@ type Deps = {
 const MAX_KM_FROM_HOME = 25;
 // shortcut: one matrix request covers at most 25 places; pairs beyond that wait for the next page load.
 const MAX_LOCATIONS = 25;
+const MAX_GEOCODES = 10;
 
 function km(a: LatLng, b: LatLng): number {
   const rad = (d: number) => (d * Math.PI) / 180;
@@ -35,31 +36,37 @@ export async function runLookups(userId: UserId, days: readonly CalendarDay[], d
     const home = places.find((p) => p.isHome);
     if (!home) return;
 
+    const inUse = pairsInUse(days, places);
+    if (inUse.length === 0) return;
+    const wanted = new Set<string>([home.id, ...inUse.flat()]);
+    // shortcut: at most 10 lookups per run; the rest wait for the next page load.
+    let budget = MAX_GEOCODES;
+    const lookup = async (p: Place, near: LatLng | null): Promise<LatLng | null> => {
+      budget--;
+      const found = await deps.maps.geocode(p.isHome ? (p.address ?? p.name) : p.name, near);
+      const ok = found && (near === null || km(found, near) <= MAX_KM_FROM_HOME);
+      if (ok) await deps.places.setCoordinates(userId, p.id, found.lat, found.lng);
+      else await deps.places.markGeocoded(userId, p.id);
+      return ok ? found : null;
+    };
+
     const coords = new Map<string, LatLng>();
     let homeAt = coordsOf(home);
-    if (!homeAt) {
-      homeAt = await deps.maps.geocode(home.address ?? home.name, null);
-      if (!homeAt) return;
-      await deps.places.setCoordinates(userId, home.id, homeAt.lat, homeAt.lng);
-    }
+    if (!homeAt && !home.geocoded) homeAt = await lookup(home, null);
+    if (!homeAt) return;
     coords.set(home.id, homeAt);
 
     for (const p of places) {
-      if (p.isHome) continue;
+      if (p.isHome || !wanted.has(p.id)) continue;
       let at = coordsOf(p);
-      if (!at) {
-        const found = await deps.maps.geocode(p.name, homeAt);
-        if (!found || km(found, homeAt) > MAX_KM_FROM_HOME) continue;
-        at = found;
-        await deps.places.setCoordinates(userId, p.id, at.lat, at.lng);
-      }
-      coords.set(p.id, at);
+      if (!at && !p.geocoded && budget > 0) at = await lookup(p, homeAt);
+      if (at) coords.set(p.id, at);
     }
 
     const have = new Set((await deps.places.walks(userId)).map((w) => `${w.a}|${w.b}`));
     const used = new Set<string>();
-    const todo: Array<{ a: string; b: string }> = [];
-    for (const [a, b] of pairsInUse(days, places)) {
+    const todo: Array<{ a: PlaceId; b: PlaceId }> = [];
+    for (const [a, b] of inUse) {
       if (have.has(`${a}|${b}`) || !coords.has(a) || !coords.has(b)) continue;
       const next = new Set(used).add(a).add(b);
       if (next.size > MAX_LOCATIONS) continue;
@@ -73,8 +80,7 @@ export async function runLookups(userId: UserId, days: readonly CalendarDay[], d
     );
     for (const [i, t] of todo.entries()) {
       const m = minutes[i];
-      if (m !== null && m !== undefined)
-        await deps.places.setWalk(userId, t.a as never, t.b as never, m, "maps");
+      if (m !== null && m !== undefined) await deps.places.setWalk(userId, t.a, t.b, m, "maps");
     }
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;

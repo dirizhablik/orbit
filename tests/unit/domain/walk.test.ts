@@ -13,7 +13,17 @@ const id = (n: number) => PlaceIdSchema.parse(`00000000-0000-4000-8000-000000000
 const [home, library, richards] = [id(1), id(2), id(3)];
 
 function place(pid: Place["id"], key: string, isHome = false): Place {
-  return { id: pid, name: key, key, isHome, address: null, lat: null, lng: null, source: "seen" };
+  return {
+    id: pid,
+    name: key,
+    key,
+    isHome,
+    address: null,
+    lat: null,
+    lng: null,
+    geocoded: false,
+    source: "seen",
+  };
 }
 const places = [
   place(home, "home", true),

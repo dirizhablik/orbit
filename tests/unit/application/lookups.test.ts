@@ -18,6 +18,7 @@ function place(pid: Place["id"], name: string, over: Partial<Place> = {}): Place
     address: null,
     lat: null,
     lng: null,
+    geocoded: false,
     source: "seen",
     ...over,
   };
@@ -140,5 +141,41 @@ describe("runLookups", () => {
     expect(s.asked.length).toBeLessThan(30);
     const spots = new Set(s.asked.flatMap((p) => [p.from, p.to]).map((p) => `${p.lat},${p.lng}`));
     expect(spots.size).toBeLessThanOrEqual(25);
+  });
+
+  it("marks a rejected place, and does not geocode it on the second run", async () => {
+    const s = setup([home({ lat: 40.75, lng: -73.98 }), place(farId, "far")]);
+    await runLookups(USER_ID, days(item("far", 9)), s.deps);
+    expect(s.repo.marked).toEqual([farId]);
+    s.repo.places = s.repo.places.map((p) => (p.id === farId ? { ...p, geocoded: true } : p));
+    await runLookups(USER_ID, days(item("far", 9)), s.deps);
+    expect(s.geocodes.map((g) => g.text)).toEqual(["far"]);
+  });
+
+  it("does not geocode a place that is not on the loaded days", async () => {
+    const s = setup([home(), place(libraryId, "Library"), place(farId, "Gym")]);
+    await runLookups(USER_ID, days(item("Library", 9)), s.deps);
+    expect(s.geocodes.map((g) => g.text)).toEqual(["1 Example Plaza", "Library"]);
+  });
+
+  it("looks Home up again once the repository clears its mark (address change)", async () => {
+    const s = setup([home({ geocoded: true }), place(libraryId, "Library")]);
+    await runLookups(USER_ID, days(item("Library", 9)), s.deps);
+    expect(s.geocodes).toEqual([]);
+    s.repo.places = [home(), place(libraryId, "Library")];
+    await runLookups(USER_ID, days(item("Library", 9)), s.deps);
+    expect(s.geocodes[0]).toEqual({ text: "1 Example Plaza", near: null });
+  });
+
+  it("geocodes at most 10 places per run", async () => {
+    const many = Array.from({ length: 15 }, (_, i) =>
+      place(
+        PlaceIdSchema.parse(`00000000-0000-4000-8000-0000000002${String(i).padStart(2, "0")}`),
+        `Q${i}`,
+      ),
+    );
+    const s = setup([home({ lat: 40.75, lng: -73.98 }), ...many]);
+    await runLookups(USER_ID, days(...many.map((p, i) => item(p.name, i))), s.deps);
+    expect(s.geocodes).toHaveLength(10);
   });
 });

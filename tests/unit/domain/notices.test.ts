@@ -179,6 +179,7 @@ describe("noticesFor: moved and skipped meals", () => {
       address: null,
       lat: null,
       lng: null,
+      geocoded: false,
       source: "seen",
     });
     const items = [
@@ -246,6 +247,7 @@ describe("noticesFor: late walks and late work", () => {
       address: null,
       lat: null,
       lng: null,
+      geocoded: false,
       source: "seen",
     });
     const items = [

@@ -70,6 +70,7 @@ const place = (id: PlaceId, name: string, isHome = false): Place => ({
   address: isHome ? "1 Main St" : null,
   lat: null,
   lng: null,
+  geocoded: false,
   source: isHome ? "you" : "seen",
 });
 

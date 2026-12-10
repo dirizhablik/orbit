@@ -52,7 +52,10 @@ export interface PlaceRepository {
     minutes: number,
     source: PlaceWalk["source"],
   ): Promise<void>;
+  /** Also marks the place as looked up. */
   setCoordinates(userId: UserId, id: PlaceId, lat: number, lng: number): Promise<void>;
+  /** A lookup found nothing usable; do not try this place again. */
+  markGeocoded(userId: UserId, id: PlaceId): Promise<void>;
 }
 
 export type LatLng = { lat: number; lng: number };
@@ -63,8 +66,3 @@ export interface MapService {
   /** Whole minutes (rounded up, 1 to 180), one per pair; null when unknown. */
   walkingMinutes(pairs: Array<{ from: LatLng; to: LatLng }>): Promise<Array<number | null>>;
 }
-
-export const nullMapService: MapService = {
-  geocode: async () => null,
-  walkingMinutes: async (pairs) => pairs.map(() => null),
-};

@@ -171,4 +171,8 @@ export class FakePlaceRepository implements PlaceRepository {
   async setCoordinates(_u: unknown, id: string, lat: number, lng: number) {
     this.coords.push([id, lat, lng]);
   }
+  marked: string[] = [];
+  async markGeocoded(_u: unknown, id: string) {
+    this.marked.push(id);
+  }
 }

@@ -58,6 +58,7 @@ describe("placeOf", () => {
     address: null,
     lat: null,
     lng: null,
+    geocoded: false,
     source: "seen",
   };
 

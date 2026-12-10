@@ -21,6 +21,7 @@ const place = (n: number, key: string): Place => ({
   address: null,
   lat: null,
   lng: null,
+  geocoded: false,
   source: "seen",
 });
 const item = (title: string, location: string, from: number, to: number): CalendarItem =>

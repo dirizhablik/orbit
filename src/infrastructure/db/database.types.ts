@@ -211,14 +211,14 @@ isOneToOne: false
                   ]
                 },"places": {
                   Row: {
-                    "address": string | null,"created_at": string,"id": string,"is_home": boolean,"key": string,"lat": number | null,"lng": number | null,"name": string,"owner_id": string,"source": string,"updated_at": string
+                    "address": string | null,"created_at": string,"geocoded_at": string | null,"id": string,"is_home": boolean,"key": string,"lat": number | null,"lng": number | null,"name": string,"owner_id": string,"source": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"created_at"?: string,"id"?: string,"is_home"?: boolean,"key": string,"lat"?: number | null,"lng"?: number | null,"name": string,"owner_id": string,"source": string,"updated_at"?: string
+                    "address"?: string | null,"created_at"?: string,"geocoded_at"?: string | null,"id"?: string,"is_home"?: boolean,"key": string,"lat"?: number | null,"lng"?: number | null,"name": string,"owner_id": string,"source": string,"updated_at"?: string
                   }
                   Update: {
-                    "address"?: string | null,"created_at"?: string,"id"?: string,"is_home"?: boolean,"key"?: string,"lat"?: number | null,"lng"?: number | null,"name"?: string,"owner_id"?: string,"source"?: string,"updated_at"?: string
+                    "address"?: string | null,"created_at"?: string,"geocoded_at"?: string | null,"id"?: string,"is_home"?: boolean,"key"?: string,"lat"?: number | null,"lng"?: number | null,"name"?: string,"owner_id"?: string,"source"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     

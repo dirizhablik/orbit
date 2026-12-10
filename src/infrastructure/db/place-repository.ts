@@ -15,6 +15,7 @@ function toPlace(row: Row): Place {
     address: row.address,
     lat: row.lat,
     lng: row.lng,
+    geocoded: row.geocoded_at !== null,
     source: row.source === "you" ? "you" : "seen",
   };
 }
@@ -69,7 +70,8 @@ export class SupabasePlaceRepository implements PlaceRepository {
     }
     const fields = { name: input.name, key, address: input.address, is_home: true, source: "you" };
     // A moved address makes the stored coordinates wrong.
-    const moved = target && target.address !== input.address ? { lat: null, lng: null } : {};
+    const moved =
+      target && target.address !== input.address ? { lat: null, lng: null, geocoded_at: null } : {};
     const { error } = target
       ? await this.db
           .from("places")
@@ -126,7 +128,16 @@ export class SupabasePlaceRepository implements PlaceRepository {
   async setCoordinates(userId: UserId, id: PlaceId, lat: number, lng: number): Promise<void> {
     const { error } = await this.db
       .from("places")
-      .update({ lat, lng })
+      .update({ lat, lng, geocoded_at: new Date().toISOString() })
+      .eq("owner_id", userId)
+      .eq("id", id);
+    if (error) this.fail("save", error);
+  }
+
+  async markGeocoded(userId: UserId, id: PlaceId): Promise<void> {
+    const { error } = await this.db
+      .from("places")
+      .update({ geocoded_at: new Date().toISOString() })
       .eq("owner_id", userId)
       .eq("id", id);
     if (error) this.fail("save", error);

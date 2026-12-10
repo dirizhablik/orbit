@@ -94,6 +94,33 @@ describe("home", () => {
   });
 });
 
+describe("geocoded mark", () => {
+  it("is set by a lookup, kept by a rename, and cleared when Home's address changes", async () => {
+    const a = await setup("pl-geo");
+    await a.deps.places.setHome(a.userId, { name: "Home", address: "1 Main St" });
+    await notePlaces(a.userId, [day(item("Dojang", 9))], a.deps);
+    const [home, dojang] = [
+      (await a.deps.places.list(a.userId)).find((p) => p.isHome)!,
+      (await a.deps.places.list(a.userId)).find((p) => !p.isHome)!,
+    ];
+    expect(home.geocoded).toBe(false);
+    await a.deps.places.setCoordinates(a.userId, home.id, 40.75, -73.98);
+    await a.deps.places.markGeocoded(a.userId, dojang.id);
+    const marked = await a.deps.places.list(a.userId);
+    expect(marked.map((p) => p.geocoded)).toEqual([true, true]);
+    await a.deps.places.setHome(a.userId, { name: "Home", address: "1 Main St" });
+    expect((await a.deps.places.list(a.userId)).find((p) => p.isHome)).toMatchObject({
+      geocoded: true,
+      lat: 40.75,
+    });
+    await a.deps.places.setHome(a.userId, { name: "Home", address: "2 Side St" });
+    expect((await a.deps.places.list(a.userId)).find((p) => p.isHome)).toMatchObject({
+      geocoded: false,
+      lat: null,
+    });
+  });
+});
+
 describe("walks", () => {
   it("stores ordered ids whichever order it is given, one row per pair", async () => {
     const a = await setup("pl-e");

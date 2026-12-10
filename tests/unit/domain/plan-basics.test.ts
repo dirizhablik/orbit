@@ -29,6 +29,7 @@ const place = (pid: Place["id"], key: string, isHome = false): Place => ({
   address: null,
   lat: null,
   lng: null,
+  geocoded: false,
   source: "seen",
 });
 const withHome = [

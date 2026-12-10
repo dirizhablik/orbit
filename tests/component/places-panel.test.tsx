@@ -25,6 +25,7 @@ const place = (n: number, name: string, over: Partial<Place> = {}): Place => ({
   address: null,
   lat: null,
   lng: null,
+  geocoded: false,
   source: "seen",
   ...over,
 });
