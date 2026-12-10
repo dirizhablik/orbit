@@ -1,33 +1,30 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { AreaDetail } from "@/components/areas/area-detail";
+import { AreaList } from "@/components/areas/area-list";
 import { PageHeader } from "@/components/page-header";
-import { loadLifeAreas } from "../data";
+import { loadAreas, loadProfileOrSignIn } from "../data";
 
 export const metadata: Metadata = { title: "Areas" };
 
 export const instant = false;
 
+/** The list; on wide screens the first area's page beside it. */
 export default async function AreasPage() {
   await connection(); // auth reads the clock; a prefetch must not try to prerender it
-  const areas = (await loadLifeAreas()).filter((a) => a.archivedAt === null);
+  await loadProfileOrSignIn(); // first: signed out redirects, not an error
+  const { list, detail, ...view } = await loadAreas(null);
   return (
     <>
       <PageHeader title="Areas" />
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {areas.map((area) => (
-          <li
-            key={area.id}
-            className="flex items-center gap-3 rounded-[10px] border bg-card px-4 py-3.5"
-          >
-            <span
-              aria-hidden="true"
-              className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: area.color }}
-            />
-            <span className="font-medium">{area.name}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="grid gap-7 pb-6 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:items-start">
+        <AreaList items={list} currentId={detail?.area.id ?? null} {...view} />
+        {detail && (
+          <div className="max-lg:hidden">
+            <AreaDetail key={detail.area.id} detail={detail} {...view} />
+          </div>
+        )}
+      </div>
     </>
   );
 }

@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BasicsRepository, SuggestionLogRow } from "@/modules/basics/application/ports";
+import {
+  SuggestionKindSchema,
+  type BasicsRepository,
+  type SuggestionLogRow,
+} from "@/modules/basics/application/ports";
 import {
   RoutineSchema,
   type BasicOverride,
@@ -140,7 +144,7 @@ export class SupabaseBasicsRepository implements BasicsRepository {
     const { data, error } = await query.order("date").order("hour");
     if (error) throw new DomainError("storage_failed", `Suggestion log read failed: ${error.code}`);
     return data.map((r) => ({
-      kind: r.kind as SuggestionLogRow["kind"],
+      kind: SuggestionKindSchema.parse(r.kind),
       lifeAreaId: r.life_area_id === null ? null : LifeAreaIdSchema.parse(r.life_area_id),
       weekday: r.weekday,
       hour: r.hour,

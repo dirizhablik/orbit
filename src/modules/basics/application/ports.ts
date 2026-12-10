@@ -1,10 +1,20 @@
+import { z } from "zod";
 import type { LifeAreaId, LocalDate, PlaceId, UserId } from "@/modules/shared/domain";
 import type { BasicOverride, Place, PlaceWalk, Routine } from "../domain";
 import type { MealName } from "../domain";
 
+/** What a log row records: a basics fix, a habit's Slipping slot, or a "Track it?" answer. */
+export const SuggestionKindSchema = z.enum([
+  "meal_fix",
+  "snack",
+  "end_late",
+  "habit_slot",
+  "habit_track",
+]);
+
 /** One `suggestion_log` row: no title, place or notice text, ever. */
 export interface SuggestionLogRow {
-  kind: "meal_fix" | "snack" | "end_late";
+  kind: z.infer<typeof SuggestionKindSchema>;
   lifeAreaId: LifeAreaId | null;
   /** 0 = Sunday, in the profile zone, like `hour` and `date`. */
   weekday: number;

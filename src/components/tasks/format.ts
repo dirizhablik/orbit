@@ -1,4 +1,5 @@
 import { formatClock, formatDuration, type TimeFormat } from "@/components/calendar/format";
+import type { CalendarItem } from "@/modules/events/domain";
 import { localDateAt, type Instant, type TimeZoneId } from "@/modules/shared/domain";
 import type { Task } from "@/modules/tasks/domain";
 
@@ -43,4 +44,16 @@ export function dueText(task: Pick<Task, "due">, now: Instant, zone: TimeZoneId)
   if (overdue) return "Overdue";
   const date = due.kind === "date" ? due.date : localDateAt(Date.parse(due.at), zone);
   return `Due ${dateLabel(date, localDateAt(Date.parse(now), zone))}`;
+}
+
+/** When a calendar item happens: "Thu 9am" when timed, else the day ("Today", "Sun"). */
+export function itemWhen(
+  { timing: t }: CalendarItem,
+  now: Instant,
+  zone: TimeZoneId,
+  timeFormat: TimeFormat,
+): string {
+  if (t.kind === "timed") return whenText(t.start, now, zone, timeFormat);
+  if (t.kind === "due" && t.at !== null) return whenText(t.at, now, zone, timeFormat);
+  return dateLabel(t.kind === "all_day" ? t.startDate : t.date, localDateAt(Date.parse(now), zone));
 }

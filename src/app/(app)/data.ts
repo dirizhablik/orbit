@@ -239,12 +239,17 @@ async function history() {
   return { actor, d, h, timeFormat: profile.preferences.timeFormat };
 }
 
-/** The Areas list, and one area's page when `areaId` is given (null when it isn't the user's). */
+/**
+ * The Areas list and one area's page: `areaId`'s, or the first listed area's when it's null.
+ * The page is null when the user has no such area (or no areas).
+ */
 export async function loadAreas(areaId: LifeAreaId | null) {
   const { h, timeFormat } = await history();
+  const list = areaList(h);
+  const id = areaId ?? list[0]?.area.id ?? null;
   return {
-    list: areaList(h),
-    detail: areaId === null ? null : areaDetail(h, areaId),
+    list,
+    detail: id === null ? null : areaDetail(h, id),
     zone: h.zone,
     now: h.now,
     timeFormat,

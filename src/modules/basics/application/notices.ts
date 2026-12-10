@@ -12,12 +12,12 @@ import {
   localDateAt,
   type LocalDate,
 } from "@/modules/shared/domain";
-import type { BasicsRepository } from "./ports";
+import { SuggestionKindSchema, type BasicsRepository } from "./ports";
 
 const DismissInput = z.object({ id: z.string().min(1).max(200), date: LocalDateSchema }).strict();
 const LogInput = z
   .object({
-    kind: z.enum(["meal_fix", "snack", "end_late"]),
+    kind: SuggestionKindSchema,
     areaId: LifeAreaIdSchema.nullable(),
     at: InstantSchema,
     outcome: z.enum(["accepted", "dismissed"]),

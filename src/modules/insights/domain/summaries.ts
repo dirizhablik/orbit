@@ -388,3 +388,6 @@ export function meSummary(h: History) {
     enoughHistory: firstHistoryWeek(input) !== null,
   };
 }
+
+export type AreaListItem = ReturnType<typeof areaList>[number];
+export type AreaDetail = NonNullable<ReturnType<typeof areaDetail>>;

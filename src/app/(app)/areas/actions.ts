@@ -10,6 +10,7 @@ import {
   updateHabit,
 } from "@/modules/habits/application";
 import type { Habit } from "@/modules/habits/domain";
+import { answerTrack } from "@/modules/insights/application";
 import {
   addChecklistItem,
   clearDone,
@@ -38,7 +39,7 @@ async function run<T extends object>(
 ): Promise<ActionResult<T>> {
   try {
     const result = await job(await getActor(), await deps());
-    revalidatePath("/areas");
+    revalidatePath("/areas", "layout"); // the list and every /areas/[id]
     return { ok: true, savedAt: Date.now(), ...result };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
@@ -145,6 +146,14 @@ export async function clearDoneAction(input: unknown): Promise<ActionResult<obje
 export async function reorderChecklistAction(input: unknown): Promise<ActionResult<object>> {
   return run("checklist.reorder_failed", async (a, d) => {
     await reorderChecklist(a, input, d);
+    return {};
+  });
+}
+
+/** "Track it" or "Not now" on an area's suggestion: `{ key, accept, areaId, title, perWeek }`. */
+export async function answerTrackAction(input: unknown): Promise<ActionResult<object>> {
+  return run("habits.track_failed", async (a, d) => {
+    await answerTrack(a, input, d, canonicalInstant(Date.now()));
     return {};
   });
 }

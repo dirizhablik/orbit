@@ -212,7 +212,11 @@ export class FakeBasicsRepository implements BasicsRepository {
     add: async () => {},
     listAll: async () => [],
   };
-  log = { add: async () => {}, listAll: async () => [], listSince: async () => [] };
+  log: BasicsRepository["log"] = {
+    add: async () => {},
+    listAll: async () => [],
+    listSince: async () => [],
+  };
 }
 
 /** Only what the scheduling tests need: read-only places and walks. */
