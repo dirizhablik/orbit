@@ -40,7 +40,8 @@ What an event means is learned from the user's own areas, people and corrections
   area (or two); unsure guesses ask with one tap; every answer teaches Orbit.
 - **Ask Orbit:** a sheet where you ask about your time, answered by Orbit's own planners with
   one-tap actions. Works with rules alone; understands free-form text when AI is on.
-- **AI connection:** a provider-neutral `LanguageModel` port with a Gemini adapter, behind a key
+- **AI connection:** a provider-neutral `LanguageModel` port with one OpenAI-compatible adapter, so
+  any provider that speaks that format works by configuration, behind a key
   **and** the user's switch.
 - **Routine suggestions:** "Orbit noticed" offers to update the usual meal times from what the user
   actually does.
@@ -77,9 +78,10 @@ What an event means is learned from the user's own areas, people and corrections
 3. 1 plus an AI model. Smarter, but sends titles to a provider. Rejected: the developer wants
    sorting private and always on.
 
-**The AI provider** (developer chose Gemini, with billing on): a provider-neutral port, so Ollama,
-another provider or Claude is a new adapter, not a rewrite. With billing on, Gemini doesn't use the
-text to improve its products.
+**The AI provider** (developer's choice: not fixed; Gemini for now, maybe another later): one adapter
+that speaks the OpenAI-compatible chat format, which Gemini, OpenAI, OpenRouter, Groq and Ollama
+all accept. Switching provider is three settings (base URL, key, model), not code. A provider that
+doesn't speak it (e.g. Claude's own API) would be a second adapter behind the same port.
 
 **How a two-area event counts** (developer chose 3):
 1. Full hours in both areas everywhere. Rejected: Me's week adds up to more than the real week.
@@ -201,16 +203,21 @@ these:" with the chips.
 ### AI connection and privacy
 
 - **Port:** `LanguageModel.parseRequest(question, context) → AssistantRequest | null` in the
-  `assistant` application layer. **Adapter:** Gemini, in `src/infrastructure/ai/`, using JSON
-  structured output. The model id lives in config (`GEMINI_MODEL`, with a default), not code.
-- **Key:** `GEMINI_API_KEY`, server-only, never `NEXT_PUBLIC_`. The developer adds it to
-  `.env.local`; `.env.example` gets the empty name.
+  `assistant` application layer. **Adapter:** OpenAI-compatible chat completions with JSON output,
+  in `src/infrastructure/ai/`, plain `fetch` (no SDK). The reply is Zod-validated whatever the
+  provider.
+- **Config (server-only, never `NEXT_PUBLIC_`):** `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, and
+  `AI_PROVIDER_NAME` (shown to the user, e.g. "Google Gemini"). `AI_NO_TRAINING=true` is set only
+  when the provider account doesn't use the text for training (for Gemini: billing on, which the
+  developer confirmed). AI is available only when base URL, key and model are all set. The developer
+  adds them to `.env.local`; `.env.example` gets the empty names and a commented Gemini example
+  (`https://generativelanguage.googleapis.com/v1beta/openai/`).
 - **Switch:** a new profile preference `askOrbitAi` (default off) in Settings → Data and privacy:
-  "Use AI for Ask Orbit". On: "To understand your question, Orbit sends it to Google's Gemini with
-  today's date and your area names. Nothing else from your calendar is sent, and it isn't used to
-  train models." Off: "Ask Orbit still answers the questions it knows, without AI." The "not used to
-  train models" line holds because billing is on for the project (developer confirmed); the setup
-  doc says so.
+  "Use AI for Ask Orbit". On: "To understand your question, Orbit sends it to <AI_PROVIDER_NAME>
+  with today's date and your area names. Nothing else from your calendar is sent." plus "It isn't
+  used to train models." only when `AI_NO_TRAINING` is true. Off: "Ask Orbit still answers the
+  questions it knows, without AI." With no AI configured, the row says "AI isn't set up" and the
+  switch is disabled.
 - **What is sent:** the question text, the local date, weekday, time and time zone, and the user's
   area names. Never event titles, notes, attendees, emails, people's names, tasks or the calendar.
   (Stricter than parent §7.4's "busy slots": references to events are resolved locally.)
@@ -259,7 +266,7 @@ these:" with the chips.
   files are cached, and the threshold values.
 - Whether vectors are stored with pgvector or a float array (a user has hundreds of examples, so
   in-memory cosine is fine).
-- The Gemini call details (REST or SDK), timeout and daily cap values.
+- The timeout and daily cap values, and the JSON-output mode used (JSON schema where the provider supports it, else JSON mode plus Zod).
 - Intent patterns and template wording beyond the examples, idea scoring in `free_time`, and how
   `should_i` weighs its reasons.
 - Sheet layout on desktop and mobile within the prototype's look.
@@ -294,8 +301,9 @@ these:" with the chips.
   Hours count fully on Areas pages and half per area in Me.
 - §5 Add bar + Ask Orbit: Ask Orbit answers `free_time`, `should_i`, `fit_new`, `plan_day` and
   `week_recap`; AI only turns text into a request.
-- §7.4 AI: the `LanguageModel` port is provider-neutral; the first adapter is Gemini
-  (`GEMINI_API_KEY`, `GEMINI_MODEL`). Context sent is the question, local date and time, zone and
+- §7.4 AI: the `LanguageModel` port is provider-neutral; its adapter speaks the OpenAI-compatible
+  format (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_PROVIDER_NAME`, `AI_NO_TRAINING`); Gemini is
+  the first provider configured. Context sent is the question, local date and time, zone and
   area names only; no busy slots or titles. LLM rewording of status text is dropped from v1.
 - §5 Settings: "Orbit noticed" routine suggestions cover meal times (Stage 6b).
 - §8 Stage 6b: Ask Orbit, the AI adapter, smarter areas, routine suggestions, and 6a's leftovers.
