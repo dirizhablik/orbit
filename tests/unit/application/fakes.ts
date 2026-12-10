@@ -75,6 +75,34 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
       });
     });
   }
+
+  async insert(
+    ownerId: UserId,
+    area: { name: string; color: string; kind: "custom"; weight: 5; sortOrder: number },
+    now: Instant,
+  ): Promise<LifeArea> {
+    const row = {
+      ...area,
+      id: crypto.randomUUID() as LifeArea["id"],
+      ownerId,
+      description: null,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.rows.push(row);
+    return row;
+  }
+
+  async update(ownerId: UserId, id: LifeArea["id"], fields: { name?: string; color?: string }) {
+    const row = this.rows.find((r) => r.ownerId === ownerId && r.id === id);
+    if (row) Object.assign(row, fields);
+  }
+
+  async archive(ownerId: UserId, id: LifeArea["id"], now: Instant) {
+    const row = this.rows.find((r) => r.ownerId === ownerId && r.id === id);
+    if (row) Object.assign(row, { archivedAt: now, updatedAt: now });
+  }
 }
 
 type OwnedTask = Task & { ownerId: UserId };

@@ -55,3 +55,6 @@ export const DEFAULT_LIFE_AREAS: readonly LifeAreaTemplate[] = [
   { kind: "hobbies", name: "Hobbies", color: "#7a63d6", weight: 4 },
   { kind: "wellbeing", name: "Rest", color: "#8a8f99", weight: 7 },
 ];
+
+/** The colors an area can take: those of the default templates, in order. */
+export const AREA_PALETTE: readonly string[] = DEFAULT_LIFE_AREAS.map((a) => a.color);
