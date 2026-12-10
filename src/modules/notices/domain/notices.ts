@@ -177,7 +177,7 @@ export function noticesFor(input: {
   }
 
   for (const meal of meals) {
-    if (!protect || !meal.skipped || over(meal) || !nextLong) continue;
+    if (!protect || !meal.skipped || !nextLong) continue;
     out.push({
       id: `skipped:${meal.key}`,
       title: `You skipped ${meal.name}`,

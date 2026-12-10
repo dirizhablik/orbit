@@ -216,13 +216,12 @@ describe("noticesFor: moved and skipped meals", () => {
     expect(run(chem, { now: "14:00" })).toEqual([]); // lunch 1:30 to 2pm is over
   });
 
-  it("says nothing about a skipped meal that has ended", () => {
+  it("still offers the snack after the skipped meal's time, until the long item starts", () => {
     const items = [item("Exam", "15:00", "17:00", { origin: imported })];
     const overrides = [{ date: DAY, meal: "lunch" as const, skipped: true, movedMinute: null }];
-    expect(run(items, { now: "12:45", overrides }).map((n) => n.id)).toEqual([
-      "skipped:2026-03-02:lunch",
-    ]);
-    expect(run(items, { now: "13:00", overrides })).toEqual([]);
+    for (const now of ["12:45", "13:00", "14:30"])
+      expect(run(items, { now, overrides }).map((n) => n.id)).toEqual(["skipped:2026-03-02:lunch"]);
+    expect(run(items, { now: "15:30", overrides })).toEqual([]);
   });
 
   it("offers a snack before the next long item when a meal is skipped", () => {
