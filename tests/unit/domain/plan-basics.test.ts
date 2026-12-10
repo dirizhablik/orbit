@@ -359,6 +359,16 @@ describe("planBasics: an item that crosses midnight", () => {
     expect(walks(plan({ date: next, items: [late], places: withHome }))).toEqual([]);
   });
 
+  it("has no walk before an item that starts exactly at midnight, and keys stay consecutive", () => {
+    const night = item("Shift", "00:00", "02:00", { location: "Snell Library" });
+    const morning = item("Class", "09:00", "10:00", { location: "Richards Hall" });
+    const basics = plan({ items: [night, morning], places: withHome });
+    expect(walks(basics).map((w) => [w.key, w.from, w.to, w.start])).toEqual([
+      [`${DAY}:walk:0`, library, richards, at("08:45")],
+      [`${DAY}:walk:1`, richards, home, at("10:00")],
+    ]);
+  });
+
   it("clips a walk that would start before midnight, keeping its real minutes", () => {
     const early = item("Shift", "00:10", "02:00", { location: "Snell Library" });
     const basics = plan({ items: [early], places: withHome });

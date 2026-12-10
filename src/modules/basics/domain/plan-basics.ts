@@ -103,13 +103,15 @@ export function planBasics(input: {
     const { minutes, source } = walkBetween(from, to, input.walks);
     const [walkStart, walkEnd] =
       before === null ? [start, start + minutes * MINUTE_MS] : [start - minutes * MINUTE_MS, start];
-    const end = Math.min(walkEnd, dayEnd);
+    const [clippedStart, end] = [Math.max(walkStart, dayStart), Math.min(walkEnd, dayEnd)];
+    // Wholly outside the day: an item from 00:00 sharp, or a walk home from 24:00.
+    if (end <= clippedStart) return;
     walks.push({
       kind: "walk",
       key: `${date}:walk:${walks.length}`,
       from,
       to,
-      start: canonicalInstant(Math.max(walkStart, dayStart)),
+      start: canonicalInstant(clippedStart),
       end: canonicalInstant(end),
       minutes,
       estimated: source === "estimate",
@@ -123,15 +125,14 @@ export function planBasics(input: {
   for (const { item, start, end } of items) {
     const here = placeOf(item, input.places)?.id;
     if (here) {
-      // An item already running at midnight: the student is there, no walk before it.
-      if (at !== null && at !== here && start >= dayStart)
-        addWalk(at, here, start, item.key, prevEnd);
+      // An item running at midnight: the student is there; addWalk drops the walk before it.
+      if (at !== null && at !== here) addWalk(at, here, start, item.key, prevEnd);
       at = here;
     }
     prevEnd = Math.max(prevEnd, end);
   }
-  // The walk home belongs to the day the last item ends; ending at midnight leaves none in the day.
-  if (home !== null && at !== null && at !== home && prevEnd < dayEnd) {
+  // The walk home belongs to the day the last item ends; addWalk drops it if that's 24:00 or later.
+  if (home !== null && at !== null && at !== home) {
     addWalk(at, home, prevEnd, null, prevEnd);
   }
 
@@ -171,6 +172,7 @@ export function planBasics(input: {
   const starts = (from: number, to: number) => {
     const found: number[] = [];
     for (let m = Math.ceil(from / GRID) * GRID; m + MEAL_MINUTES <= to; m += GRID) {
+      // Defensive: no real zone's spring-forward gap falls inside a meal window.
       const exists = wallOf(Date.parse(wallTimeToInstant(date, m, zone))) === m;
       if (exists && !busy.some((s) => m < s.to && s.from < m + MEAL_MINUTES)) found.push(m);
     }
