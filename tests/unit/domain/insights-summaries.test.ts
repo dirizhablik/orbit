@@ -290,8 +290,8 @@ describe("meSummary", () => {
       { areaId: null, name: "No area", color: null, thisWeek: 30, average: 0 },
     ]);
     expect(me.lead).toBe("Mostly Gym this week.");
-    expect(me.goals.map((g) => [g.habit.title, g.cadence, g.squares.length])).toEqual([
-      ["Lift", "3 times a week", 9],
+    expect(me.goals.map((g) => [g.habit.title, g.color, g.cadence, g.squares.length])).toEqual([
+      ["Lift", "#2e9e6a", "3 times a week", 9],
     ]);
     expect(me.enoughHistory).toBe(true);
   });

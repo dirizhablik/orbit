@@ -348,7 +348,13 @@ export function meSummary(h: History) {
     .filter((x) => x.active)
     .map((habit) => {
       const squares = habitSquares(habit, occurrencesOf(h, habit), h.weeks);
-      return { habit, cadence: cadenceText(habit.cadence), squares, streak: habitStreak(squares) };
+      return {
+        habit,
+        color: areas.find((a) => a.id === habit.lifeAreaId)?.color ?? null,
+        cadence: cadenceText(habit.cadence),
+        squares,
+        streak: habitStreak(squares),
+      };
     });
 
   const byArea = bucketMinutes(h.past, h.zone);
@@ -391,3 +397,4 @@ export function meSummary(h: History) {
 
 export type AreaListItem = ReturnType<typeof areaList>[number];
 export type AreaDetail = NonNullable<ReturnType<typeof areaDetail>>;
+export type MeSummary = ReturnType<typeof meSummary>;
