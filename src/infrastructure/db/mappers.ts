@@ -13,6 +13,7 @@ import {
   type Connection,
   type SyncedTaskDraft,
 } from "@/modules/integrations/domain";
+import { HabitSchema, type Habit } from "@/modules/habits/domain";
 import { LifeAreaSchema, type LifeArea } from "@/modules/life-areas/domain";
 import { UserProfileSchema, type UserProfile } from "@/modules/profile/domain";
 import {
@@ -350,4 +351,25 @@ export function sealedFromRow(
     authTag: fromHex(row.auth_tag),
     keyVersion: row.key_version,
   };
+}
+
+type HabitRow = Database["public"]["Tables"]["habits"]["Row"];
+
+export function habitFromRow(row: HabitRow): Habit {
+  return parseRow(
+    "habits",
+    HabitSchema.safeParse({
+      id: row.id,
+      lifeAreaId: row.life_area_id,
+      title: row.title,
+      cadence:
+        row.cadence_kind === "per_week"
+          ? { kind: "per_week", times: row.cadence_n }
+          : { kind: "every_days", days: row.cadence_n },
+      counting: row.counting,
+      keyword: row.keyword,
+      active: row.active,
+      createdAt: instant(row.created_at),
+    }),
+  );
 }

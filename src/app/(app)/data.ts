@@ -13,6 +13,7 @@ import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-rep
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
 import type { Database } from "@/infrastructure/db/database.types";
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
+import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
@@ -57,6 +58,7 @@ export async function deps() {
   return {
     profiles: new SupabaseProfileRepository(db),
     areas: new SupabaseLifeAreaRepository(db),
+    habits: new SupabaseHabitRepository(db),
     deleter: new SupabaseAccountDeleter(),
     connections: new SupabaseConnectionRepository(db),
     sources: new SupabaseCalendarSourceRepository(db),

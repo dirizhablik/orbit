@@ -1,5 +1,7 @@
 import type { BasicsRepository, PlaceRepository } from "@/modules/basics/application/ports";
 import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
+import type { HabitFields, HabitRepository } from "@/modules/habits/application/ports";
+import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { LifeArea, LifeAreaTemplate } from "@/modules/life-areas/domain";
 import type {
@@ -7,7 +9,14 @@ import type {
   ProfileRepository,
 } from "@/modules/profile/application/profile-repository";
 import { UserProfileSchema, type UserProfile } from "@/modules/profile/domain";
-import { DomainError, type Instant, type TaskId, type UserId } from "@/modules/shared/domain";
+import {
+  DomainError,
+  type HabitId,
+  type Instant,
+  type LocalDate,
+  type TaskId,
+  type UserId,
+} from "@/modules/shared/domain";
 import type { TaskChanges, TaskRepository } from "@/modules/tasks/application/task-repository";
 import { isOpenTask, type RestorableTask, type Task } from "@/modules/tasks/domain";
 
@@ -208,5 +217,61 @@ export class FakePlaceRepository implements PlaceRepository {
   marked: string[] = [];
   async markGeocoded(_u: unknown, id: string) {
     this.marked.push(id);
+  }
+}
+
+export class FakeHabitRepository implements HabitRepository {
+  rows: (Habit & { ownerId: UserId })[] = [];
+  checks: (HabitCheckoff & { ownerId: UserId })[] = [];
+
+  async list(userId: UserId): Promise<Habit[]> {
+    return this.rows.filter((h) => h.ownerId === userId);
+  }
+
+  async get(userId: UserId, id: HabitId): Promise<Habit | null> {
+    const row = this.rows.find((h) => h.ownerId === userId && h.id === id);
+    return row ? { ...row } : null;
+  }
+
+  async insert(userId: UserId, habit: Omit<Habit, "id" | "createdAt">, now: Instant) {
+    const row = { ...habit, id: crypto.randomUUID() as HabitId, createdAt: now, ownerId: userId };
+    this.rows.push(row);
+    return row;
+  }
+
+  async update(userId: UserId, id: HabitId, fields: HabitFields) {
+    const row = this.rows.find((h) => h.ownerId === userId && h.id === id);
+    if (row) Object.assign(row, fields);
+  }
+
+  async remove(userId: UserId, id: HabitId) {
+    this.rows = this.rows.filter((h) => !(h.ownerId === userId && h.id === id));
+    this.checks = this.checks.filter((c) => !(c.ownerId === userId && c.habitId === id)); // cascade
+  }
+
+  async checkoffs(userId: UserId, range: { from: LocalDate; to: LocalDate }) {
+    return this.checks
+      .filter((c) => c.ownerId === userId && c.date >= range.from && c.date <= range.to)
+      .map(({ habitId, date }) => ({ habitId, date }));
+  }
+
+  async addCheckoff(userId: UserId, habitId: HabitId, date: LocalDate) {
+    if (
+      !this.checks.some((c) => c.ownerId === userId && c.habitId === habitId && c.date === date)
+    ) {
+      this.checks.push({ ownerId: userId, habitId, date });
+    }
+  }
+
+  async removeCheckoff(userId: UserId, habitId: HabitId, date: LocalDate) {
+    this.checks = this.checks.filter(
+      (c) => !(c.ownerId === userId && c.habitId === habitId && c.date === date),
+    );
+  }
+
+  async listAllCheckoffs(userId: UserId) {
+    return this.checks
+      .filter((c) => c.ownerId === userId)
+      .map(({ habitId, date }) => ({ habitId, date }));
   }
 }

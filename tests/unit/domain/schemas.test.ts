@@ -6,9 +6,9 @@ import {
 } from "@/modules/integrations/domain";
 import { DEFAULT_LIFE_AREAS, LifeAreaSchema } from "@/modules/life-areas/domain";
 import { PlanningPreferenceSchema } from "@/modules/planning/domain";
-import { RoutineCadenceSchema } from "@/modules/routines/domain";
 import { goalProgress } from "@/modules/goals/domain";
 import { UserPreferencesSchema } from "@/modules/profile/domain";
+import { WeekdaysSchema } from "@/modules/shared/domain";
 import { instant } from "../fixtures";
 
 describe("life areas", () => {
@@ -31,27 +31,10 @@ describe("life areas", () => {
   });
 });
 
-describe("routines", () => {
-  it("rejects flexible cadences whose minimum exceeds the maximum", () => {
-    const cadence = {
-      kind: "flexible",
-      period: "week",
-      minTimes: 4,
-      maxTimes: 2,
-      preferredWeekdays: [],
-    };
-    expect(RoutineCadenceSchema.safeParse(cadence).success).toBe(false);
-    expect(RoutineCadenceSchema.safeParse({ ...cadence, minTimes: 2, maxTimes: 4 }).success).toBe(
-      true,
-    );
-  });
-});
-
 describe("weekday sets", () => {
   it("rejects duplicate weekdays", () => {
-    const fixed = { kind: "fixed", weekdays: [1, 1], startTime: "07:00", timeZone: "UTC" };
-    expect(RoutineCadenceSchema.safeParse(fixed).success).toBe(false);
-    expect(RoutineCadenceSchema.safeParse({ ...fixed, weekdays: [1, 3] }).success).toBe(true);
+    expect(WeekdaysSchema.safeParse([1, 1]).success).toBe(false);
+    expect(WeekdaysSchema.safeParse([1, 3]).success).toBe(true);
   });
 });
 
