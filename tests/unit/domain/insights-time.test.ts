@@ -100,13 +100,13 @@ describe("weeks and midnight", () => {
 });
 
 describe("DST fall-back week in New York (machine in Tokyo)", () => {
-  // 01:30-02:30 local is the repeated hour on 2026-11-01: 05:30Z-07:30Z is 120 real minutes
+  // Clocks fall back at 02:00 EDT on 2026-11-01 (06:00Z); that day is 25 hours long.
   const dates = Array.from({ length: 7 }, (_, i) => addDays(d("2026-10-26"), i));
   const daily = dates.map((date) => {
     // 01:30-02:30 wall time, EDT (UTC-4) before Nov 1, EST (UTC-5) from Nov 1 02:00 local on
     const [y, m, dd] = date.split("-").map(Number);
     const base = Date.UTC(y!, m! - 1, dd!, 1, 30);
-    const offset = date < "2026-11-01" ? 4 : date === "2026-11-01" ? 4 : 5;
+    const offset = date <= "2026-11-01" ? 4 : 5;
     const start = base + offset * 3_600_000;
     return day(
       date,
@@ -123,6 +123,29 @@ describe("DST fall-back week in New York (machine in Tokyo)", () => {
     const m = bucketMinutes(spansOf(daily, NY), NY).get(A)!;
     expect(m.night).toBe(420);
     expect(m.morning).toBe(0);
+  });
+});
+
+describe("DST boundaries in New York", () => {
+  it("splits 23:00 Oct 31 to 01:00 Nov 1 into 60 minutes per day", () => {
+    const item = ev("x", "2026-11-01T03:00:00.000Z", "2026-11-01T05:00:00.000Z");
+    const spans = spansOf([day("2026-10-31", item), day("2026-11-01", item)], NY);
+    const one = (date: string, next: string) => minutesByArea(spans, range(date, next), FAR).get(A);
+    expect([one("2026-10-31", "2026-11-01"), one("2026-11-01", "2026-11-02")]).toEqual([60, 60]);
+  });
+  it("counts 00:00-05:00 on the 25-hour day as 360 night minutes", () => {
+    const item = ev("x", "2026-11-01T04:00:00.000Z", "2026-11-01T10:00:00.000Z");
+    expect(bucketMinutes(spansOf([day("2026-11-01", item)], NY), NY).get(A)!.night).toBe(360);
+  });
+  it("counts 01:00-04:00 on the spring-forward day as 120 minutes", () => {
+    const item = ev("x", "2026-03-08T06:00:00.000Z", "2026-03-08T08:00:00.000Z");
+    const spans = spansOf([day("2026-03-08", item)], NY);
+    expect(minutesByArea(spans, range("2026-03-08", "2026-03-09"), FAR).get(A)).toBe(120);
+  });
+  it("splits 04:30-05:30 on the spring-forward day into 30 night and 30 morning", () => {
+    const item = ev("x", "2026-03-08T08:30:00.000Z", "2026-03-08T09:30:00.000Z");
+    const m = bucketMinutes(spansOf([day("2026-03-08", item)], NY), NY).get(A)!;
+    expect([m.night, m.morning]).toEqual([30, 30]);
   });
 });
 
@@ -147,6 +170,7 @@ describe("buckets", () => {
   it("names the bucket of an instant in the zone", () => {
     expect(bucketOfInstant(at("2026-12-08T14:00:00.000Z"), NY)).toBe("morning"); // 09:00
     expect(bucketOfInstant(at("2026-12-08T10:00:00.000Z"), NY)).toBe("morning"); // 05:00
+    expect(bucketOfInstant(at("2026-11-01T09:00:00.000Z"), NY)).toBe("night"); // 04:00 EST
   });
 });
 
