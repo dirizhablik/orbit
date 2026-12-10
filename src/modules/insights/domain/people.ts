@@ -1,5 +1,5 @@
 import type { Person } from "@/modules/life-areas/domain/person";
-import type { LocalDate } from "@/modules/shared/domain";
+import { localDateAt, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
 import { daysBetween, type Span } from "./time";
 
 /** The name as a whole word, case-insensitive; letters and digits (any script) are word characters. */
@@ -25,9 +25,9 @@ export function personOverdue(
   person: Person,
   lastSeen: LocalDate | null,
   today: LocalDate,
+  zone: TimeZoneId,
 ): { days: number } | null {
-  // shortcut: createdAt's date is read as UTC, so it can be a day off the profile's.
-  const from = lastSeen ?? (person.createdAt.slice(0, 10) as LocalDate);
+  const from = lastSeen ?? (localDateAt(Date.parse(person.createdAt), zone) as LocalDate);
   const days = daysBetween(from, today);
   return days > person.everyDays ? { days } : null;
 }

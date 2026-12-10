@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addDays } from "@/modules/events/domain";
 import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
 import {
   habitMatches,
@@ -10,8 +11,10 @@ import {
   typicalMinutes,
   type Span,
 } from "@/modules/insights/domain";
-import type { HabitId, Instant, LifeAreaId, LocalDate } from "@/modules/shared/domain";
+import type { HabitId, Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
+const UTC = "UTC" as TimeZoneId;
+const TOKYO = "Asia/Tokyo" as TimeZoneId;
 const AREA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as LifeAreaId;
 const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" as LifeAreaId;
 const HID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc" as HabitId;
@@ -90,10 +93,7 @@ describe("habitOccurrences", () => {
 describe("squares and streak", () => {
   const today = d("2026-12-10"); // Thursday
   const weeks = historyWeeks(today, "monday");
-  const full = (w: { start: LocalDate }) =>
-    [0, 1, 2].map((i) =>
-      d(`${w.start.slice(0, 8)}${String(Number(w.start.slice(8)) + i).padStart(2, "0")}`),
-    );
+  const full = (w: { start: LocalDate }) => [0, 1, 2].map((i) => addDays(w.start, i));
 
   it("fills a week once its target is met", () => {
     const occ = habitOccurrences(
@@ -111,8 +111,7 @@ describe("squares and streak", () => {
   });
   it("streak: 0 when the last full week missed, 8 when all filled, 9 with the current week", () => {
     expect(habitStreak([true, true, true, true, true, true, true, false, null])).toBe(0);
-    const eight = weeks.slice(0, 8).flatMap((w) => full(w).filter((x) => x < "2026-12-31"));
-    // weeks stay within Oct-Dec so day arithmetic above never overflows a month in this range
+    const eight = weeks.slice(0, 8).flatMap(full);
     const sq8 = habitSquares(habit(), eight, weeks);
     expect(habitStreak(sq8)).toBe(8);
     expect(habitStreak([...sq8.slice(0, 8), true])).toBe(9);
@@ -123,19 +122,29 @@ describe("habitSlipping", () => {
   const today = d("2026-12-10");
   const start = d("2026-10-08");
   it("slips past ceil(2 x gap) days", () => {
-    expect(habitSlipping(habit(), [d("2026-12-01")], [], today, start)).toEqual({ days: 9 });
-    expect(habitSlipping(habit(), [d("2026-12-06")], [], today, start)).toBeNull();
+    expect(habitSlipping(habit(), [d("2026-12-01")], [], today, start, UTC)).toEqual({ days: 9 });
+    expect(habitSlipping(habit(), [d("2026-12-06")], [], today, start, UTC)).toBeNull();
   });
   it("a matching event in the next 7 days means not slipping", () => {
     expect(
-      habitSlipping(habit(), [d("2026-12-01")], [span("n", "2026-12-11")], today, start),
+      habitSlipping(habit(), [d("2026-12-01")], [span("n", "2026-12-11")], today, start, UTC),
     ).toBeNull();
   });
   it("never happened: measured from the later of window start and creation", () => {
     const young = habit({ createdAt: "2026-12-07T08:00:00.000Z" as Instant });
-    expect(habitSlipping(young, [], [], today, start)).toBeNull();
+    expect(habitSlipping(young, [], [], today, start, UTC)).toBeNull();
     const old = habit({ createdAt: "2026-11-10T08:00:00.000Z" as Instant });
-    expect(habitSlipping(old, [], [], today, start)).toEqual({ days: 30 });
+    expect(habitSlipping(old, [], [], today, start, UTC)).toEqual({ days: 30 });
+  });
+});
+
+describe("habitSlipping zone", () => {
+  it("reads createdAt as a date in the profile zone", () => {
+    // 2026-12-07T20:00Z is Dec 8 in Tokyo, Dec 7 in UTC
+    const h = habit({ createdAt: "2026-12-07T20:00:00.000Z" as Instant });
+    const today = d("2026-12-13");
+    expect(habitSlipping(h, [], [], today, d("2026-10-08"), TOKYO)).toBeNull(); // 5 days, threshold 5
+    expect(habitSlipping(h, [], [], today, d("2026-10-08"), UTC)).toEqual({ days: 6 });
   });
 });
 

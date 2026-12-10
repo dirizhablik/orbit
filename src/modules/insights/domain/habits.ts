@@ -4,7 +4,7 @@ import {
   type Habit,
   type HabitCheckoff,
 } from "@/modules/habits/domain/habit";
-import type { LocalDate } from "@/modules/shared/domain";
+import { localDateAt, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
 import { daysBetween, type Span, type Week } from "./time";
 
 export function habitMatches(habit: Habit, span: Span): boolean {
@@ -69,10 +69,10 @@ export function habitSlipping(
   upcoming: readonly Span[],
   today: LocalDate,
   windowStart: LocalDate,
+  zone: TimeZoneId,
 ): { days: number } | null {
   if (upcoming.some((s) => habitMatches(habit, s))) return null;
-  // shortcut: createdAt's date is read as UTC, so it can be a day off the profile's; fine for a 2x-gap threshold.
-  const created = habit.createdAt.slice(0, 10) as LocalDate;
+  const created = localDateAt(Date.parse(habit.createdAt), zone) as LocalDate;
   const last = occurrences.at(-1) ?? (created > windowStart ? created : windowStart);
   const days = daysBetween(last, today);
   return days > Math.ceil(2 * expectedGapDays(habit.cadence)) ? { days } : null;

@@ -7,8 +7,10 @@ import {
   type Span,
 } from "@/modules/insights/domain";
 import type { Person } from "@/modules/life-areas/domain";
-import type { Instant, LifeAreaId, LocalDate, PersonId } from "@/modules/shared/domain";
+import type { Instant, LifeAreaId, LocalDate, PersonId, TimeZoneId } from "@/modules/shared/domain";
 
+const UTC = "UTC" as TimeZoneId;
+const TOKYO = "Asia/Tokyo" as TimeZoneId;
 const d = (s: string) => s as LocalDate;
 const person = (over: Partial<Person> = {}): Person => ({
   id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" as PersonId,
@@ -67,13 +69,20 @@ describe("personPlanned", () => {
 describe("personOverdue", () => {
   const today = d("2026-12-10");
   it("is overdue past everyDays", () => {
-    expect(personOverdue(person(), d("2026-11-20"), today)).toEqual({ days: 20 });
-    expect(personOverdue(person(), d("2026-11-26"), today)).toBeNull();
+    expect(personOverdue(person(), d("2026-11-20"), today, UTC)).toEqual({ days: 20 });
+    expect(personOverdue(person(), d("2026-11-26"), today, UTC)).toBeNull();
   });
   it("measures from createdAt when never seen", () => {
-    expect(personOverdue(person(), null, today)).toEqual({ days: 39 });
+    expect(personOverdue(person(), null, today, UTC)).toEqual({ days: 39 });
     expect(
-      personOverdue(person({ createdAt: "2026-12-05T00:00:00.000Z" as Instant }), null, today),
+      personOverdue(person({ createdAt: "2026-12-05T00:00:00.000Z" as Instant }), null, today, UTC),
     ).toBeNull();
+  });
+  it("reads createdAt as a date in the profile zone", () => {
+    // 2026-11-25T20:00Z is Nov 26 in Tokyo, Nov 25 in UTC; everyDays 14
+    const p = person({ createdAt: "2026-11-25T20:00:00.000Z" as Instant });
+    const t = d("2026-12-10");
+    expect(personOverdue(p, null, t, TOKYO)).toBeNull();
+    expect(personOverdue(p, null, t, UTC)).toEqual({ days: 15 });
   });
 });
