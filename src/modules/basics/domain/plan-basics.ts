@@ -1,0 +1,217 @@
+import { addDays, minuteOfDay, wallTimeToInstant } from "@/modules/events/domain";
+import type { CalendarItem } from "@/modules/events/domain/calendar";
+import {
+  canonicalInstant,
+  localMidnightInstant,
+  type Instant,
+  type LocalDate,
+  type PlaceId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+import type { BasicOverride } from "./override";
+import { placeOf, type Place } from "./place";
+import { bedMinute, MEAL_WINDOWS, type MealName, type Routine } from "./routine";
+import { walkBetween, type PlaceWalk } from "./walk";
+
+export type Basic =
+  | {
+      kind: "meal";
+      key: string;
+      name: MealName;
+      start: Instant;
+      end: Instant;
+      usual: number;
+      moved: boolean;
+      late: { after: string } | null;
+      skipped: boolean;
+      pinned: boolean;
+      past: boolean;
+    }
+  | { kind: "meal"; key: string; name: MealName; missing: true }
+  | {
+      kind: "walk";
+      key: string;
+      from: PlaceId;
+      to: PlaceId;
+      start: Instant;
+      end: Instant;
+      minutes: number;
+      estimated: boolean;
+      before: string | null;
+      tight: boolean;
+      past: boolean;
+    }
+  | { kind: "wind"; key: string; start: Instant; end: Instant };
+
+type Walk = Extract<Basic, { kind: "walk" }>;
+
+const MEALS: readonly MealName[] = ["breakfast", "lunch", "dinner"];
+const MEAL_MINUTES = 30;
+const GRID = 15;
+const MOVED_AT = 45;
+const WIND_MINUTES = 60;
+const DAY_MINUTES = 1440;
+const MINUTE_MS = 60_000;
+
+/**
+ * Meals, walks and wind-down around one local day's calendar. Works in wall-clock minutes of
+ * `date` in `zone` and converts to instants at the edge. `now` only sets `past`.
+ */
+export function planBasics(input: {
+  date: LocalDate;
+  zone: TimeZoneId;
+  items: readonly CalendarItem[];
+  routine: Routine;
+  places: readonly Place[];
+  walks: readonly PlaceWalk[];
+  overrides: readonly BasicOverride[];
+  now: Instant;
+}): Basic[] {
+  const { date, zone, routine } = input;
+  const dayStart = Date.parse(localMidnightInstant(date, zone));
+  const dayEnd = Date.parse(localMidnightInstant(addDays(date, 1), zone));
+  const nowMs = Date.parse(input.now);
+  const wallOf = (ms: number) => minuteOfDay(canonicalInstant(ms), date, zone);
+
+  const items = input.items
+    .flatMap((item) =>
+      item.busy && item.timing.kind === "timed"
+        ? [
+            {
+              item,
+              start: Date.parse(item.timing.start),
+              end: Date.parse(item.timing.end),
+              from: minuteOfDay(item.timing.start, date, zone),
+              to: minuteOfDay(item.timing.end, date, zone),
+            },
+          ]
+        : [],
+    )
+    .filter((i) => i.start < dayEnd && i.end > dayStart)
+    .sort((a, b) => a.start - b.start);
+
+  // Walks: follow the student from place to place.
+  const home = input.places.find((p) => p.isHome)?.id ?? null;
+  const walks: Walk[] = [];
+  const addWalk = (
+    from: PlaceId,
+    to: PlaceId,
+    start: number,
+    before: string | null,
+    prevEnd: number,
+  ) => {
+    const { minutes, source } = walkBetween(from, to, input.walks);
+    const [walkStart, walkEnd] =
+      before === null ? [start, start + minutes * MINUTE_MS] : [start - minutes * MINUTE_MS, start];
+    const end = Math.min(walkEnd, dayEnd);
+    walks.push({
+      kind: "walk",
+      key: `${date}:walk:${walks.length}`,
+      from,
+      to,
+      start: canonicalInstant(Math.max(walkStart, dayStart)),
+      end: canonicalInstant(end),
+      minutes,
+      estimated: source === "estimate",
+      before,
+      tight: walkStart < prevEnd,
+      past: end <= nowMs,
+    });
+  };
+  let at = home;
+  let prevEnd = -Infinity;
+  for (const { item, start, end } of items) {
+    const here = placeOf(item, input.places)?.id;
+    if (here) {
+      // An item already running at midnight: the student is there, no walk before it.
+      if (at !== null && at !== here && start >= dayStart)
+        addWalk(at, here, start, item.key, prevEnd);
+      at = here;
+    }
+    prevEnd = Math.max(prevEnd, end);
+  }
+  // The walk home belongs to the day the last item ends; ending at midnight leaves none in the day.
+  if (home !== null && at !== null && at !== home && prevEnd < dayEnd) {
+    addWalk(at, home, prevEnd, null, prevEnd);
+  }
+
+  // Meals: pinned ones first, then each nearest its usual time in what's left.
+  const busy = [
+    ...items,
+    ...walks.map((w) => ({ from: wallOf(Date.parse(w.start)), to: wallOf(Date.parse(w.end)) })),
+  ];
+  const overrideOf = (name: MealName) =>
+    input.overrides.find((o) => o.date === date && o.meal === name);
+  const placed = new Map<MealName, Basic>();
+  const place = (
+    name: MealName,
+    minute: number,
+    late: { after: string } | null,
+    pinned: boolean,
+  ) => {
+    const start = wallTimeToInstant(date, minute, zone);
+    const endMs = Date.parse(start) + MEAL_MINUTES * MINUTE_MS;
+    const usual = routine.meals[name];
+    busy.push({ from: minute, to: minute + MEAL_MINUTES });
+    placed.set(name, {
+      kind: "meal",
+      key: `${date}:${name}`,
+      name,
+      start,
+      end: canonicalInstant(endMs),
+      usual,
+      moved: Math.abs(minute - usual) >= MOVED_AT,
+      late,
+      skipped: overrideOf(name)?.skipped ?? false,
+      pinned,
+      past: endMs <= nowMs,
+    });
+  };
+  // Free starts on the grid in [from, to - 30], skipping wall minutes lost to spring-forward.
+  const starts = (from: number, to: number) => {
+    const found: number[] = [];
+    for (let m = Math.ceil(from / GRID) * GRID; m + MEAL_MINUTES <= to; m += GRID) {
+      const exists = wallOf(Date.parse(wallTimeToInstant(date, m, zone))) === m;
+      if (exists && !busy.some((s) => m < s.to && s.from < m + MEAL_MINUTES)) found.push(m);
+    }
+    return found;
+  };
+
+  for (const name of MEALS) {
+    const moved = overrideOf(name)?.movedMinute;
+    if (moved !== null && moved !== undefined) place(name, moved, null, true);
+  }
+  const bed = bedMinute(routine);
+  const wind = { from: Math.min(bed - WIND_MINUTES, DAY_MINUTES), to: Math.min(bed, DAY_MINUTES) };
+  for (const name of MEALS) {
+    if (placed.has(name)) continue;
+    const window = MEAL_WINDOWS[name];
+    const usual = routine.meals[name];
+    const from = name === "breakfast" ? Math.max(window.from, routine.up) : window.from;
+    const nearest = starts(from, window.to).sort(
+      // On a tie the later slot wins: after the class, not squeezed before it.
+      (a, b) => Math.abs(a - usual) - Math.abs(b - usual) || b - a,
+    )[0];
+    const late =
+      name === "dinner" && nearest === undefined ? starts(window.to, wind.from)[0] : undefined;
+    if (nearest !== undefined) place(name, nearest, null, false);
+    else if (late !== undefined) {
+      const pusher = items
+        .filter((i) => i.to <= late)
+        .reduce<(typeof items)[number] | null>((a, i) => (a && a.to >= i.to ? a : i), null);
+      place(name, late, pusher && { after: pusher.item.title }, false);
+    } else placed.set(name, { kind: "meal", key: `${date}:${name}`, name, missing: true });
+  }
+
+  const basics: Basic[] = [...MEALS.map((name) => placed.get(name)!), ...walks];
+  if (wind.from < wind.to) {
+    basics.push({
+      kind: "wind",
+      key: `${date}:wind`,
+      start: wallTimeToInstant(date, wind.from, zone),
+      end:
+        wind.to === DAY_MINUTES ? canonicalInstant(dayEnd) : wallTimeToInstant(date, wind.to, zone),
+    });
+  }
+  return basics;
+}
