@@ -122,7 +122,10 @@ describe("habitSlipping", () => {
   const today = d("2026-12-10");
   const start = d("2026-10-08");
   it("slips past ceil(2 x gap) days", () => {
-    expect(habitSlipping(habit(), [d("2026-12-01")], [], today, start, UTC)).toEqual({ days: 9 });
+    expect(habitSlipping(habit(), [d("2026-12-01")], [], today, start, UTC)).toEqual({
+      days: 9,
+      never: false,
+    });
     expect(habitSlipping(habit(), [d("2026-12-06")], [], today, start, UTC)).toBeNull();
   });
   it("a matching event in the next 7 days means not slipping", () => {
@@ -134,7 +137,7 @@ describe("habitSlipping", () => {
     const young = habit({ createdAt: "2026-12-07T08:00:00.000Z" as Instant });
     expect(habitSlipping(young, [], [], today, start, UTC)).toBeNull();
     const old = habit({ createdAt: "2026-11-10T08:00:00.000Z" as Instant });
-    expect(habitSlipping(old, [], [], today, start, UTC)).toEqual({ days: 30 });
+    expect(habitSlipping(old, [], [], today, start, UTC)).toEqual({ days: 30, never: true });
   });
 });
 
@@ -144,7 +147,10 @@ describe("habitSlipping zone", () => {
     const h = habit({ createdAt: "2026-12-07T20:00:00.000Z" as Instant });
     const today = d("2026-12-13");
     expect(habitSlipping(h, [], [], today, d("2026-10-08"), TOKYO)).toBeNull(); // 5 days, threshold 5
-    expect(habitSlipping(h, [], [], today, d("2026-10-08"), UTC)).toEqual({ days: 6 });
+    expect(habitSlipping(h, [], [], today, d("2026-10-08"), UTC)).toEqual({
+      days: 6,
+      never: true,
+    });
   });
 });
 

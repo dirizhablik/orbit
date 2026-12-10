@@ -73,5 +73,9 @@ describe("trackSuggestion", () => {
     ];
     expect(run(spans)).toMatchObject({ title: "Practice", weeks: 5, perWeek: 2 });
   });
+  it("skips a title too long to save (over 200 characters)", () => {
+    expect(run(inWeeks([2, 3, 4, 5, 6], "x".repeat(201)))).toBeNull();
+    expect(run(inWeeks([2, 3, 4, 5, 6], "x".repeat(200)))).toMatchObject({ weeks: 5 });
+  });
   it("full is 8 weeks", () => expect(full).toHaveLength(8));
 });

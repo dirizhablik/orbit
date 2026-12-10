@@ -52,7 +52,7 @@ export interface AccountExport {
   habitCheckoffs: HabitCheckoff[];
   people: Person[];
   checklistItems: ChecklistItem[];
-  /** Keys of suggestions hidden for good; a key names a suggestion, never its text. */
+  /** Keys of suggestions hidden for good; a key holds the normalized title: personal content. */
   hiddenSuggestions: Array<{ key: string; createdAt: Instant }>;
 }
 

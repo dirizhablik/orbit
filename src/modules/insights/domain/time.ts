@@ -152,7 +152,8 @@ export function bucketOfInstant(at: Instant, zone: TimeZoneId): Bucket {
 
 /** "45m", "1h", "2.5h", "27h"; 0 is "0h". */
 export function hoursText(minutes: number): string {
-  if (minutes > 0 && minutes < 60) return `${Math.round(minutes)}m`;
+  const m = Math.round(minutes);
+  if (m > 0 && m < 60) return `${m}m`;
   return `${Number((minutes / 60).toFixed(1))}h`;
 }
 

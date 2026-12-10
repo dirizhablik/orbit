@@ -15,10 +15,15 @@ describe("statusLine", () => {
     expect(
       statusLine({
         ...base,
-        slipping: { title: "Gym", days: 9 },
+        slipping: { title: "Gym", days: 9, never: false },
         steady: { title: "X", weeks: 5 },
       }),
     ).toBe("Gym last happened 9 days ago.");
+  });
+  it("a slipping habit that never happened says so", () => {
+    expect(statusLine({ ...base, slipping: { title: "Read", days: 6, never: true } })).toBe(
+      "No Read in 6 days.",
+    );
   });
   it("heaviest week in N weeks", () => {
     expect(

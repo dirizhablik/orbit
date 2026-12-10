@@ -46,6 +46,7 @@ export function trackSuggestion(input: {
       .sort((a, b) => a - b);
     if (counts.length < 4) continue;
     const title = [...spellings].sort((a, b) => b[1] - a[1])[0]![0];
+    if (title.length > 200) continue; // Track it and Not now could never save it (titles cap at 200)
     if (active.some((h) => habitMatches(h, { ...[...events.values()][0]!, title }))) continue;
     const total = counts.reduce((a, b) => a + b, 0);
     if (

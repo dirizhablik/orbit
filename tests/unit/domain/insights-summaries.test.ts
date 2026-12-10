@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
 import type { Habit } from "@/modules/habits/domain";
+import type { Task } from "@/modules/tasks/domain";
 import {
   areaDetail,
   areaList,
@@ -18,6 +19,7 @@ import type {
   LifeAreaId,
   LocalDate,
   PersonId,
+  TaskId,
   TimeZoneId,
   UserId,
 } from "@/modules/shared/domain";
@@ -104,6 +106,21 @@ const item = (start: string, title: string, areaId: LifeAreaId = GYM): CalendarI
   firstOfSeries: false,
   overdue: false,
   task: null,
+});
+const task = (title: string, over: Partial<Task> = {}): Task => ({
+  id: `eeeeeeee-eeee-4eee-8eee-${String(++n).padStart(12, "0")}` as TaskId,
+  title,
+  lifeAreaId: GYM,
+  estimateMinutes: null,
+  due: { kind: "date", date: d("2026-12-11"), timeZone: UTC },
+  status: "todo",
+  completedAt: null,
+  source: "orbit",
+  calendarSourceId: null,
+  externalId: null,
+  block: null,
+  createdAt: LONG_AGO,
+  ...over,
 });
 const day = (date: string, timed: CalendarItem[]): CalendarDay => ({
   date: d(date),
@@ -221,6 +238,35 @@ describe("slippingRows", () => {
       ["See Ana", false, 60, true],
     ]);
   });
+  it("labels a row with the habit's title or the person's name; title stays the block's", () => {
+    const rows = slippingRows(
+      history({
+        habits: [habit("Cardio", { keyword: "run" })],
+        people: [person("Ana", { lastSeenOn: d("2026-11-20") })],
+      }),
+    );
+    expect(rows.map((r) => [r.title, r.label])).toEqual([
+      ["run", "Cardio"],
+      ["See Ana", "Ana"],
+    ]);
+  });
+  it("offers Done today to habits that count check-offs, alone or with events", () => {
+    const rows = slippingRows(
+      history({
+        habits: [
+          habit("Events", { counting: "events" }),
+          habit("Both", { counting: "both" }),
+          habit("Checks", { counting: "checkoff" }),
+        ],
+      }),
+    );
+    const by = Object.fromEntries(rows.map((r) => [r.label, [r.checkoff, r.checkoffOnly]]));
+    expect(by).toEqual({
+      Events: [false, false],
+      Both: [true, false],
+      Checks: [true, true],
+    });
+  });
   it("hides dismissed rows and keeps at most 5", () => {
     const habits = Array.from({ length: 7 }, (_, i) => habit(`H${i}`));
     const h = history({ habits });
@@ -234,9 +280,47 @@ describe("slippingRows", () => {
 describe("areaDetail", () => {
   it("third is the slipping habit with its days", () => {
     const h = history({ habits: [habit("Gym")], past: [span("2026-12-01", "Gym")] });
-    expect(areaDetail(h, GYM)?.third).toEqual({ kind: "slipping", title: "Gym", days: 9 });
-    expect(areaList(h)[0]!.note).toEqual({ kind: "slipping", title: "Gym", days: 9 });
+    const note = { kind: "slipping", title: "Gym", days: 9, never: false };
+    expect(areaDetail(h, GYM)?.third).toEqual(note);
+    expect(areaList(h)[0]!.note).toEqual(note);
     expect(areaDetail(h, GYM)?.status).toBe("Gym last happened 9 days ago.");
+  });
+  it("a habit that never happened: measured from its creation, said as never", () => {
+    const h = history({ habits: [habit("Read", { createdAt: at("2026-11-20T12:00:00.000Z") })] });
+    const note = { kind: "slipping", title: "Read", days: 20, never: true };
+    expect(areaDetail(h, GYM)?.third).toEqual(note);
+    expect(areaList(h)[0]!.note).toEqual(note);
+    expect(areaDetail(h, GYM)?.status).toBe("No Read in 20 days.");
+  });
+  it("comingUp holds the area's open Orbit tasks with a due date, once each", () => {
+    const due = task("Apply to internship");
+    const elsewhere = task("Elsewhere", { lifeAreaId: null });
+    const past = task("Late", { due: { kind: "date", date: d("2026-12-09"), timeZone: UTC } });
+    const canvas = task("From Canvas", { source: "canvas" });
+    const blocked = task("Blocked", {
+      block: {
+        eventId: "ffffffff-ffff-4fff-8fff-ffffffffffff" as never,
+        start: at("2026-12-11T09:00:00.000Z"),
+        end: at("2026-12-11T10:00:00.000Z"),
+      },
+    });
+    const block = {
+      ...item("2026-12-11T09:00:00.000Z", "Blocked"),
+      task: { id: blocked.id, done: false, blockStart: null, missed: false },
+    };
+    const event = item("2026-12-11T11:00:00.000Z", "Practice");
+    const h = history({
+      days: [day("2026-12-11", [block, event])],
+      open: [due, elsewhere, past, canvas, blocked],
+    });
+    const items = areaDetail(h, GYM)!.comingUp;
+    expect(items.map((i) => i.title)).toEqual(["Blocked", "Practice", "Apply to internship"]);
+    expect(items[2]).toMatchObject({
+      key: `task:${due.id}`,
+      kind: "due",
+      timing: { kind: "due", at: null, date: "2026-12-11" },
+      lifeAreaId: GYM,
+    });
   });
   it("comingUp holds at most 4 items from now, soonest first; third is the next one", () => {
     const before = item("2026-12-10T08:00:00.000Z", "Earlier");

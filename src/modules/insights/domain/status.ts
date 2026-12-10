@@ -6,7 +6,8 @@ export type StatusInput = {
   average: number;
   /** Minutes of the 8 full weeks, oldest first. */
   fullWeeks: number[];
-  slipping: { title: string; days: number } | null;
+  /** `never`: no occurrence in the window, so `days` counts from the window start or creation. */
+  slipping: { title: string; days: number; never: boolean } | null;
   steady: { title: string; weeks: number } | null;
 };
 
@@ -14,7 +15,10 @@ const within25 = (value: number, average: number) => Math.abs(value - average) <
 
 /** The one-line "Orbit:" status for an area; the first template that applies. */
 export function statusLine(i: StatusInput): string | null {
-  if (i.slipping) return `${i.slipping.title} last happened ${i.slipping.days} days ago.`;
+  if (i.slipping) {
+    const { title, days, never } = i.slipping;
+    return never ? `No ${title} in ${days} days.` : `${title} last happened ${days} days ago.`;
+  }
 
   if (i.thisWeek >= 1.5 * i.average && i.thisWeek >= i.average + 120) {
     const lighter = trailingRun(i.fullWeeks, (m) => m < i.thisWeek);

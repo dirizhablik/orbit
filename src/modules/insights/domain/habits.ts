@@ -70,12 +70,14 @@ export function habitSlipping(
   today: LocalDate,
   windowStart: LocalDate,
   zone: TimeZoneId,
-): { days: number } | null {
+): { days: number; never: boolean } | null {
   if (upcoming.some((s) => habitMatches(habit, s))) return null;
   const created = localDateAt(Date.parse(habit.createdAt), zone) as LocalDate;
   const last = occurrences.at(-1) ?? (created > windowStart ? created : windowStart);
   const days = daysBetween(last, today);
-  return days > Math.ceil(2 * expectedGapDays(habit.cadence)) ? { days } : null;
+  return days > Math.ceil(2 * expectedGapDays(habit.cadence))
+    ? { days, never: occurrences.length === 0 }
+    : null;
 }
 
 /** Median minutes of matching events, rounded to 15; 60 when there are none. */

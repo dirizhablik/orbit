@@ -1,6 +1,9 @@
 import type { Instant, UserId } from "@/modules/shared/domain";
 
-/** Suggestions the user said "Not now" to, for good; a key names one suggestion, never its text. */
+/**
+ * Suggestions hidden for good, by "Track it" or "Not now". A key holds the normalized title:
+ * personal content, never log it.
+ */
 export interface HiddenSuggestionRepository {
   list(userId: UserId): Promise<string[]>;
   /** Hiding twice keeps the one row. */

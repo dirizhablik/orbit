@@ -4,6 +4,7 @@ import { cadenceText, type Habit, type HabitCheckoff } from "@/modules/habits/do
 import type { ChecklistItem, LifeArea, Person } from "@/modules/life-areas/domain";
 import { assignSlots } from "@/modules/planning/domain";
 import {
+  localDateAt,
   localMidnightInstant,
   type Instant,
   type InstantRange,
@@ -11,7 +12,7 @@ import {
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import type { Task } from "@/modules/tasks/domain";
+import { taskAreaId, type Task } from "@/modules/tasks/domain";
 import {
   habitMatches,
   habitOccurrences,
@@ -68,12 +69,14 @@ export type History = {
 };
 
 export type AreaNote =
-  | { kind: "slipping"; title: string; days: number }
+  /** `never`: a habit with no occurrence in the window (days count from its start or creation). */
+  | { kind: "slipping"; title: string; days: number; never: boolean }
   | { kind: "next"; title: string; item: CalendarItem }
   | null;
 
 type Slip =
-  { kind: "habit"; habit: Habit; days: number } | { kind: "person"; person: Person; days: number };
+  | { kind: "habit"; habit: Habit; days: number; never: boolean }
+  | { kind: "person"; person: Person; days: number };
 type Minutes = Map<LifeAreaId | null, number>[];
 
 const bySortOrder = (a: { sortOrder: number }, b: { sortOrder: number }) =>
@@ -113,7 +116,7 @@ function slips(h: History, habits: readonly Habit[], people: readonly Person[]):
       windowStart,
       h.zone,
     );
-    return s ? [{ kind: "habit", habit, days: s.days }] : [];
+    return s ? [{ kind: "habit", habit, ...s }] : [];
   });
   const fromPeople = people.flatMap((person): Slip[] => {
     if (personPlanned(person, h.upcoming)) return [];
@@ -124,8 +127,9 @@ function slips(h: History, habits: readonly Habit[], people: readonly Person[]):
 }
 
 /**
- * The area's events and due items from now, soonest first. Today's all-day events and date-only
- * dues count; a date-only due sorts at the end of its day.
+ * The area's events and due items from now, soonest first: Canvas dues from the calendar, and open
+ * Orbit tasks with a due date not already shown through their block. Today's all-day events and
+ * date-only dues count; a date-only due sorts at the end of its day.
  */
 function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[] {
   const nowMs = Date.parse(h.now);
@@ -144,6 +148,37 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
       if (at !== null) found.set(item.key, { at, item });
     }
   }
+  const shown = new Set([...found.values()].map((f) => f.item.task?.id));
+  for (const task of h.open) {
+    const { due } = task;
+    if (task.source !== "orbit" || due === null || shown.has(task.id)) continue;
+    if (taskAreaId(task, null, h.areas) !== areaId) continue;
+    const at = due.kind === "instant" ? due.at : null;
+    const date = (
+      due.kind === "instant" ? localDateAt(Date.parse(due.at), h.zone) : due.date
+    ) as LocalDate;
+    const item: CalendarItem = {
+      key: `task:${task.id}`,
+      kind: "due",
+      title: task.title,
+      timing: { kind: "due", at, date },
+      lifeAreaId: areaId,
+      origin: null,
+      sourceColor: null,
+      location: null,
+      notes: null,
+      meetingLink: null,
+      busy: false,
+      ref: null,
+      repeat: null,
+      rule: null,
+      firstOfSeries: false,
+      overdue: false,
+      task: { id: task.id, done: false, blockStart: task.block?.start ?? null, missed: false },
+    };
+    const start = startOf(item);
+    if (start !== null) found.set(item.key, { at: start, item });
+  }
   return [...found.values()]
     .sort((a, b) => a.at - b.at)
     .slice(0, limit)
@@ -154,8 +189,9 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
 function noteFor(h: History, all: readonly Slip[], areaId: LifeAreaId): AreaNote {
   const slip = all.find((s) => areaOf(s) === areaId);
   if (slip) {
-    const title = slip.kind === "habit" ? slip.habit.title : slip.person.name;
-    return { kind: "slipping", title, days: slip.days };
+    return slip.kind === "habit"
+      ? { kind: "slipping", title: slip.habit.title, days: slip.days, never: slip.never }
+      : { kind: "slipping", title: slip.person.name, days: slip.days, never: false };
   }
   const [next] = comingUp(h, areaId, 1);
   return next ? { kind: "next", title: next.title, item: next } : null;
@@ -224,7 +260,9 @@ export function areaDetail(h: History, areaId: LifeAreaId) {
       thisWeek,
       average,
       fullWeeks: weekly.slice(0, -1).map((w) => w.get(areaId) ?? 0),
-      slipping: slipping ? { title: slipping.habit.title, days: slipping.days } : null,
+      slipping: slipping
+        ? { title: slipping.habit.title, days: slipping.days, never: slipping.never }
+        : null,
       steady,
     }),
     thisWeek,
@@ -255,11 +293,17 @@ function blockTitle(habit: Habit): string {
 
 export type SlippingRow = {
   id: string;
+  /** What Plan books: the block's title. */
   title: string;
+  /** What the row shows: the habit's title or the person's name. */
+  label: string;
   areaId: LifeAreaId;
   days: number;
   minutes: number;
+  /** Counts check-offs only: Done today, no Plan. */
   checkoffOnly: boolean;
+  /** Counts check-offs (alone or with events): Done today. */
+  checkoff: boolean;
   slot: Instant | null;
 };
 
@@ -275,18 +319,22 @@ export function slippingRows(
         ? {
             id: `slip:habit:${s.habit.id}`,
             title: blockTitle(s.habit),
+            label: s.habit.title,
             areaId: s.habit.lifeAreaId,
             days: s.days,
             minutes: typicalMinutes(s.habit, h.past),
             checkoffOnly: s.habit.counting === "checkoff",
+            checkoff: s.habit.counting !== "events",
           }
         : {
             id: `slip:person:${s.person.id}`,
             title: `See ${s.person.name}`,
+            label: s.person.name,
             areaId: s.person.lifeAreaId,
             days: s.days,
             minutes: 60,
             checkoffOnly: false,
+            checkoff: false,
           },
     )
     .filter((r) => !dismissed.has(r.id))
