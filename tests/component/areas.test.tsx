@@ -154,7 +154,7 @@ const full = (): AreaDetail =>
     status: "Practice last happened 9 days ago.",
     thisWeek: 150,
     average: 300,
-    third: { kind: "slipping", title: "Practice", days: 9 },
+    third: { kind: "slipping", title: "Practice", days: 9, never: false },
     comingUp: [item("Sparring", "2026-12-11T00:00:00.000Z"), item("Regional open", SUNDAY)],
     habits: [
       {
@@ -205,7 +205,11 @@ async function noAxeViolations(container: HTMLElement) {
 
 describe("AreaList", () => {
   const items: AreaListItem[] = [
-    { area: area(), thisWeek: 150, note: { kind: "slipping", title: "Practice", days: 9 } },
+    {
+      area: area(),
+      thisWeek: 150,
+      note: { kind: "slipping", title: "Practice", days: 9, never: false },
+    },
     {
       area: area({
         id: id(7) as LifeAreaId,
@@ -276,6 +280,17 @@ describe("AreaDetail", () => {
       "Today 7pmSparring",
       "Sun 6pmRegional open",
     ]);
+  });
+
+  it("a habit that never happened: the third stat says without, not since", () => {
+    renderDetail(
+      empty({
+        status: "No Read in 6 days.",
+        third: { kind: "slipping", title: "Read", days: 6, never: true },
+      }),
+    );
+    expect(screen.getByText("without Read").parentElement).toHaveTextContent("6 days");
+    expect(screen.queryByText("since Read")).not.toBeInTheDocument();
   });
 
   it("shows the next item as the third stat", () => {

@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import type { dismissNoticeAction, logSuggestionAction } from "@/app/(app)/notice-action";
 import type { toggleCheckoffAction } from "@/app/(app)/areas/actions";
+import { useSave } from "@/components/areas/shared";
 import { useEditor } from "@/components/editor/editor-provider";
 import { whenText } from "@/components/tasks/format";
 import type { SlippingRow } from "@/modules/insights/domain";
@@ -22,8 +23,9 @@ export interface SlippingActions {
   checkoff: typeof toggleCheckoffAction;
 }
 
-const planButton =
-  "rounded-md border border-foreground bg-foreground px-2.5 py-1 text-[13px] font-medium text-background active:scale-[.97] disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:active:scale-100";
+// Quiet, as Not scheduled yet's Schedule button.
+const button =
+  "rounded-md border bg-card px-2.5 py-1 text-[13px] font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted";
 
 /**
  * "Slipping": habits and people the user hasn't kept up with, most overdue first. Plan books the
@@ -47,6 +49,7 @@ export function SlippingList({
   actions: SlippingActions;
 }) {
   const editor = useEditor();
+  const save = useSave();
   const headingId = useId();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const shown = rows.filter((r) => !hidden.has(r.id));
@@ -78,7 +81,7 @@ export function SlippingList({
         notes: null,
         busy: true,
       },
-      `Scheduled: ${row.title}, ${whenText(slot, now, zone, timeFormat)}`,
+      `Scheduled: ${row.label}, ${whenText(slot, now, zone, timeFormat)}`,
     );
     hide(row.id);
     log(row, "accepted");
@@ -86,8 +89,14 @@ export function SlippingList({
 
   function checkOff(row: SlippingRow) {
     hide(row.id);
-    // The id is "slip:habit:<habitId>".
-    void actions.checkoff({ habitId: row.id.split(":")[2] }).catch(() => {});
+    // The id is "slip:habit:<habitId>". A failed save brings the row back.
+    void save(actions.checkoff({ habitId: row.id.split(":")[2] }), () =>
+      setHidden((prev) => {
+        const next = new Set(prev);
+        next.delete(row.id);
+        return next;
+      }),
+    );
   }
 
   function dismiss(row: SlippingRow) {
@@ -115,34 +124,35 @@ export function SlippingList({
                   background: areas.find((a) => a.id === row.areaId)?.color ?? NO_AREA_COLOR,
                 }}
               />
-              <span className="truncate">{row.title}</span>
+              <span className="truncate">{row.label}</span>
             </span>
             <span className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
               {row.days === 1 ? "1 day" : `${row.days} days`}
               <button
                 type="button"
-                aria-label={`Hide ${row.title} for today`}
-                className="text-base leading-none hover:text-foreground"
+                aria-label={`Hide ${row.label} for today`}
+                className="rounded-sm text-base leading-none outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => dismiss(row)}
               >
                 ✕
               </button>
             </span>
-            <div className="col-span-full mt-0.5">
-              {row.checkoffOnly ? (
-                <button type="button" className={planButton} onClick={() => checkOff(row)}>
-                  Done today
-                </button>
-              ) : (
+            <div className="col-span-full mt-0.5 flex flex-wrap gap-2">
+              {!row.checkoffOnly && (
                 <button
                   type="button"
-                  className={planButton}
+                  className={button}
                   disabled={!row.slot}
                   onClick={() => plan(row)}
                 >
                   {row.slot
                     ? `Plan ${whenText(row.slot, now, zone, timeFormat)}`
                     : "No free time this week"}
+                </button>
+              )}
+              {row.checkoff && (
+                <button type="button" className={button} onClick={() => checkOff(row)}>
+                  Done today
                 </button>
               )}
             </div>

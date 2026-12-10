@@ -26,15 +26,17 @@ const SAT_930 = canonicalInstant(Date.UTC(2026, 11, 13, 14, 30)); // Sat 9:30am 
 const row = (over: Partial<SlippingRow>): SlippingRow => ({
   id: `slip:habit:${HABIT}`,
   title: "Gym",
+  label: "Gym",
   areaId: AREA as never,
   days: 9,
   minutes: 60,
   checkoffOnly: false,
+  checkoff: false,
   slot: SAT_930 as Instant,
   ...over,
 });
 
-function setup(rows: SlippingRow[]) {
+function setup(rows: SlippingRow[], checkoffResult: { ok: boolean } = { ok: true }) {
   const editorActions = {
     create: vi.fn(async () => ({
       ok: true as const,
@@ -63,7 +65,7 @@ function setup(rows: SlippingRow[]) {
   const actions = {
     dismiss: vi.fn(ok),
     log: vi.fn(ok),
-    checkoff: vi.fn(async () => ({ ok: true as const, savedAt: 0, checked: true })),
+    checkoff: vi.fn(async () => ({ ...checkoffResult, savedAt: 0, checked: true }) as never),
   };
   render(
     <EditorProvider actions={editorActions}>
@@ -91,14 +93,14 @@ afterEach(() => vi.useRealTimers());
 
 describe("Slipping", () => {
   it("lists rows in the order given with their days", () => {
-    setup([row({}), row({ id: "slip:person:p1", title: "See Sam", days: 12 })]);
+    setup([row({}), row({ id: "slip:person:p1", title: "See Sam", label: "Sam", days: 12 })]);
     expect(screen.getByRole("heading", { name: "Slipping" })).toBeTruthy();
     expect(screen.getByText("9 days")).toBeTruthy();
     expect(screen.getByText("12 days")).toBeTruthy();
   });
 
   it("renders two rows most overdue first, and 1 day for a single day", () => {
-    setup([row({ title: "Gym", days: 12 }), row({ id: "slip:habit:h2", title: "Read", days: 1 })]);
+    setup([row({ days: 12 }), row({ id: "slip:habit:h2", title: "Read", label: "Read", days: 1 })]);
     const items = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
     expect(items[0]).toContain("Gym");
     expect(items[0]).toContain("12 days");
@@ -110,7 +112,7 @@ describe("Slipping", () => {
   it("plans a person row in the person's area", async () => {
     const PERSON_AREA = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     const { editorActions } = setup([
-      row({ id: "slip:person:p1", title: "See Sam", areaId: PERSON_AREA as never }),
+      row({ id: "slip:person:p1", title: "See Sam", label: "Sam", areaId: PERSON_AREA as never }),
     ]);
     fireEvent.click(screen.getByRole("button", { name: /^Plan / }));
     await act(() => Promise.resolve());
@@ -120,7 +122,7 @@ describe("Slipping", () => {
   });
 
   it("hiding one row leaves the other", () => {
-    setup([row({}), row({ id: "slip:habit:h2", title: "Read" })]);
+    setup([row({}), row({ id: "slip:habit:h2", title: "Read", label: "Read" })]);
     fireEvent.click(screen.getByRole("button", { name: "Hide Gym for today" }));
     expect(screen.queryByText("Gym")).toBeNull();
     expect(screen.getByText("Read")).toBeTruthy();
@@ -158,11 +160,35 @@ describe("Slipping", () => {
   });
 
   it("shows Done today instead of Plan for a check-off-only habit", async () => {
-    const { checkoff } = setup([row({ checkoffOnly: true })]);
+    const { checkoff } = setup([row({ checkoffOnly: true, checkoff: true })]);
     expect(screen.queryByRole("button", { name: /^Plan / })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done today" }));
     expect(checkoff).toHaveBeenCalledWith({ habitId: HABIT });
     expect(screen.queryByRole("heading", { name: "Slipping" })).toBeNull();
+  });
+
+  it("shows Done today next to Plan for a habit that counts both", () => {
+    setup([row({ checkoff: true })]);
+    expect(screen.getByRole("button", { name: /^Plan / })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Done today" })).toBeTruthy();
+  });
+
+  it("a failed Done today brings the row back and says Couldn't save", async () => {
+    setup([row({ checkoffOnly: true, checkoff: true })], { ok: false });
+    fireEvent.click(screen.getByRole("button", { name: "Done today" }));
+    await act(() => Promise.resolve());
+    expect(screen.getByText("Gym")).toBeTruthy();
+    expect(screen.getByText("Couldn't save")).toBeTruthy();
+  });
+
+  it("shows the label, not the block title, in the row, the hide label and the toast", async () => {
+    const { editorActions } = setup([row({ title: "run", label: "Cardio" })]);
+    expect(screen.getByText("Cardio")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide Cardio for today" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Plan / }));
+    await act(() => Promise.resolve());
+    expect(editorActions.create).toHaveBeenCalledWith(expect.objectContaining({ title: "run" }));
+    expect(screen.getByText(/^Scheduled: Cardio, /)).toBeTruthy();
   });
 
   it("hides a row for today and logs it as dismissed", () => {

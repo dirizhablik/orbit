@@ -86,7 +86,10 @@ export function AreaDetail({
         <Stat value={hoursText(detail.thisWeek)} label="this week" />
         <Stat value={hoursText(detail.average)} label="weekly average" />
         {third?.kind === "slipping" && (
-          <Stat value={`${third.days} days`} label={`since ${third.title}`} />
+          <Stat
+            value={`${third.days} days`}
+            label={`${third.never ? "without" : "since"} ${third.title}`}
+          />
         )}
         {third?.kind === "next" && (
           <Stat value={itemWhen(third.item, now, zone, timeFormat)} label={third.title} />
