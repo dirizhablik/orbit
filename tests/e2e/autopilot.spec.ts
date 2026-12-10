@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { adminClient } from "../integration/helpers";
 import {
   isAction,
@@ -52,8 +53,24 @@ test.describe("autopilot basics on Today", () => {
     await page.goto(`/?date=${date}`);
     await calendarHydrated(page);
     await expect(meal(page, "Lunch")).toHaveAccessibleName(
-      "Lunch, 1:30pm to 2pm, Moved from 12:30pm",
+      "Lunch, 1:30pm, Moved from 12:30pm, until 2pm",
     );
+  });
+
+  test("a moved lunch and a late dinner have no axe violations", async ({ page }) => {
+    const owner = await signInInNewYork(page);
+    const date = tomorrow();
+    await seed(owner, "Algebra", date, "12:00", "13:30");
+    await seed(owner, "Rehearsal", date, "17:00", "21:00");
+    await page.goto(`/?date=${date}`);
+    await calendarHydrated(page);
+    await expect(meal(page, "Dinner")).toHaveAccessibleName(/Late dinner, after Rehearsal/);
+    // Only the basics: event cards' own contrast and name issues are not this test's concern.
+    const results = await new AxeBuilder({ page })
+      .include("[data-basic]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 
   test("dragging an Orbit event onto dinner's time moves dinner", async ({ page, isMobile }) => {
@@ -63,7 +80,7 @@ test.describe("autopilot basics on Today", () => {
     await seed(owner, "Rehearsal", date, "17:00", "18:00");
     await page.goto(`/?date=${date}`);
     await calendarHydrated(page);
-    await expect(meal(page, "Dinner")).toHaveAccessibleName(/^Dinner, 6:30pm to 7pm/);
+    await expect(meal(page, "Dinner")).toHaveAccessibleName(/^Dinner, 6:30pm, until 7pm/);
 
     // Centered on 5pm: a pointer within 40 px of the timeline's edge would auto-scroll it mid-drag.
     await timeline(page)
@@ -76,7 +93,7 @@ test.describe("autopilot basics on Today", () => {
     await mouseDrag(page, from, { ...from, y: from.y + 90 }); // 5pm to 6:30pm
     await expect(toast(page, "Moved Rehearsal to 6:30pm")).toBeVisible({ timeout: 15_000 });
     await expect(meal(page, "Dinner")).not.toHaveAccessibleName(/^Dinner, 6:30pm/);
-    await expect(meal(page, "Dinner")).toHaveAccessibleName(/^Dinner, 6pm to 6:30pm/);
+    await expect(meal(page, "Dinner")).toHaveAccessibleName(/^Dinner, 6pm, until 6:30pm/);
   });
 
   test("tap Lunch, Skipped: toast with Undo; Undo leaves it not skipped after reload", async ({

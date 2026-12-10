@@ -143,7 +143,8 @@ function MealBlock({
     () => false,
   );
   const label = mealLabel(meal);
-  const times = `${formatClock(meal.start, zone, timeFormat)} to ${formatClock(meal.end, zone, timeFormat)}`;
+  const start = formatClock(meal.start, zone, timeFormat);
+  const until = formatClock(meal.end, zone, timeFormat);
   const why = meal.late
     ? `Late dinner, after ${meal.late.after}`
     : meal.moved && !meal.pinned
@@ -161,7 +162,10 @@ function MealBlock({
     >
       <button
         type="button"
-        aria-label={[label, times, why, meal.skipped && "skipped"].filter(Boolean).join(", ")}
+        // The visible text ("Lunch 1:30pm, Moved from 12:30pm") stays one unbroken run (WCAG 2.5.3).
+        aria-label={[label, start, why, `until ${until}`, meal.skipped && "skipped"]
+          .filter(Boolean)
+          .join(", ")}
         onClick={(event) => onOpen(event.currentTarget)}
         onPointerDown={onDrag}
         className={cn(
