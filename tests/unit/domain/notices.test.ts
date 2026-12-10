@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ROUTINE, planBasics, type Place, type Routine } from "@/modules/basics/domain";
+import {
+  DEFAULT_ROUTINE,
+  planBasics,
+  type BasicOverride,
+  type Place,
+  type Routine,
+} from "@/modules/basics/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import { wallTimeToInstant } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
@@ -59,6 +65,7 @@ function run(
     routine?: Partial<Routine>;
     places?: Place[];
     dismissed?: string[];
+    overrides?: BasicOverride[];
     date?: LocalDate;
   } = {},
 ) {
@@ -66,7 +73,16 @@ function run(
   const now = at(over.now ?? "10:00");
   const date = over.date ?? DAY;
   const places = over.places ?? [];
-  const basics = planBasics({ date, zone, items, routine, places, walks: [], overrides: [], now });
+  const basics = planBasics({
+    date,
+    zone,
+    items,
+    routine,
+    places,
+    walks: [],
+    overrides: over.overrides ?? [],
+    now,
+  });
   return noticesFor({
     date,
     zone,
@@ -115,6 +131,23 @@ describe("noticesFor: missing meals", () => {
     expect(n?.fix).toBeNull();
   });
 
+  it("never offers an eat-at time before the meal window", () => {
+    const items = [
+      item("Prep", "16:00", "17:15"),
+      item("Rehearsal", "17:15", "23:00", { origin: imported, key: "event:reh" }),
+    ];
+    const n = run(items, { routine: bed0 }).find((x) => x.id.endsWith(":dinner"));
+    expect(n?.fix?.action.kind).toBe("add_snack");
+  });
+
+  it("needs the eat slot after now and the end not before now", () => {
+    const dinner = (now: string) =>
+      run(dinnerDay(null), { routine: bed0, now }).find((x) => x.id.endsWith(":dinner"));
+    expect(dinner("17:00")?.fix?.action.kind).not.toBe("end_event");
+    expect(dinner("17:15")?.fix?.action.kind).not.toBe("end_event");
+    expect(dinner("16:45")?.fix?.action.kind).toBe("end_event");
+  });
+
   it("is silent with Protect meals off", () => {
     expect(run(dinnerDay(null), { routine: { ...bed0, protectMeals: false } })).toEqual([]);
   });
@@ -156,6 +189,14 @@ describe("noticesFor: moved and skipped meals", () => {
     const [n] = run(items, { now: "14:00", places });
     expect(n?.body).toBe("Chem runs through 12:30pm. Leave 2:15pm, about 15 min.");
     expect(run(items, { now: "13:00", places })[0]?.body).toBe("Chem runs through 12:30pm.");
+  });
+
+  it("still shows a skipped meal with Protect meals off", () => {
+    const out = run([item("Exam", "15:00", "17:00", { origin: imported })], {
+      routine: { protectMeals: false },
+      overrides: [{ date: DAY, meal: "lunch", skipped: true, movedMinute: null }],
+    });
+    expect(out.map((n) => n.id)).toEqual(["skipped:2026-03-02:lunch"]);
   });
 
   it("offers a snack before the next long item when a meal is skipped", () => {

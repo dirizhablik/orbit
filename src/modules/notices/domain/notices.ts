@@ -110,7 +110,11 @@ export function noticesFor(input: {
         if (!orbitOwned(span.item) || span.to < window.from || span.to >= window.to) continue;
         if (end <= span.from || at(end) < now) continue;
         const rest = [...taken.filter((t) => t !== span), { from: span.from, to: end }];
-        for (let m = Math.ceil(end / GRID) * GRID; m + MEAL_MINUTES <= window.to; m += GRID) {
+        for (
+          let m = Math.max(window.from, Math.ceil(end / GRID) * GRID);
+          m + MEAL_MINUTES <= window.to;
+          m += GRID
+        ) {
           if (m <= nowMin || !free(m, MEAL_MINUTES, rest)) continue;
           return {
             label: `End ${span.item.title} at ${clock(at(end))}, eat at ${clock(at(m))}`,
@@ -169,7 +173,7 @@ export function noticesFor(input: {
   }
 
   for (const meal of meals) {
-    if (!protect || !meal.skipped || !nextLong) continue;
+    if (!meal.skipped || !nextLong) continue;
     out.push({
       id: `skipped:${meal.key}`,
       title: `You skipped ${meal.name}`,
