@@ -64,12 +64,15 @@ describe("managing areas", () => {
     expect(areas.rows[0]).toMatchObject({ name: "Study", color: AREA_PALETTE[3] });
   });
 
-  it("archives, and listLifeAreas still returns the archived area", async () => {
+  it("archives: the area leaves the list and cannot be archived again", async () => {
     const areas = await seeded();
     const id = areas.rows[0]!.id;
     await archiveLifeArea(actor, { id }, { areas }, NOW);
-    const list = await listLifeAreas(actor, { areas });
-    expect(list.find((a) => a.id === id)?.archivedAt).toBe(NOW);
+    expect(areas.rows[0]!.archivedAt).toBe(NOW);
+    expect((await listLifeAreas(actor, { areas })).some((a) => a.id === id)).toBe(false);
+    await expect(archiveLifeArea(actor, { id }, { areas }, NOW)).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 
   it("treats another user's area id as not found", async () => {

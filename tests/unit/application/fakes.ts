@@ -50,7 +50,7 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
   rows: LifeArea[] = [];
 
   async list(ownerId: UserId): Promise<LifeArea[]> {
-    return this.rows.filter((a) => a.ownerId === ownerId);
+    return this.rows.filter((a) => a.ownerId === ownerId && a.archivedAt === null);
   }
 
   async insertMany(
@@ -60,7 +60,10 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
   ): Promise<void> {
     areas.forEach((area, index) => {
       const taken = this.rows.some(
-        (r) => r.ownerId === ownerId && r.name.toLowerCase() === area.name.toLowerCase(),
+        (r) =>
+          r.ownerId === ownerId &&
+          r.archivedAt === null &&
+          r.name.toLowerCase() === area.name.toLowerCase(),
       );
       if (taken) return;
       this.rows.push({
