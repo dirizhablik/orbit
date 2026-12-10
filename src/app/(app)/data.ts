@@ -14,6 +14,7 @@ import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repo
 import type { Database } from "@/infrastructure/db/database.types";
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
+import { SupabaseHiddenSuggestionRepository } from "@/infrastructure/db/hidden-suggestion-repository";
 import { SupabaseChecklistRepository } from "@/infrastructure/db/checklist-repository";
 import { SupabasePeopleRepository } from "@/infrastructure/db/people-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
@@ -39,6 +40,8 @@ import {
 } from "@/modules/basics/application";
 import { pairsInUse } from "@/modules/basics/domain";
 import { addDays } from "@/modules/events/domain";
+import { loadHistory } from "@/modules/insights/application";
+import { areaDetail, areaList, meSummary, slippingRows } from "@/modules/insights/domain";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
 import { requireActor } from "@/modules/shared/application";
@@ -48,6 +51,7 @@ import {
   LocalDateSchema,
   localDateAt,
   type Instant,
+  type LifeAreaId,
   type LocalDate,
 } from "@/modules/shared/domain";
 
@@ -63,6 +67,7 @@ export async function deps() {
     habits: new SupabaseHabitRepository(db),
     people: new SupabasePeopleRepository(db),
     checklist: new SupabaseChecklistRepository(db),
+    hidden: new SupabaseHiddenSuggestionRepository(db),
     deleter: new SupabaseAccountDeleter(),
     connections: new SupabaseConnectionRepository(db),
     sources: new SupabaseCalendarSourceRepository(db),
@@ -224,6 +229,45 @@ export async function loadTaskList(now: Instant) {
 /** How many tasks wait in the Inbox, for its tab badge. */
 export async function loadInboxCount(now: Instant) {
   return countInbox(await getActor(), now, await deps());
+}
+
+/** One History for this page view, the clock read once, and the profile's time format. */
+async function history() {
+  const [actor, d] = [await getActor(), await deps()];
+  const now = InstantSchema.parse(new Date().toISOString());
+  const [h, profile] = await Promise.all([loadHistory(actor, now, d), getProfile(actor, d)]);
+  return { actor, d, h, timeFormat: profile.preferences.timeFormat };
+}
+
+/** The Areas list, and one area's page when `areaId` is given (null when it isn't the user's). */
+export async function loadAreas(areaId: LifeAreaId | null) {
+  const { h, timeFormat } = await history();
+  return {
+    list: areaList(h),
+    detail: areaId === null ? null : areaDetail(h, areaId),
+    zone: h.zone,
+    now: h.now,
+    timeFormat,
+  };
+}
+
+export async function loadMe() {
+  const { h, timeFormat } = await history();
+  return { ...meSummary(h), zone: h.zone, now: h.now, timeFormat };
+}
+
+/** Today's Slipping rows without the ones dismissed today; `dismissed` is today's notice ids. */
+export async function loadSlipping() {
+  const { actor, d, h, timeFormat } = await history();
+  const dismissed = await dismissedNotices(actor, h.today, d);
+  return {
+    rows: slippingRows(h, new Set(dismissed)),
+    dismissed,
+    zone: h.zone,
+    now: h.now,
+    today: h.today,
+    timeFormat,
+  };
 }
 
 export async function loadLifeAreas() {

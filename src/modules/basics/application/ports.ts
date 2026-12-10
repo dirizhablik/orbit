@@ -37,6 +37,8 @@ export interface BasicsRepository {
   log: {
     add(userId: UserId, row: SuggestionLogRow): Promise<void>;
     listAll(userId: UserId): Promise<SuggestionLogRow[]>;
+    /** Rows dated `since` or later. */
+    listSince(userId: UserId, since: LocalDate): Promise<SuggestionLogRow[]>;
   };
 }
 

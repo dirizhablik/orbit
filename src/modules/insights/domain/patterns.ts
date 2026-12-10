@@ -97,17 +97,25 @@ function clock(minute: number): string {
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
 }
 
-/** The 3–5 strongest patterns; none until there are 2 full weeks of history. */
-export function patternsFor(input: PatternInput): Pattern[] {
+/** Index into `weeks` of the earliest week with a span or a check-off; null under 2 full weeks of it. */
+export function firstHistoryWeek(
+  input: Pick<PatternInput, "spans" | "completed" | "weeks" | "zone">,
+): number | null {
   const dates = [
     ...input.spans.map((s) => s.date),
     ...input.completed.flatMap((t) => (t.completedAt ? [dateAt(t.completedAt, input.zone)] : [])),
   ];
-  if (dates.length === 0) return [];
+  if (dates.length === 0) return null;
   const earliest = dates.reduce((a, b) => (b < a ? b : a));
   const first = input.weeks.findIndex((w) => earliest < w.end);
   const fullCount = input.weeks.length - 1;
-  if (first === -1 || fullCount - first < 2) return [];
+  return first === -1 || fullCount - first < 2 ? null : first;
+}
+
+/** The 3–5 strongest patterns; none until there are 2 full weeks of history. */
+export function patternsFor(input: PatternInput): Pattern[] {
+  const first = firstHistoryWeek(input);
+  if (first === null) return [];
 
   const c: Context = {
     ...input,

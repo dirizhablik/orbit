@@ -131,25 +131,27 @@ export class SupabaseBasicsRepository implements BasicsRepository {
     },
   };
 
+  private async logRows(userId: UserId, since: LocalDate | null): Promise<SuggestionLogRow[]> {
+    let query = this.db
+      .from("suggestion_log")
+      .select("kind, life_area_id, weekday, hour, date, outcome")
+      .eq("owner_id", userId);
+    if (since !== null) query = query.gte("date", since);
+    const { data, error } = await query.order("date").order("hour");
+    if (error) throw new DomainError("storage_failed", `Suggestion log read failed: ${error.code}`);
+    return data.map((r) => ({
+      kind: r.kind as SuggestionLogRow["kind"],
+      lifeAreaId: r.life_area_id === null ? null : LifeAreaIdSchema.parse(r.life_area_id),
+      weekday: r.weekday,
+      hour: r.hour,
+      date: LocalDateSchema.parse(r.date),
+      outcome: r.outcome as SuggestionLogRow["outcome"],
+    }));
+  }
+
   log = {
-    listAll: async (userId: UserId): Promise<SuggestionLogRow[]> => {
-      const { data, error } = await this.db
-        .from("suggestion_log")
-        .select("kind, life_area_id, weekday, hour, date, outcome")
-        .eq("owner_id", userId)
-        .order("date")
-        .order("hour");
-      if (error)
-        throw new DomainError("storage_failed", `Suggestion log read failed: ${error.code}`);
-      return data.map((r) => ({
-        kind: r.kind as SuggestionLogRow["kind"],
-        lifeAreaId: r.life_area_id === null ? null : LifeAreaIdSchema.parse(r.life_area_id),
-        weekday: r.weekday,
-        hour: r.hour,
-        date: LocalDateSchema.parse(r.date),
-        outcome: r.outcome as SuggestionLogRow["outcome"],
-      }));
-    },
+    listAll: (userId: UserId) => this.logRows(userId, null),
+    listSince: (userId: UserId, since: LocalDate) => this.logRows(userId, since),
     add: async (userId: UserId, row: SuggestionLogRow): Promise<void> => {
       const { error } = await this.db.from("suggestion_log").insert({
         owner_id: userId,

@@ -147,6 +147,16 @@ export class FakeTaskRepository implements TaskRepository {
     return this.rows.filter((t) => t.ownerId === ownerId && isOpenTask(t));
   }
 
+  async listCompletedSince(ownerId: UserId, since: Instant): Promise<Task[]> {
+    return this.rows.filter(
+      (t) =>
+        t.ownerId === ownerId &&
+        t.status === "done" &&
+        t.completedAt !== null &&
+        Date.parse(t.completedAt) >= Date.parse(since),
+    );
+  }
+
   async insert(ownerId: UserId, task: RestorableTask & { source: "orbit" }): Promise<void> {
     if (this.rows.some((t) => t.id === task.id)) throw new DomainError("conflict", "Duplicate");
     this.rows.push({
@@ -202,7 +212,7 @@ export class FakeBasicsRepository implements BasicsRepository {
     add: async () => {},
     listAll: async () => [],
   };
-  log = { add: async () => {}, listAll: async () => [] };
+  log = { add: async () => {}, listAll: async () => [], listSince: async () => [] };
 }
 
 /** Only what the scheduling tests need: read-only places and walks. */

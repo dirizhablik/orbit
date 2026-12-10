@@ -1,5 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DomainError, TaskIdSchema, type TaskId, type UserId } from "@/modules/shared/domain";
+import {
+  DomainError,
+  TaskIdSchema,
+  type Instant,
+  type TaskId,
+  type UserId,
+} from "@/modules/shared/domain";
 import type { TaskChanges, TaskRepository } from "@/modules/tasks/application/task-repository";
 import type { RestorableTask, Task, TaskDeadline } from "@/modules/tasks/domain";
 import type { Database } from "./database.types";
@@ -57,6 +63,20 @@ export class SupabaseTaskRepository implements TaskRepository {
         .select(TASK_SELECT)
         .eq("owner_id", ownerId)
         .not("status", "in", "(done,cancelled)")
+        .order("id")
+        .range(from, to),
+    );
+    return rows.map(taskFromRow);
+  }
+
+  async listCompletedSince(ownerId: UserId, since: Instant): Promise<Task[]> {
+    const rows = await readAll("tasks read", (from, to) =>
+      this.db
+        .from("tasks")
+        .select(TASK_SELECT)
+        .eq("owner_id", ownerId)
+        .eq("status", "done")
+        .gte("completed_at", since)
         .order("id")
         .range(from, to),
     );

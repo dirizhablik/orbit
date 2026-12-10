@@ -15,6 +15,8 @@ export interface TaskRepository {
   get(ownerId: UserId, id: TaskId): Promise<Task | null>;
   /** Every task that is not done or cancelled, Canvas ones included, with its block. */
   listOpen(ownerId: UserId): Promise<Task[]>;
+  /** Done tasks completed at or after `since`. */
+  listCompletedSince(ownerId: UserId, since: Instant): Promise<Task[]>;
   insert(ownerId: UserId, task: RestorableTask & { source: "orbit" }): Promise<void>;
   update(ownerId: UserId, id: TaskId, fields: TaskChanges): Promise<void>;
   remove(ownerId: UserId, id: TaskId): Promise<void>;
