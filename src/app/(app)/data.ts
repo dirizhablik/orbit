@@ -11,6 +11,7 @@ import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-s
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseSecretStore } from "@/infrastructure/db/connection-secrets-repository";
 import type { Database } from "@/infrastructure/db/database.types";
+import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
@@ -22,9 +23,10 @@ import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
-import { getRoutine } from "@/modules/basics/application";
+import { getRoutine, notePlaces } from "@/modules/basics/application";
 import { listLifeAreas } from "@/modules/life-areas/application/use-cases";
 import { getProfile } from "@/modules/profile/application/use-cases";
+import { requireActor } from "@/modules/shared/application";
 import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
 
 /**
@@ -44,6 +46,7 @@ export async function deps() {
     imports: new SupabaseImportRepository(db),
     tasks: new SupabaseTaskRepository(db),
     basics: new SupabaseBasicsRepository(db),
+    places: new SupabasePlaceRepository(db),
   };
 }
 
@@ -135,7 +138,9 @@ export async function loadConnections() {
 export async function loadCalendar(range: { from: LocalDate; to: LocalDate }, now: Instant) {
   const [actor, d] = [await getActor(), await deps()];
   const asOf = Date.now();
-  return { ...(await getCalendar(actor, range, now, d)), asOf };
+  const view = await getCalendar(actor, range, now, d);
+  await notePlaces(requireActor(actor).userId, view.days, d);
+  return { ...view, asOf };
 }
 
 /** The Inbox with a suggested slot for each task; `asOf` as in loadCalendar. */

@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/infrastructure/supabase/server", () => ({ createServerSupabase: async () => ({}) }));
-vi.mock("@/infrastructure/auth/get-actor", () => ({ getActor: async () => null }));
+vi.mock("@/infrastructure/auth/get-actor", () => ({
+  getActor: async () => ({ kind: "user", userId: "u1" }),
+}));
+vi.mock("@/infrastructure/db/place-repository", () => ({
+  SupabasePlaceRepository: class {
+    list = async () => [];
+    upsertSeen = async () => {};
+  },
+}));
 
 const getCalendar = vi.fn();
 vi.mock("@/modules/integrations/application/views", () => ({
