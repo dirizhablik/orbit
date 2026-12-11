@@ -84,6 +84,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   now: NOW,
   zone: NY,
   timeFormat: "12h",
+  weekStartsOn: "monday",
   days: [],
   busy: [],
   pastBusy: [],

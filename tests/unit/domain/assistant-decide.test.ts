@@ -128,6 +128,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   now: NOW,
   zone: NY,
   timeFormat: "12h",
+  weekStartsOn: "monday",
   days: [],
   busy: [],
   pastBusy: [],
@@ -259,6 +260,21 @@ describe("shouldI", () => {
     expect(answer.actions.map((a) => a.label)).toEqual(["Skip it"]);
   });
 
+  it("says what's tight before it: running into it, or ending just before", () => {
+    const meetup = item("Meetup", "2026-12-12", "14:00", "16:00");
+    const linesWith = (before: CalendarItem) =>
+      shouldI(request(), context({ days: daysOf([before, meetup]) }), meetup.key).lines;
+    expect(linesWith(item("Shift", "2026-12-12", "12:00", "13:45"))).toContain(
+      "Shift ends at 1:45pm, just before it.",
+    );
+    expect(linesWith(item("Practice", "2026-12-12", "13:00", "14:30"))).toContain(
+      "It overlaps Practice, until 2:30pm.",
+    );
+    expect(linesWith(item("Shift", "2026-12-12", "12:00", "13:00")).join(" ")).not.toContain(
+      "Shift",
+    );
+  });
+
   it("counts real hours of sleep across spring-forward", () => {
     // Sunday 2027-03-14 2am skips to 3am: 8am EDT − 7h is midnight EST, minus the walk home.
     const springParty = item("Jordan's party", "2027-03-13", "21:00", "01:00", {
@@ -332,6 +348,40 @@ describe("fitNew", () => {
       ["2027-03-08", "2027-03-15", "2027-03-22"].map((date) => at(date, "17:00")),
     );
     expect(answer.actions.map((a) => a.label)).toEqual(["Try 3 Mondays at 5pm"]);
+  });
+
+  const triedDates = (answer: ReturnType<typeof fitNew>) => {
+    const tryIt = answer.actions[0];
+    return tryIt?.kind === "add_events" ? tryIt.events.map((e) => e.start) : [];
+  };
+
+  it("skips a proposed date that is already busy, across the new year", () => {
+    const busy = [range("2026-12-22", "17:30", "19:00")];
+    const answer = fitNew(bouldering, context({ pastBusy, busy, activityAreaId: SPORT }));
+    expect(triedDates(answer)).toEqual(
+      ["2026-12-15", "2026-12-29", "2027-01-05"].map((date) => at(date, "17:00")),
+    );
+    expect(answer.actions[0]?.label).toBe("Try 3 Tuesdays at 5pm");
+  });
+
+  it("tries fewer, and says so, when the next 4 weeks are mostly busy then", () => {
+    const busy = ["2026-12-15", "2026-12-22", "2026-12-29"].map((date) =>
+      range(date, "16:00", "20:00"),
+    );
+    const answer = fitNew(bouldering, context({ pastBusy, busy }));
+    expect(triedDates(answer)).toEqual([at("2027-01-05", "17:00")]);
+    expect(answer.actions[0]?.label).toBe("Try 1 Tuesday at 5pm");
+    expect(answer.lines.at(-1)).toBe("Only 1 Tuesday at 5pm is free in the next 4 weeks.");
+  });
+
+  it("starts next week on the user's week start", () => {
+    const onlySundays = Array.from({ length: 42 }, (_, i) => addDays(d("2026-12-09"), -i - 1))
+      .filter((date) => new Date(Date.parse(date)).getUTCDay() !== 0)
+      .map((date) => range(date, "12:00", "23:00"));
+    const first = (weekStartsOn: "monday" | "sunday") =>
+      triedDates(fitNew(bouldering, context({ pastBusy: onlySundays, weekStartsOn })))[0];
+    expect(first("sunday")).toBe(at("2026-12-13", "17:00"));
+    expect(first("monday")).toBe(at("2026-12-20", "17:00"));
   });
 
   it("says so when no week had the time free", () => {

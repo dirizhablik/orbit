@@ -5,9 +5,16 @@ import {
   clockOfMinute,
   formatDuration,
   localDateAt,
+  localMidnightInstant,
   type LocalDate,
 } from "@/modules/shared/domain";
-import type { AssistantAction, AssistantAnswer, AssistantContext, NewEvent } from "./answer";
+import {
+  UPCOMING_DAYS,
+  type AssistantAction,
+  type AssistantAnswer,
+  type AssistantContext,
+  type NewEvent,
+} from "./answer";
 import type { AssistantRequest } from "./request";
 
 const MINUTE_MS = 60_000;
@@ -15,7 +22,8 @@ const WEEKS = 6;
 const AFTERNOON = 13 * 60;
 const EVENING = 17 * 60;
 const STEP = 30;
-/** By `getUTCDay()`; tried Monday first. */
+const TRIES = 3;
+/** By `getUTCDay()`; tried Monday first (ties go to the earlier weekday). */
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0];
 
@@ -25,7 +33,8 @@ const weekdayOf = (date: LocalDate) => new Date(Date.parse(date)).getUTCDay();
  * "Could I start bouldering twice a week?": for each weekday and each start on a 30-minute grid
  * from 1pm to the routine's slot end (evening starts first, so a tie keeps the evening), how many
  * of the last 6 weeks had the asked minutes free there (`pastBusy`). The best weekdays, one per
- * time a week, become the lines; the best one is tried 3 times from next week (weeks from Monday).
+ * time a week, become the lines; the best one is tried on its next 3 dates from next week (the
+ * user's week start) that are free in `busy`, within its 28 days.
  */
 export function fitNew(request: AssistantRequest, ctx: AssistantContext): AssistantAnswer {
   const minutes = request.minutes ?? 60;
@@ -70,24 +79,43 @@ export function fitNew(request: AssistantRequest, ctx: AssistantContext): Assist
   }
   const clock = (minute: number) => clockOfMinute(minute, ctx.timeFormat);
   const title = request.activity ?? "New activity";
-  const nextWeek = addDays(weekStartOf(today, "monday"), 7);
-  const first = addDays(nextWeek, (top.weekday + 6) % 7);
-  const events = [0, 7, 14].map((offset): NewEvent => {
-    const start = wallTimeToInstant(addDays(first, offset), top.minute, ctx.zone);
-    return {
+  const name = WEEKDAYS[top.weekday]!;
+  const at = clock(top.minute);
+  // The top weekday from next week (the user's week start), skipping dates already busy then.
+  const nextWeek = addDays(weekStartOf(today, ctx.weekStartsOn), 7);
+  const weekStart = ctx.weekStartsOn === "monday" ? 1 : 0;
+  const horizon = Date.parse(localMidnightInstant(addDays(today, UPCOMING_DAYS), ctx.zone));
+  const upcoming = ctx.busy.map((r) => ({ start: Date.parse(r.start), end: Date.parse(r.end) }));
+  const events: NewEvent[] = [];
+  for (
+    let date = addDays(nextWeek, (top.weekday - weekStart + 7) % 7);
+    events.length < TRIES;
+    date = addDays(date, 7)
+  ) {
+    const start = Date.parse(wallTimeToInstant(date, top.minute, ctx.zone));
+    const end = start + minutes * MINUTE_MS;
+    if (end > horizon) break;
+    if (upcoming.some((b) => b.start < end && start < b.end)) continue;
+    events.push({
       title,
-      start,
-      end: canonicalInstant(Date.parse(start) + minutes * MINUTE_MS),
+      start: canonicalInstant(start),
+      end: canonicalInstant(end),
       lifeAreaId: ctx.activityAreaId,
-    };
-  });
-  const actions: AssistantAction[] = [
-    {
-      label: `Try 3 ${WEEKDAYS[top.weekday]}s at ${clock(top.minute)}`,
-      kind: "add_events",
-      events,
-    },
-  ];
+    });
+  }
+  const plural = (count: number) => `${count} ${name}${count === 1 ? "" : "s"}`;
+  const actions: AssistantAction[] =
+    events.length > 0
+      ? [{ label: `Try ${plural(events.length)} at ${at}`, kind: "add_events", events }]
+      : [];
+  const short =
+    events.length === TRIES
+      ? []
+      : [
+          events.length === 0
+            ? `No ${name} at ${at} is free in the next ${UPCOMING_DAYS / 7} weeks.`
+            : `Only ${plural(events.length)} at ${at} ${events.length === 1 ? "is" : "are"} free in the next ${UPCOMING_DAYS / 7} weeks.`,
+        ];
   if (request.activity !== null && ctx.activityAreaId !== null) {
     actions.push({
       label: "Make it a habit",
@@ -104,6 +132,7 @@ export function fitNew(request: AssistantRequest, ctx: AssistantContext): Assist
           `${WEEKDAYS[b.weekday]}s at ${clock(b.minute)}: free ${b.weeks} of the last ${WEEKS} weeks.`,
       ),
       `It would take ${formatDuration(minutes * times)} a week.`,
+      ...short,
     ],
     actions,
     misfits: [],

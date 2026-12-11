@@ -18,10 +18,12 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const SLEEP_MS = 7 * HOUR_MS;
 const GRID_MS = 15 * MINUTE_MS;
+const TIGHT_MS = 30 * MINUTE_MS;
 
 /**
  * "Can I go to the party Saturday?" for the calendar item with key `eventKey` (matchEvent's pick).
- * Verdict first, then reasons. Weighing: keeping 7h of sleep before the morning (the routine's
+ * Verdict first, then reasons (what's tight before it, what's next, sleep, the walk home, dues,
+ * meals it moves, Slipping). Weighing: keeping 7h of sleep before the morning (the routine's
  * wake-up, or an earlier commitment that morning) bounds the end; "I'd skip it." when that leaves
  * less than half the event, or when it's bounded and a due within a day still needs time.
  */
@@ -45,15 +47,25 @@ export function shouldI(
     Date.parse(wallTimeToInstant(date, minute, zone));
   const reasons: string[] = [];
 
-  const next = ctx.days
+  const others = ctx.days
     .flatMap((day) => day.timed)
     .flatMap((i) =>
       i.busy && i.key !== item.key && i.timing.kind === "timed"
-        ? [{ title: i.title, start: Date.parse(i.timing.start) }]
+        ? [{ title: i.title, start: Date.parse(i.timing.start), end: Date.parse(i.timing.end) }]
         : [],
-    )
-    .filter((i) => i.start >= end)
-    .sort((a, b) => a.start - b.start)[0];
+    );
+  // Tight before: something running into its start, or ending under 30 minutes before it.
+  const before = others
+    .filter((i) => i.start < start && i.end > start - TIGHT_MS)
+    .sort((a, b) => b.end - a.end)[0];
+  if (before) {
+    reasons.push(
+      before.end > start
+        ? `It overlaps ${before.title}, until ${clock(before.end)}.`
+        : `${before.title} ends at ${clock(before.end)}, just before it.`,
+    );
+  }
+  const next = others.filter((i) => i.start >= end).sort((a, b) => a.start - b.start)[0];
   if (next && next.start < end + 24 * HOUR_MS) {
     reasons.push(
       `Next: ${next.title}, ${whenText(canonicalInstant(next.start), now, zone, ctx.timeFormat)}.`,

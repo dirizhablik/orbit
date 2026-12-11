@@ -70,6 +70,9 @@ export type AssistantAnswer = {
   picker: { slot: FreeSlot | null; mood: Mood; slots: FreeSlot[] } | null;
 };
 
+/** How far ahead `AssistantContext.busy` reaches, in local days from today. */
+export const UPCOMING_DAYS = 28;
+
 /** Everything the planners read, as plain data; built once per question by the caller. */
 export type AssistantContext = {
   /** The clock, read once by the caller. */
@@ -78,9 +81,14 @@ export type AssistantContext = {
   zone: TimeZoneId;
   /** The profile's clock style, for times in answer lines. */
   timeFormat: TimeFormat;
+  /** The profile's week start: fit_new's "next week" starts on it. */
+  weekStartsOn: "monday" | "sunday";
   /** The local days today through today + 7 in `zone`: timed and all-day events and dues. */
   days: CalendarDay[];
-  /** What a slot must not land on over `days`: busy events, placed meals and walks. */
+  /**
+   * What a slot must not land on: busy events, placed meals and walks over the `UPCOMING_DAYS`
+   * local days from today (longer than `days`, so fit_new's tries 2–4 weeks out are checked too).
+   */
   busy: InstantRange[];
   /** The same as `busy`, over the 42 local days before today (fit_new's last 6 weeks). */
   pastBusy: InstantRange[];
