@@ -1,0 +1,93 @@
+import type { BasicsContext } from "@/modules/basics/domain";
+import type { CalendarDay } from "@/modules/events/domain";
+import type { Habit } from "@/modules/habits/domain";
+import type { MeSummary, SlippingRow } from "@/modules/insights/domain";
+import type { LifeArea, Person } from "@/modules/life-areas/domain";
+import type {
+  EventId,
+  Instant,
+  InstantRange,
+  LifeAreaId,
+  TaskId,
+  TimeFormat,
+  TimeZoneId,
+} from "@/modules/shared/domain";
+import type { Task } from "@/modules/tasks/domain";
+import type { Mood } from "./request";
+
+export type NewEvent = {
+  title: string;
+  start: Instant;
+  end: Instant;
+  lifeAreaId: LifeAreaId | null;
+};
+
+/**
+ * One tap in an answer: a preview the sheet applies through the existing editor actions, with Undo.
+ * `detail` is the optional "why" under it (a free-time idea's reason).
+ */
+export type AssistantAction = { label: string; detail?: string } & (
+  | { kind: "add_event"; event: NewEvent }
+  | { kind: "add_events"; events: NewEvent[] }
+  | { kind: "edit_event"; eventId: EventId; start: Instant; end: Instant }
+  | { kind: "cancel_event"; eventId: EventId }
+  /**
+   * Gives an open task its block (scheduleTaskAction), so the task leaves the Inbox instead of
+   * being copied into a second, unlinked event. `end` and `lifeAreaId` are for the preview only;
+   * the server sets the block's length from the task's estimate.
+   */
+  | {
+      kind: "schedule_task";
+      taskId: TaskId;
+      title: string;
+      start: Instant;
+      end: Instant;
+      lifeAreaId: LifeAreaId | null;
+    }
+  | { kind: "add_task"; title: string; lifeAreaId: LifeAreaId | null }
+  | { kind: "create_habit"; title: string; lifeAreaId: LifeAreaId; timesPerWeek: number }
+  | { kind: "open"; href: "/me" }
+);
+
+/** A free stretch of time, half-open `[start, end)`. */
+export type FreeSlot = { start: Instant; end: Instant };
+
+export type AssistantAnswer = {
+  /** A few templated sentences, each from the user's data. */
+  lines: string[];
+  actions: AssistantAction[];
+  /** What was considered but doesn't fit, and why. */
+  misfits: { title: string; why: string }[];
+  /**
+   * The free-time picker (free_time only): the chosen slot, the mood, and the slots to choose from
+   * (the "Time" group). `slot` is null when there is no free stretch at all.
+   */
+  picker: { slot: FreeSlot | null; mood: Mood; slots: FreeSlot[] } | null;
+};
+
+/** Everything the planners read, as plain data; built once per question by the caller. */
+export type AssistantContext = {
+  /** The clock, read once by the caller. */
+  now: Instant;
+  /** The profile's zone: every day and wall time is read in it. */
+  zone: TimeZoneId;
+  /** The profile's clock style, for times in answer lines. */
+  timeFormat: TimeFormat;
+  /** The local days today through today + 7 in `zone`: timed and all-day events and dues. */
+  days: CalendarDay[];
+  /** What a slot must not land on over `days`: busy events, placed meals and walks. */
+  busy: InstantRange[];
+  /** Routine, places, walks and meal overrides over `days` (basicsOfDay, slotEndMinute). */
+  basics: BasicsContext;
+  /** Every open task, Orbit and Canvas, with due and estimate; the Inbox is those that needsTime. */
+  tasks: Task[];
+  /** Today's Slipping rows (slippingRows), most overdue first. */
+  slipping: SlippingRow[];
+  /** The user's people (whose names make an idea social). */
+  people: Person[];
+  habits: Habit[];
+  /** Every area, archived ones included. */
+  areas: LifeArea[];
+  /** This week from Me (meSummary): the lead, hours per area and habit goals. */
+  me: Pick<MeSummary, "lead" | "bars" | "goals">;
+};
