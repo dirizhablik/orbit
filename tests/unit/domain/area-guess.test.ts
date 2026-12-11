@@ -142,6 +142,23 @@ describe("guessAreas", () => {
     });
     expect(far).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaId: null });
   });
+  it("a confident top takes an unsure second inside the margin as also", () => {
+    const deg = (s: number) => (Math.acos(s) * 180) / Math.PI;
+    const r = guess({
+      titleVector: at(0),
+      examples: [ex("a", GYM.id, at(deg(0.62))), ex("b", SCHOOL.id, at(deg(0.58)))],
+    });
+    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaId: SCHOOL.id, guess: "confident" });
+  });
+  it("compares raw sims across vote types: an area-name top and an example second", () => {
+    const deg = (s: number) => (Math.acos(s) * 180) / Math.PI;
+    const r = guess({
+      titleVector: at(0),
+      areaVectors: new Map([[GYM.id, at(deg(0.44))]]),
+      examples: [ex("b", SCHOOL.id, at(deg(0.42)))],
+    });
+    expect(r).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaId: SCHOOL.id });
+  });
   it("an example's own also area votes too", () => {
     const r = guess({ titleVector: at(0), examples: [ex("a", GYM.id, at(30), SCHOOL.id)] });
     expect(r.lifeAreaId).toBe(GYM.id);

@@ -145,7 +145,8 @@ export function guessAreas(input: {
       if (top && top.state !== "none") {
         primary = top.id;
         guess = top.state;
-        if (second && second.state === top.state && top.sim - second.sim <= GUESS_CONFIG.alsoMargin)
+        // Raw sims are compared even across vote types (example vs area name): intended, the margin is a closeness check.
+        if (second && second.state !== "none" && top.sim - second.sim <= GUESS_CONFIG.alsoMargin)
           also = second.id;
       }
     } else if (also === null) {
