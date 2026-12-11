@@ -55,6 +55,8 @@ function event(title: string, timing: StoredEvent["timing"], extra: Partial<Ev>)
     busy: true,
     cancelled: false,
     lifeAreaId: null,
+    alsoLifeAreaId: null,
+    areaGuess: null,
     areaSetByUser: false,
     taskId: null,
     rule: null,

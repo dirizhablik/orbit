@@ -23,7 +23,33 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "basic_overrides": {
+            "area_examples": {
+                  Row: {
+                    "also_life_area_id": string | null,"created_at": string,"life_area_id": string | null,"owner_id": string,"title": string,"updated_at": string,"vector": (number)[]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "also_life_area_id"?: string | null,"created_at"?: string,"life_area_id"?: string | null,"owner_id": string,"title": string,"updated_at"?: string,"vector": (number)[]
+                  }
+                  Update: {
+                    "also_life_area_id"?: string | null,"created_at"?: string,"life_area_id"?: string | null,"owner_id"?: string,"title"?: string,"updated_at"?: string,"vector"?: (number)[]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "area_examples_owner_id_also_life_area_id_fkey"
+      columns: ["owner_id","also_life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "area_examples_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    }
+                  ]
+                },"basic_overrides": {
                   Row: {
                     "date": string,"meal": string,"moved_minute": number | null,"owner_id": string,"skipped": boolean
                   }
@@ -119,17 +145,23 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"task_id": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                    "also_life_area_id": string | null,"area_guess": string | null,"area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"task_id": string | null,"time_zone": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                    "also_life_area_id"?: string | null,"area_guess"?: string | null,"area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                    "also_life_area_id"?: string | null,"area_guess"?: string | null,"area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "events_also_life_area_fkey"
+      columns: ["owner_id","also_life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    },{
       foreignKeyName: "events_owner_id_life_area_id_fkey"
       columns: ["owner_id","life_area_id"]
 isOneToOne: false

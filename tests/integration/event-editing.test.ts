@@ -53,6 +53,8 @@ function oneOff(id: EventId, extra: Partial<NewEvent> = {}): NewEvent {
     busy: true,
     cancelled: false,
     lifeAreaId: null,
+    alsoLifeAreaId: null,
+    areaGuess: null,
     areaSetByUser: false,
     taskId: null,
     rule: null,
@@ -93,7 +95,7 @@ const importRowOf = async (id: string) =>
 
 function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository["get"]>>>) {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, areaSetByUser, taskId, createdAt } = row;
+  const { lifeAreaId, alsoLifeAreaId, areaGuess, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -104,6 +106,8 @@ function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository[
     busy,
     cancelled,
     lifeAreaId,
+    alsoLifeAreaId,
+    areaGuess,
     areaSetByUser,
     taskId,
     createdAt,
@@ -201,14 +205,14 @@ describe("event edit repository", () => {
     expect(row.updated_at > row.created_at).toBe(true);
   });
 
-  it("an update of the area only, set by the user, counts as an edit", async () => {
+  it("an update of the area only, set by the user, is not an edit", async () => {
     const a = await newUser("a");
     const area = await newArea(a);
     const id = await insertOneOff(a);
     await repo(a).update(owner(a), id, { lifeAreaId: area, areaSetByUser: true });
     const row = (await rawRow(id))!;
     expect([row.life_area_id, row.area_set_by_user]).toEqual([area, true]);
-    expect(row.updated_at > row.created_at).toBe(true);
+    expect(row.updated_at).toBe(row.created_at);
   });
 
   it("a timing update writes the new kind and clears the other kind's columns", async () => {

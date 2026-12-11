@@ -47,6 +47,8 @@ const base = {
   busy: true,
   cancelled: false,
   lifeAreaId: null,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   areaSetByUser: false,
   taskId: null,
   rule: null,
@@ -66,6 +68,8 @@ const series = (overrides: Partial<Row> = {}): Row => ({
   meetingLink: "https://meet.example.com/standup",
   busy: false,
   lifeAreaId: AREA,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   areaSetByUser: true,
   taskId: null,
   timing: {

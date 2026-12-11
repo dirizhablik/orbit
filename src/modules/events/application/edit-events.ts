@@ -60,6 +60,8 @@ export async function createEvent(
     ...fields,
     id,
     timing: start,
+    alsoLifeAreaId: null,
+    areaGuess: null,
     areaSetByUser: fields.lifeAreaId !== null,
     taskId: null,
     cancelled: false,
@@ -269,6 +271,7 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
   const existing = await deps.events.findException(actor.userId, series.id, originalStart);
   if (existing) return { stored: true, row: existing };
   const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = series;
+  const { alsoLifeAreaId, areaGuess } = series;
   return {
     stored: false,
     row: {
@@ -279,6 +282,8 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
       meetingLink,
       busy,
       lifeAreaId,
+      alsoLifeAreaId,
+      areaGuess,
       areaSetByUser,
       taskId: null,
       timing: match.timing,
@@ -378,7 +383,7 @@ async function profileZone(userId: UserId, deps: EditDeps): Promise<TimeZoneId> 
 
 function restorable(row: OwnedEvent): RestorableEvent {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, areaSetByUser, taskId, createdAt } = row;
+  const { lifeAreaId, alsoLifeAreaId, areaGuess, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -389,6 +394,8 @@ function restorable(row: OwnedEvent): RestorableEvent {
     busy,
     cancelled,
     lifeAreaId,
+    alsoLifeAreaId,
+    areaGuess,
     areaSetByUser,
     taskId,
     createdAt,

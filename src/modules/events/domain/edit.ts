@@ -152,10 +152,13 @@ export type Undo =
 
 // Stored values are replayed as they were: the stored shape only, no edit limits.
 // Imported notes can exceed NOTES_MAX, and an imported location can be "".
+const AreaGuessSchema = z.enum(["confident", "unsure", "none"]);
 const StoredFieldsSchema = z.object({
   title: z.string().min(1).max(TITLE_MAX),
   timing: EventTimingSchema,
   lifeAreaId: LifeAreaIdSchema.nullable(),
+  alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+  areaGuess: AreaGuessSchema.nullable(),
   location: z.string().nullable(),
   meetingLink: MeetingLinkSchema.nullable(),
   notes: z.string().nullable(),
@@ -183,6 +186,8 @@ const RestorableEventSchema = z
     busy: z.boolean(),
     cancelled: z.boolean(),
     lifeAreaId: LifeAreaIdSchema.nullable(),
+    alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+    areaGuess: AreaGuessSchema.nullable(),
     areaSetByUser: z.boolean(),
     taskId: TaskIdSchema.nullable(),
     createdAt: InstantSchema,

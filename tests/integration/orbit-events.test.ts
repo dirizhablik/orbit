@@ -548,6 +548,8 @@ describe("event and import repositories", () => {
           busy: false,
           cancelled: false,
           lifeAreaId: null,
+          alsoLifeAreaId: null,
+          areaGuess: null,
           areaSetByUser: false,
           taskId: null,
           rule: null,
@@ -645,6 +647,8 @@ describe("event and import repositories", () => {
           busy: false,
           cancelled: false,
           lifeAreaId: null,
+          alsoLifeAreaId: null,
+          areaGuess: null,
           areaSetByUser: false,
           taskId: null,
           rule: null,
@@ -745,12 +749,12 @@ describe("event and import repositories", () => {
       expect(t.updated_at > t.created_at).toBe(true);
     });
 
-    it("an update that sets area_set_by_user = true bumps updated_at", async () => {
+    it("an update that sets area_set_by_user = true is not an edit either", async () => {
       const a = await newUser("a");
       const ev = await importedUnedited(a);
       await a.client.from("events").update({ area_set_by_user: true }).eq("id", ev.id);
       const t = await stamps(a, ev.id);
-      expect(t.updated_at > t.created_at).toBe(true);
+      expect(t.updated_at).toBe(t.created_at);
     });
 
     it("setAreas never overwrites an area the user set", async () => {
