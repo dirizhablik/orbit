@@ -40,11 +40,17 @@ describe("suggestRoutine", () => {
   it("needs the mean 30 minutes from the usual", () => {
     expect(run([move(1, 765), move(2, 765), move(3, 765), move(4, 765)])).toEqual([]);
   });
-  it("ignores skipped days and reaches back for another day", () => {
-    const moves = [move(2, 810), move(3, 810), move(4, 810), move(5, 810)];
-    expect(run([skip(1), ...moves])).toHaveLength(1);
-    // without the skip the same 4 moves are still 4 of the last 6
-    expect(run(moves)).toHaveLength(1);
+  it("skips don't count as days: the scan reaches back past them", () => {
+    const moves = [move(1, 810), move(2, 810), move(3, 810), move(7, 810)];
+    expect(run([...moves, skip(4), skip(5), skip(6)])).toHaveLength(1);
+  });
+  it("skips on days 1-3 leave too few moves", () => {
+    expect(run([skip(1), skip(2), skip(3), move(4, 810), move(5, 810), move(6, 810)])).toEqual([]);
+  });
+  it("a spread of exactly 30 counts; a shift of exactly 30 counts", () => {
+    expect(run([move(1, 795), move(2, 795), move(3, 825), move(4, 825)])).toHaveLength(1);
+    expect(run([move(1, 780), move(2, 780), move(3, 780), move(4, 780)])).toHaveLength(1);
+    expect(run([move(1, 765), move(2, 765), move(3, 765), move(4, 765)])).toEqual([]);
   });
   it("leaves out today", () => {
     const today4 = [{ ...move(1, 810), date: today }, move(1, 810), move(2, 810), move(3, 810)];
@@ -57,5 +63,11 @@ describe("suggestRoutine", () => {
     expect(run(at1415, ["routine:lunch:810"])).toEqual([
       { id: "routine:lunch:855", meal: "lunch", minute: 855 },
     ]);
+  });
+  it("a dismissed 13:30 stays quiet at 13:45 and returns at 14:00", () => {
+    const at = (m: number) => [move(1, m), move(2, m), move(3, m), move(4, m)];
+    expect(run(at(825), ["routine:lunch:810"])).toEqual([]);
+    expect(run(at(840), ["routine:lunch:810"])).toHaveLength(1);
+    expect(run(at(825), ["routine:dinner:810"])).toHaveLength(1);
   });
 });

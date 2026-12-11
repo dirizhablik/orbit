@@ -15,7 +15,7 @@ const MIN_SHIFT = 30;
  * Meals the student keeps moving to about the same time: of the last 6 days before `today` that
  * have the meal (a skipped day doesn't), at least 4 are moves within 30 minutes of each other and
  * their mean, rounded to 15, is 30 minutes or more from the usual time. Today is left out, since
- * it isn't over. A hidden id ("Not now") stays quiet; a new minute makes a new id.
+ * it isn't over. A hidden id ("Not now") stays quiet until the mean moves 30 minutes or more from it.
  */
 export function suggestRoutine(input: {
   routine: Routine;
@@ -37,7 +37,12 @@ export function suggestRoutine(input: {
     const mean = moves.reduce((a, b) => a + b, 0) / moves.length;
     const minute = Math.round(mean / 15) * 15;
     const id = `routine:${meal}:${minute}`;
-    if (Math.abs(minute - routine.meals[meal]) >= MIN_SHIFT && !hidden.has(id)) {
+    // "Not now" holds until the pattern shifts 30 minutes or more from the hidden minute.
+    const quiet = [...hidden].some((h) => {
+      const [kind, name, m] = h.split(":");
+      return kind === "routine" && name === meal && Math.abs(Number(m) - minute) < MIN_SHIFT;
+    });
+    if (Math.abs(minute - routine.meals[meal]) >= MIN_SHIFT && !quiet) {
       out.push({ id, meal, minute });
     }
   }
