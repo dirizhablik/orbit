@@ -50,13 +50,14 @@ export async function createEvent(
   const { userId } = requireActor(actor);
   const parsed = NewEventInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event");
-  const { timing: picked, rule: given, ...fields } = parsed.data;
+  const { timing: picked, rule: given, areaPicked, ...fields } = parsed.data;
   await checkAreas(userId, [fields.lifeAreaId, fields.alsoLifeAreaId], deps);
   const id = deps.events.newId();
   const timing: EventTiming =
     picked.kind === "timed" ? { ...picked, timeZone: await profileZone(userId, deps) } : picked;
   const rule = given ? withUntil(given, timing) : null;
   const start = rule ? startOnRule(timing, rule) : timing;
+  // A caller's area (the editor's, a planner's) is kept, never guessed over; only a pick teaches.
   const areaSetByUser = fields.lifeAreaId !== null;
   await deps.events.insert(userId, {
     ...fields,
@@ -72,7 +73,7 @@ export async function createEvent(
     originalStart: null,
     ...(!areaSetByUser && (await guessed(userId, { id, title: fields.title }, deps))),
   });
-  if (areaSetByUser) {
+  if (areaSetByUser && areaPicked) {
     const { title, lifeAreaId, alsoLifeAreaId = null } = fields;
     await learned(userId, { title, lifeAreaId, alsoLifeAreaId }, deps);
   }
@@ -106,9 +107,9 @@ export async function updateEvent(
   const wide = scope === "following" || scope === "all";
   const found = (wide || rule !== undefined) && (await seriesOf(owner, target, deps));
   if (found) {
-    await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps);
-    const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
     const { series } = found;
+    await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps, series);
+    const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
     // A renamed series is guessed again, but never over areas the user set.
     const renamed =
       fields.title !== undefined && fields.title !== series.title && !fields.areaSetByUser;
@@ -155,7 +156,7 @@ export async function updateEvent(
   if (row.taskId !== null && patch.timing && patch.timing.kind !== "timed") {
     throw invalid("A task's block stays timed");
   }
-  await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps);
+  await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps, row);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
   if (Object.keys(fields).length === 0) throw invalid("Nothing to change");
   // A new title is guessed again unless the user set the area. An exception goes by its series' calendar.
@@ -417,13 +418,18 @@ function withUntil(rule: RepeatRule, timing: EventTiming): RepeatRule {
   return { ...rule, end: { kind: "until", until: endOfDay(date.data, timing.timeZone) } };
 }
 
-/** Each area must be one of the owner's that isn't archived (`list` returns archived ones too; filter here). */
+/**
+ * Each area must be one of the owner's that isn't archived (`list` returns archived ones too;
+ * filter here), unless the event already has it: the editor sends both areas when one changes.
+ */
 async function checkAreas(
   userId: UserId,
   ids: readonly (LifeAreaId | null | undefined)[],
   deps: EditDeps,
+  current?: { lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null },
 ) {
-  const given = ids.filter((id) => id !== null && id !== undefined);
+  const kept = [current?.lifeAreaId, current?.alsoLifeAreaId];
+  const given = ids.filter((id) => id !== null && id !== undefined && !kept.includes(id));
   if (given.length === 0) return;
   const areas = await deps.areas.list(userId);
   if (!given.every((id) => areas.some((a) => a.id === id && a.archivedAt === null)))

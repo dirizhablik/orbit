@@ -59,12 +59,22 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
   const alsoOptions = areas.filter(
     (a) => a.id !== draft.lifeAreaId && (a.archivedAt === null || a.id === draft.alsoLifeAreaId),
   );
-  const nameOf = (areaId: LifeAreaId | null) => areas.find((a) => a.id === areaId)?.name;
+  // Only active areas can be an answer.
+  const activeName = (areaId: LifeAreaId | null) =>
+    areas.find((a) => a.id === areaId && a.archivedAt === null)?.name;
   // Orbit's unsure guess, asked once the event is saved; a confident or user-set one isn't.
-  const guess =
-    !isNew && item.ref && item.areaGuess === "unsure" && nameOf(item.lifeAreaId)
-      ? [nameOf(item.lifeAreaId), nameOf(item.alsoLifeAreaId)].filter(Boolean).join(" and ")
+  const guessed =
+    !isNew && item.ref && item.areaGuess === "unsure" && activeName(item.lifeAreaId)
+      ? {
+          lifeAreaId: item.lifeAreaId,
+          alsoLifeAreaId: activeName(item.alsoLifeAreaId) ? item.alsoLifeAreaId : null,
+        }
       : null;
+  const guess =
+    guessed &&
+    [activeName(guessed.lifeAreaId), activeName(guessed.alsoLifeAreaId)]
+      .filter(Boolean)
+      .join(" and ");
   const ids = {
     title: `${id}title`,
     starts: `${id}starts`,
@@ -261,17 +271,12 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           </>
         )}
 
-        {guess && (
+        {guessed && (
           <div className="col-span-2 flex flex-wrap items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm">
             <span className="mr-auto">Orbit isn&apos;t sure.</span>
             <button
               type="button"
-              onClick={() =>
-                editor.answerArea({
-                  lifeAreaId: item.lifeAreaId,
-                  alsoLifeAreaId: item.alsoLifeAreaId,
-                })
-              }
+              onClick={() => editor.answerArea(guessed)}
               className="rounded-md bg-card px-2 py-0.5 font-medium hover:bg-background"
             >
               {guess}?

@@ -285,9 +285,10 @@ export function newEventOf(draft: Draft, zone: TimeZoneId) {
       : timing.kind === "timed"
         ? { ...timing, end: canonicalInstant(Date.parse(timing.start) + HOUR_MS) }
         : { ...timing, endDate: addDays(timing.startDate, 1) },
-    // No area picked: Orbit guesses it on the server, and learns only from a picked one.
+    // A new draft starts with no area, so one here was picked: Orbit learns it. None: Orbit guesses.
     lifeAreaId: draft.lifeAreaId,
     alsoLifeAreaId: draft.alsoLifeAreaId,
+    ...(draft.lifeAreaId !== null && { areaPicked: true as const }),
     location: text(draft.location),
     meetingLink: invalid.meetingLink ? null : text(draft.meetingLink),
     notes: text(draft.notes),

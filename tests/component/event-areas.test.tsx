@@ -174,6 +174,7 @@ describe("a new event's area", () => {
     expect(actions.create).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Gym", lifeAreaId: null, alsoLifeAreaId: null }),
     );
+    expect((actions.create.mock.calls[0] as unknown[])[0]).not.toHaveProperty("areaPicked");
   });
 
   it("sends the areas the user picked", async () => {
@@ -184,7 +185,12 @@ describe("a new event's area", () => {
     await user.selectOptions(field("Also counts for"), "Friends");
     await user.keyboard("{Escape}");
     expect(actions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Run", lifeAreaId: GYM, alsoLifeAreaId: FRIENDS }),
+      expect.objectContaining({
+        title: "Run",
+        lifeAreaId: GYM,
+        alsoLifeAreaId: FRIENDS,
+        areaPicked: true,
+      }),
     );
   });
 });
@@ -238,6 +244,21 @@ describe("Orbit isn't sure", () => {
     const { user } = await open(unsure);
     await user.click(within(card()).getByRole("button", { name: "Other" }));
     expect(field("Area")).toHaveFocus();
+  });
+
+  it("never offers an archived area: no question for one, the active primary alone", async () => {
+    await open({ ...unsure, lifeAreaId: OLD });
+    expect(within(card()).queryByText("Orbit isn't sure.")).toBeNull();
+  });
+
+  it("an archived also guess is left out of the answer", async () => {
+    const { actions, user } = await open({ ...unsure, alsoLifeAreaId: OLD });
+    await user.click(within(card()).getByRole("button", { name: "School?" }));
+    expect(actions.answerArea).toHaveBeenCalledWith({
+      eventId: ID_1,
+      lifeAreaId: SCHOOL,
+      alsoLifeAreaId: null,
+    });
   });
 
   it.each([

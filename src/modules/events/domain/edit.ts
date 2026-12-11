@@ -124,6 +124,8 @@ export const NewEventInputSchema = z
     timing: TimingInputSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
     alsoLifeAreaId: LifeAreaIdSchema.nullable().optional(),
+    /** The user picked the areas in the editor: Orbit learns the title. Other callers' areas don't teach. */
+    areaPicked: z.literal(true).optional(),
     location: optionalText(LOCATION_MAX),
     meetingLink: LinkField,
     notes: optionalText(NOTES_MAX),

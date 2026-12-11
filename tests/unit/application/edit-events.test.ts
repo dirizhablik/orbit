@@ -1163,12 +1163,41 @@ describe("hand-set areas teach Orbit", () => {
 
   it("a create with both areas stores them, saves the example and re-sorts the same title", async () => {
     events.rows = [oneOff({ title: "deadlift!", areaGuess: "none" })];
-    const { id } = await createEvent(actor, { ...input, alsoLifeAreaId: GYM.id }, deps);
+    const picked = { ...input, alsoLifeAreaId: GYM.id, areaPicked: true };
+    const { id } = await createEvent(actor, picked, deps);
     expect(areasOf(id)).toEqual([AREA, GYM.id, null, true]);
     expect(example()).toEqual([
       { ownerId: USER_ID, title: "deadlift", lifeAreaId: AREA, alsoLifeAreaId: GYM.id },
     ]);
     expect(areasOf(ONE_OFF)).toEqual([AREA, GYM.id, "confident", false]);
+  });
+
+  it("a create whose area the user didn't pick (a planner's) keeps it but teaches nothing", async () => {
+    events.rows = [oneOff({ title: "Deadlift", areaGuess: "none" })];
+    const { id } = await createEvent(actor, input, deps);
+    expect(areasOf(id)).toEqual([AREA, null, null, true]);
+    expect(example()).toEqual([]);
+    expect(areasOf(ONE_OFF)).toEqual([null, null, "none", false]);
+  });
+
+  it("an edit may keep the event's archived area while changing the other", async () => {
+    events.rows = [oneOff({ lifeAreaId: ARCHIVED.id, areaSetByUser: true })];
+    await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { lifeAreaId: ARCHIVED.id, alsoLifeAreaId: GYM.id } },
+      deps,
+    );
+    expect(areasOf(ONE_OFF)).toEqual([ARCHIVED.id, GYM.id, null, true]);
+    // An archived area the event doesn't have is still refused.
+    events.rows = [oneOff()];
+    await expectCode(
+      updateEvent(
+        actor,
+        { target: byId(ONE_OFF), patch: { lifeAreaId: AREA, alsoLifeAreaId: ARCHIVED.id } },
+        deps,
+      ),
+      "validation_failed",
+    );
   });
 
   it("a create without an area is guessed and teaches nothing", async () => {
