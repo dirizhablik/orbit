@@ -72,6 +72,16 @@ describe("readQuestion", () => {
     });
   });
 
+  it("reads moods by whole word", () => {
+    expect(read("what should I do with my free time to follow up")?.mood).toBe("any");
+    expect(read("what should I do with my free time, I want to see friends")?.mood).toBe("social");
+    expect(read("what should I do with my free time, I want to study")?.mood).toBe("focus");
+  });
+
+  it("returns null for a plan in the past", () => {
+    expect(read("plan yesterday")).toBeNull();
+  });
+
   it("returns null when no pattern fits", () => {
     expect(read("what's the capital of France")).toBeNull();
   });
