@@ -11,6 +11,7 @@ import {
   localMidnightInstant,
   rangesOverlap,
   type Instant,
+  type LifeAreaId,
   type LocalDate,
   type TaskId,
   type TimeZoneId,
@@ -33,7 +34,8 @@ export type TaskText = string | ((result: { title: string; start: Instant | null
 
 /** Each task action's input, as its server action takes it. */
 export interface TaskInputs {
-  addTask: { text: string };
+  /** `lifeAreaId`: a given area (an Ask Orbit follow-up's event's); without one, the text's guess. */
+  addTask: { text: string; lifeAreaId?: LifeAreaId | null };
   updateTask: { taskId: TaskId; patch: TaskPatch };
   setTaskDone: { taskId: TaskId; done: boolean };
   deleteTask: { taskId: TaskId };
@@ -99,10 +101,23 @@ export type Save = {
     }
   /** A meal's override: drawn at once by `withMealSaves`, and not while failed. */
   | { op: "meal"; action: MealChange["action"]; input: MealInput; item: null; text: string }
-  /** An Ask Orbit tap: several writes, one Undo. Nothing is drawn; the page refreshes when it saves. */
-  | { op: "batch"; input: { steps: BatchStep[] }; item: null; text: string }
-  /** `key` is the undone save's item, so the undo waits in that item's queue. */
-  | { op: "undo"; input: Undo | TaskUndo | MealUndo | BatchUndo; item: null; key: string }
+  /**
+   * An Ask Orbit tap: several writes, one Undo. Nothing is drawn; the page refreshes when it saves.
+   * `keys` are the items it writes (`itemQueueKey`): it waits in their queues, and saves of them
+   * make its Undo stale.
+   */
+  | { op: "batch"; input: { steps: BatchStep[] }; item: null; text: string; keys: string[] }
+  /**
+   * `key` is the undone save's item, so the undo waits in that item's queue; a batch's Undo also
+   * waits in its `keys`' queues.
+   */
+  | {
+      op: "undo";
+      input: Undo | TaskUndo | MealUndo | BatchUndo;
+      item: null;
+      key: string;
+      keys?: readonly string[];
+    }
 );
 
 /**
@@ -119,11 +134,33 @@ export function keyOf(save: Save): string {
   return repeat === null ? key : `series:${key.split(":")[1]}`;
 }
 
+/**
+ * `keyOf` for a calendar item known only by its key (an Ask Orbit answer's): an occurrence or
+ * exception (`event:<seriesId>:<start>`) is queued with its series.
+ */
+export function itemQueueKey(key: string): string {
+  const [kind, id, start] = key.split(":");
+  return start === undefined ? key : `${kind === "event" ? "series" : kind}:${id}`;
+}
+
+/**
+ * A saved batch's keys: those it was given, plus what its Undo would delete (a created event, an
+ * added task), so a later save of those makes the Undo stale too.
+ */
+export function batchKeys(given: readonly string[], undo: BatchUndo): string[] {
+  const made = undo.steps.flatMap((step) => {
+    if ("event" in step) return step.event.kind === "delete" ? [`event:${step.event.eventId}`] : [];
+    if ("task" in step) return "taskId" in step.task ? [`task:${step.task.taskId}`] : [];
+    return [];
+  });
+  return [...new Set([...given, ...made])];
+}
+
 export interface Saves {
   saves: Save[];
   /**
    * The last success's Undo; `key` is its item. A schedule's `taskKey` is its task: a later op on
-   * the task makes the Undo stale too.
+   * the task makes the Undo stale too, and a batch's `keys` are every item it wrote.
    */
   done: {
     id: number;
@@ -131,6 +168,7 @@ export interface Saves {
     undo: Undo | TaskUndo | MealUndo | BatchUndo;
     key: string;
     taskKey?: string;
+    keys?: readonly string[];
   } | null;
   /** An Undo failed: "Couldn't undo" shows until dismissed or a newer success. */
   undoFailed: boolean;
@@ -241,7 +279,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
 }
 
 const isOf = (done: NonNullable<Saves["done"]>, key: string) =>
-  done.key === key || done.taskKey === key;
+  done.key === key || done.taskKey === key || (done.keys?.includes(key) ?? false);
 
 /**
  * Earlier updates of the same item lose the fields a newer save sets (all of them for a delete),

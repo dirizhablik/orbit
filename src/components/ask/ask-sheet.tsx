@@ -19,12 +19,16 @@ import { canonicalInstant, type Instant, type TimeZoneId } from "@/modules/share
 import { AnswerView, Chips } from "./answer-view";
 
 type Picker = { slotStart: Instant | null; mood: Mood };
+type Applied = Record<number, string>;
 /** One question and its answer; `now` is when the answer came, for its day words ("Today"). */
 type Entry = {
   id: number;
   question: string;
   state:
-    { kind: "asking" } | { kind: "failed" } | { kind: "answered"; answer: AskAnswer; now: Instant };
+    | { kind: "asking" }
+    | { kind: "failed" }
+    /** `applied`: its taps' result lines, kept here so a reopened sheet never offers them again. */
+    | { kind: "answered"; answer: AskAnswer; now: Instant; applied: Applied };
   /** Bumped by each ask, so only the newest answer for the entry lands. */
   version: number;
 };
@@ -95,7 +99,9 @@ export function AskProvider({
     update(
       id,
       version,
-      result.ok ? { kind: "answered", answer: result.answer, now: clockNow() } : { kind: "failed" },
+      result.ok
+        ? { kind: "answered", answer: result.answer, now: clockNow(), applied: {} }
+        : { kind: "failed" },
     );
   }
 
@@ -103,6 +109,16 @@ export function AskProvider({
     const id = ++ids.current;
     setThread((all) => [...all, { id, question, state: { kind: "asking" }, version: 0 }]);
     void send(id, 0, question);
+  }
+
+  function setApplied(id: number, next: (prev: Applied) => Applied) {
+    setThread((all) =>
+      all.map((e) =>
+        e.id === id && e.state.kind === "answered"
+          ? { ...e, state: { ...e.state, applied: next(e.state.applied) } }
+          : e,
+      ),
+    );
   }
 
   /** The picker's slot or mood: the same entry, answered again. */
@@ -185,6 +201,9 @@ export function AskProvider({
                     onAsk={ask}
                     onPick={(picker) => reask(entry, picker)}
                     onClose={() => setOpen(false)}
+                    applied={entry.state.applied}
+                    onApplied={(next) => setApplied(entry.id, next)}
+                    preview={entry === thread.at(-1)}
                   />
                 )}
               </div>

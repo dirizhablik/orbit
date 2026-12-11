@@ -214,6 +214,7 @@ describe("shouldI", () => {
       label: "Go from 9pm to 12:45am",
       kind: "edit_event",
       target: party.ref,
+      itemKey: party.key,
       start: at("2026-12-12", "21:00"),
       end: at("2026-12-13", "00:45"),
     });
@@ -225,6 +226,7 @@ describe("shouldI", () => {
       label: "Skip it",
       kind: "cancel_event",
       target: party.ref,
+      itemKey: party.key,
       followUp: { title: "Follow up: Jordan's party", lifeAreaId: FRIENDS },
     });
   });

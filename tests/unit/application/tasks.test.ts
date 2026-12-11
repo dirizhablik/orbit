@@ -70,6 +70,24 @@ describe("addTask", () => {
     expect(stored(id)).toBeUndefined();
   });
 
+  it("takes a given area when it's one of the user's active areas, else the title's", async () => {
+    const given = await addTask(
+      actor,
+      { text: "Follow up: party", lifeAreaId: AREA.id },
+      deps,
+      NOW,
+    );
+    expect(stored(given.id)?.lifeAreaId).toBe(AREA.id);
+    // An archived area (an old event kept it) and no area fall back to the title's guess.
+    for (const lifeAreaId of [ARCHIVED.id, null]) {
+      const { id } = await addTask(actor, { text: "Follow up: party", lifeAreaId }, deps, NOW);
+      expect(stored(id)?.lifeAreaId).toBeNull();
+    }
+    expect(
+      await code(addTask(actor, { text: "Follow up: party", lifeAreaId: OTHER.id }, deps, NOW)),
+    ).toBe("validation_failed");
+  });
+
   it("rejects empty text", async () => {
     expect(await code(addTask(actor, { text: "   " }, deps, NOW))).toBe("validation_failed");
   });

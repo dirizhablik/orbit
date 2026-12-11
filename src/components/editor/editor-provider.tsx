@@ -83,6 +83,7 @@ import {
 } from "./draft";
 import {
   applyPending,
+  batchKeys,
   hiddenTasksOf,
   keyOf,
   pendingOf,
@@ -206,14 +207,18 @@ export interface Editor {
   mealSaves: Pending["meals"];
   /**
    * Saves an Ask Orbit tap's writes in order (`steps`, as the existing actions take them): toasted
-   * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes.
+   * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes. `keys` are
+   * the items it writes (`itemQueueKey`): their saves wait for it, and a later one stales its Undo.
    */
-  batch(steps: BatchStep[], text: string): void;
+  batch(steps: BatchStep[], text: string, keys: string[]): void;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
   proposal: AddProposal | null;
   propose(proposal: AddProposal | null): void;
+  /** An open Ask Orbit answer's proposed blocks, shown as ghosts like the proposal. */
+  previews: readonly AddProposal[];
+  showPreviews(previews: readonly AddProposal[]): void;
   /** Where Enter would put the add bar's draft; it writes nothing. */
   previewAdd: EditorActions["previewAdd"];
   /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
@@ -289,6 +294,7 @@ export function EditorProvider({
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [proposal, propose] = useState<AddProposal | null>(null);
+  const [previews, showPreviews] = useState<readonly AddProposal[]>([]);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
@@ -378,14 +384,16 @@ export function EditorProvider({
     >;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
+    // A batch (and its Undo) waits in the queue of every item it writes.
     const key = keyOf(save);
-    const before = queue.current.get(key);
+    const keys = [...new Set([key, ...("keys" in save ? (save.keys ?? []) : [])])];
+    const before = keys.flatMap((k) => queue.current.get(k) ?? []);
     const sent: Promise<Awaited<ReturnType<typeof send>> | { ok: false }> = (
-      before ? before.then(() => send(save.input)) : send(save.input)
+      before.length > 0 ? Promise.all(before).then(() => send(save.input)) : send(save.input)
     ).catch(() => ({ ok: false as const }));
-    queue.current.set(key, sent);
+    for (const k of keys) queue.current.set(k, sent);
     const result = await sent;
-    if (queue.current.get(key) === sent) queue.current.delete(key);
+    for (const k of keys) if (queue.current.get(k) === sent) queue.current.delete(k);
     if (!result.ok)
       return dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
     const given: TaskText | undefined = "text" in save ? save.text : undefined;
@@ -412,6 +420,8 @@ export function EditorProvider({
             undo: result.undo,
             key: savedKey,
             ...(taskKey && { taskKey }),
+            // The batch action always answers with a BatchUndo.
+            ...(save.op === "batch" && { keys: batchKeys(save.keys, result.undo as BatchUndo) }),
           }
         : null;
     // Filed in the Inbox, or re-planned to another slot: the block drawn at the sent start is wrong.
@@ -649,8 +659,8 @@ export function EditorProvider({
     meal(action, input, text) {
       start({ op: "meal", action, input, item: null, text });
     },
-    batch(steps, text) {
-      start({ op: "batch", input: { steps }, item: null, text });
+    batch(steps, text, keys) {
+      start({ op: "batch", input: { steps }, item: null, text, keys });
     },
     mealSaves: pending.meals,
     notify(text) {
@@ -659,6 +669,8 @@ export function EditorProvider({
     },
     proposal,
     propose,
+    previews,
+    showPreviews,
     previewAdd: actions.previewAdd,
     hiddenTasks,
     zone,
@@ -708,7 +720,7 @@ export function EditorProvider({
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
-          start({ op: "undo", input: done.undo, item: null, key: done.key });
+          start({ op: "undo", input: done.undo, item: null, key: done.key, keys: done.keys });
         }}
         onHide={() => {
           setNotice(null);

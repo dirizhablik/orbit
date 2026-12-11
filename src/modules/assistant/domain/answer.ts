@@ -41,11 +41,13 @@ export type AssistantAction = { label: string; detail?: string } & (
   | { kind: "add_event"; event: NewEvent }
   | { kind: "add_events"; events: NewEvent[] }
   /** `target` is the calendar item's ref, so a single occurrence of a series can be edited. */
-  | { kind: "edit_event"; target: EventRef; start: Instant; end: Instant }
+  /** `itemKey` is the calendar item's key (calendar.ts), so its later edits can stale the Undo. */
+  | { kind: "edit_event"; target: EventRef; itemKey: string; start: Instant; end: Instant }
   /** "Skip it" for an event made in Orbit: cancels it and adds the follow-up Inbox task, one Undo. */
   | {
       kind: "cancel_event";
       target: EventRef;
+      itemKey: string;
       followUp: { title: string; lifeAreaId: LifeAreaId | null };
     }
   /**

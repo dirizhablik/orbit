@@ -139,6 +139,7 @@ export function shouldI(
       label: `Go from ${clock(start)} to ${clock(limitedEnd)}`,
       kind: "edit_event",
       target: item.ref,
+      itemKey: item.key,
       start: item.timing.start,
       end: canonicalInstant(limitedEnd),
     });
@@ -147,7 +148,7 @@ export function shouldI(
   // An imported event is left alone: its calendar owns it.
   actions.push(
     item.origin === null
-      ? { label: "Skip it", kind: "cancel_event", target: item.ref, followUp }
+      ? { label: "Skip it", kind: "cancel_event", target: item.ref, itemKey: item.key, followUp }
       : { label: "Skip it", kind: "add_task", ...followUp },
   );
   const verdict = skip

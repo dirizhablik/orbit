@@ -1,14 +1,21 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { BatchStep } from "@/app/(app)/ask-action";
 import { formatClock, formatDuration, type TimeFormat } from "@/components/calendar/format";
-import { useEditor } from "@/components/editor/editor-provider";
+import { useEditor, type AddProposal } from "@/components/editor/editor-provider";
+import { itemQueueKey } from "@/components/editor/pending";
 import { whenText } from "@/components/tasks/format";
 import type { AskAnswer } from "@/modules/assistant/application";
-import type { AssistantAction, Mood } from "@/modules/assistant/domain";
-import type { Instant, TimeZoneId } from "@/modules/shared/domain";
+import type { AssistantAction, Mood, TaskBooking } from "@/modules/assistant/domain";
+import { minuteOfDay } from "@/modules/events/domain";
+import {
+  localDateAt,
+  type Instant,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
 import { FreeTimePicker } from "./free-time-picker";
 
 const BUTTON =
@@ -75,10 +82,13 @@ function stepsOf(action: Tap): BatchStep[] {
     case "cancel_event":
       return [
         { op: "delete", input: { target: action.target, ...scope(action.target) } },
-        { op: "addTask", input: { text: action.followUp.title } },
+        {
+          op: "addTask",
+          input: { text: action.followUp.title, lifeAreaId: action.followUp.lifeAreaId },
+        },
       ];
     case "add_task":
-      return [{ op: "addTask", input: { text: action.title } }];
+      return [{ op: "addTask", input: { text: action.title, lifeAreaId: action.lifeAreaId } }];
     case "schedule_task":
       return [{ op: "schedule", input: { taskId: action.taskId, start: action.start } }];
     case "schedule_tasks":
@@ -101,6 +111,26 @@ function stepsOf(action: Tap): BatchStep[] {
       ];
   }
 }
+
+/**
+ * The items a tap writes, as the editor queues them: a later save of one makes its Undo stale. An
+ * event is named both ways, as `keyOf` names it with and without its series.
+ */
+function keysOf(action: Tap): string[] {
+  switch (action.kind) {
+    case "edit_event":
+    case "cancel_event":
+      return [...new Set([action.itemKey, itemQueueKey(action.itemKey)])];
+    case "schedule_task":
+    case "schedule_tasks":
+      return bookingsOf(action).map((t) => `task:${t.taskId}`);
+    default:
+      return [];
+  }
+}
+
+const bookingsOf = (action: AssistantAction): TaskBooking[] =>
+  action.kind === "schedule_task" ? [action] : action.kind === "schedule_tasks" ? action.tasks : [];
 
 /** What a tap did, as its result line and its toast. */
 function resultOf(action: Tap, now: Instant, zone: TimeZoneId, timeFormat: TimeFormat): string {
@@ -159,6 +189,9 @@ export function AnswerView({
   onAsk,
   onPick,
   onClose,
+  applied,
+  onApplied,
+  preview = false,
 }: {
   answer: AskAnswer;
   now: Instant;
@@ -168,12 +201,16 @@ export function AnswerView({
   onAsk(question: string): void;
   onPick(picker: { slotStart: Instant | null; mood: Mood }): void;
   onClose(): void;
+  /** Result lines by action index; "" for a task row that "Add all" booked. */
+  applied: Readonly<Record<number, string>>;
+  onApplied(next: (prev: Readonly<Record<number, string>>) => Record<number, string>): void;
+  /** The newest answer: a day plan's blocks not yet added show on the calendar while it's open. */
+  preview?: boolean;
 }) {
   const editor = useEditor();
+  const { showPreviews } = editor;
   const router = useRouter();
   const id = useId();
-  /** Result lines by action index; "" for a task row that "Add all" booked. */
-  const [applied, setApplied] = useState<Record<number, string>>({});
   const { actions, lines, misfits, picker, intent } = answer;
   const indexes = actions.map((_, i) => i);
   const rows = indexes.filter((i) => actions[i]!.detail !== undefined);
@@ -208,14 +245,42 @@ export function AnswerView({
       return;
     }
     const text = resultOf(action, now, zone, timeFormat);
-    editor.batch(stepsOf(action), text);
-    setApplied((prev) => ({
+    editor.batch(stepsOf(action), text, keysOf(action));
+    onApplied((prev) => ({
       ...prev,
       [i]: text,
       ...(action.kind === "schedule_tasks" &&
         Object.fromEntries(taskRows.map((j) => [j, prev[j] ?? ""]))),
     }));
   }
+
+  const previews = useMemo(() => {
+    if (!preview || intent !== "plan_day") return [];
+    const booked = new Set(
+      actions
+        .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
+        .map((t) => t.taskId),
+    );
+    const shown = new Map<string, AddProposal>();
+    for (const t of actions.flatMap(bookingsOf)) {
+      if (booked.has(t.taskId) || shown.has(t.taskId)) continue;
+      const date = localDateAt(Date.parse(t.start), zone) as LocalDate;
+      shown.set(t.taskId, {
+        date,
+        start: minuteOfDay(t.start, date, zone),
+        end: minuteOfDay(t.end, date, zone),
+        title: t.title,
+        lifeAreaId: t.lifeAreaId,
+        overlaps: false,
+      });
+    }
+    return [...shown.values()];
+  }, [preview, intent, actions, applied, zone]);
+  useEffect(() => {
+    if (previews.length === 0) return;
+    showPreviews(previews);
+    return () => showPreviews([]);
+  }, [previews, showPreviews]);
 
   const [lead, ...facts] = lines;
   const sharedShown = shared.filter((i) => {

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskAnswer } from "@/modules/assistant/application";
-import { wallTimeToInstant } from "@/modules/events/domain";
+import { wallTimeToInstant, type CalendarItem } from "@/modules/events/domain";
 import type { EventId, LifeAreaId, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
 
 const server = vi.hoisted(() => ({
@@ -20,7 +20,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { AskButton, AskProvider } from "@/components/ask/ask-sheet";
-import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
+import { AddGhost } from "@/components/calendar/drag-ghost";
+import { EditorProvider, useEditor, type EditorActions } from "@/components/editor/editor-provider";
 import { AddBar } from "@/components/layout/add-bar";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -118,6 +119,7 @@ const shouldI = answer({
       label: "Go from 9pm to 12:45am",
       kind: "edit_event",
       target: { kind: "event", id: PARTY },
+      itemKey: `event:${PARTY}`,
       start: at("2026-12-12", 21 * 60),
       end: at("2026-12-13", 45),
     },
@@ -125,29 +127,80 @@ const shouldI = answer({
       label: "Skip it",
       kind: "cancel_event",
       target: { kind: "event", id: PARTY },
-      followUp: { title: "Follow up: Jordan's party", lifeAreaId: null },
+      itemKey: `event:${PARTY}`,
+      followUp: { title: "Follow up: Jordan's party", lifeAreaId: GYM },
     },
   ],
 });
 const UNDO = { kind: "batch", steps: [{ event: { kind: "delete", eventId: PARTY } }] };
+/** The party as the calendar shows it, for an edit made on the calendar after a tap. */
+const PARTY_ITEM = {
+  key: `event:${PARTY}`,
+  kind: "event",
+  title: "Jordan's party",
+  timing: { kind: "timed", start: at("2026-12-12", 20 * 60), end: at("2026-12-13", 60) },
+  lifeAreaId: null,
+  origin: null,
+  sourceColor: null,
+  location: null,
+  notes: null,
+  meetingLink: null,
+  busy: true,
+  ref: { kind: "event", id: PARTY },
+  repeat: null,
+  rule: null,
+  firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
+  overdue: false,
+  task: null,
+} as CalendarItem;
+
+/** A calendar drag of the party, made outside the sheet. */
+function MoveParty() {
+  const editor = useEditor();
+  const timing = {
+    kind: "timed" as const,
+    start: at("2026-12-12", 22 * 60),
+    end: at("2026-12-13", 120),
+  };
+  return (
+    <button type="button" onClick={() => editor.reschedule(PARTY_ITEM, timing, () => "Moved")}>
+      Move party
+    </button>
+  );
+}
 
 function setup() {
   const actions = {
     batch: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO })),
     undoBatch: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    update: vi.fn(() => new Promise(() => {})), // a calendar edit, still in flight
     previewAdd: vi.fn(async () => ({ ok: true as const, savedAt: 0, kind: "inbox" as const })),
   } as unknown as EditorActions &
-    Record<"batch" | "undoBatch" | "previewAdd", ReturnType<typeof vi.fn>>;
+    Record<"batch" | "undoBatch" | "update" | "previewAdd", ReturnType<typeof vi.fn>>;
   const view = render(
     <EditorProvider actions={actions}>
       <AskProvider zone={NY} timeFormat="12h">
         <AskButton />
         <AddBar zone={NY} areas={[]} timeFormat="12h" />
+        <MoveParty />
+        <div data-testid="today">
+          <AddGhost
+            date={"2026-12-09" as LocalDate}
+            timelineStart={0}
+            pxPerMinute={1}
+            timeFormat="12h"
+            areaColors={new Map()}
+          />
+        </div>
       </AskProvider>
     </EditorProvider>,
   );
   return { actions, container: view.container };
 }
+const ghosts = () =>
+  [...screen.getByTestId("today").querySelectorAll("[data-add-ghost]")].map((g) => g.textContent);
 
 const sheet = () => screen.getByRole("dialog", { name: "Ask Orbit" });
 const input = () => within(sheet()).getByPlaceholderText("Ask about your time");
@@ -214,7 +267,7 @@ describe("Ask Orbit sheet", () => {
     expect(actions.batch).toHaveBeenCalledWith({
       steps: [
         { op: "delete", input: { target: { kind: "event", id: PARTY } } },
-        { op: "addTask", input: { text: "Follow up: Jordan's party" } },
+        { op: "addTask", input: { text: "Follow up: Jordan's party", lifeAreaId: GYM } },
       ],
     });
     const result = `Skipped. Added "Follow up: Jordan's party" to your Inbox.`;
@@ -224,6 +277,37 @@ describe("Ask Orbit sheet", () => {
     const toast = await screen.findByRole("button", { name: "Undo" });
     await userEvent.click(toast);
     await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
+  });
+
+  it("a later edit of the event takes the tap's Undo away: it never undoes over the edit", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    const { actions } = setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Skip it" }));
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Move party" }));
+    expect(actions.update).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(actions.undoBatch).not.toHaveBeenCalled();
+  });
+
+  it("an edit made while the tap is saving waits for it, and the tap brings no Undo", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    const { actions } = setup();
+    let finish!: (result: unknown) => void;
+    actions.batch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await openAndAsk("Can I go to the party Saturday?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: /^Go from/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Move party" }));
+    // The edit is queued behind the tap's write of the same event.
+    expect(actions.update).not.toHaveBeenCalled();
+    await act(async () => finish({ ok: true, savedAt: 0, undo: UNDO }));
+    await waitFor(() => expect(actions.update).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("Go from edits the event's time, an occurrence with scope this", async () => {
@@ -279,6 +363,38 @@ describe("Ask Orbit sheet", () => {
     });
     expect(within(sheet()).queryByRole("button", { name: "Add" })).toBeNull();
     expect(within(sheet()).getByText("Scheduled 1 task")).toBeVisible();
+  });
+
+  it("plan my day previews its blocks on the calendar until they're added or the sheet closes", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: planDay });
+    setup();
+    await openAndAsk("Plan my day");
+    await waitFor(() => expect(ghosts()).toEqual(["Essay2pm to 3pm", "Read3pm to 4pm"]));
+    const essay = within(sheet()).getByRole("listitem", { name: "Essay" });
+    await userEvent.click(within(essay).getByRole("button", { name: "Add" }));
+    expect(ghosts()).toEqual(["Read3pm to 4pm"]);
+    await userEvent.keyboard("{Escape}");
+    expect(ghosts()).toEqual([]);
+    // Reopened, the answer keeps what was added: no second Add, and only the rest previews.
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    const again = within(sheet()).getByRole("listitem", { name: "Essay" });
+    expect(within(again).queryByRole("button", { name: "Add" })).toBeNull();
+    expect(ghosts()).toEqual(["Read3pm to 4pm"]);
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Add all" }));
+    expect(ghosts()).toEqual([]);
+  });
+
+  it("previews only the newest answer, and only a day plan", async () => {
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: planDay });
+    setup();
+    await openAndAsk("Plan my day");
+    await waitFor(() => expect(ghosts()).toHaveLength(2));
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: freeTime("any") });
+    await userEvent.type(input(), "free time?{Enter}");
+    await within(sheet()).findByRole("group", { name: "Time" });
+    expect(ghosts()).toEqual([]);
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    expect(ghosts()).toEqual([]);
   });
 
   it("free time: the picker's slot and mood ask again; an idea's Add creates the event", async () => {
