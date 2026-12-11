@@ -241,6 +241,17 @@ describe("aiConfig", () => {
     );
   });
 
+  it("refuses plain http (the key would travel in the clear) unless the host is this machine", () => {
+    expect(aiConfig({ ...full, AI_BASE_URL: "http://ai.example/v1" })).toBeNull();
+    for (const local of [
+      "http://localhost:11434/v1",
+      "http://127.0.0.1:11434/v1",
+      "http://[::1]:11434/v1",
+    ]) {
+      expect(aiConfig({ ...full, AI_BASE_URL: local })?.baseUrl).toBe(local);
+    }
+  });
+
   it('counts "no training" only when it is exactly "true"', () => {
     expect(aiConfig({ ...full, AI_NO_TRAINING: "true" })?.noTraining).toBe(true);
     for (const value of ["TRUE", "1", "yes", "false"]) {

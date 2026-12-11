@@ -76,6 +76,8 @@ export const ServerEnvSchema = z
   });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /** The AI connection, or null when it isn't set up. Without a name, the provider is its host. */
 export function aiConfig(
   env: Partial<
@@ -93,11 +95,14 @@ export function aiConfig(
 } | null {
   const { AI_BASE_URL: baseUrl, AI_API_KEY: apiKey, AI_MODEL: model } = env;
   if (!baseUrl || !apiKey || !model) return null;
+  const url = new URL(baseUrl);
+  // The key rides in the Authorization header: plain http only to this machine (Ollama and the like).
+  if (url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname)) return null;
   return {
     baseUrl,
     apiKey,
     model,
-    providerName: env.AI_PROVIDER_NAME ?? new URL(baseUrl).host,
+    providerName: env.AI_PROVIDER_NAME ?? url.host,
     noTraining: env.AI_NO_TRAINING === "true",
   };
 }
