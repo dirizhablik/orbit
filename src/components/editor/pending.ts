@@ -302,6 +302,9 @@ export function pendingOf(saves: readonly Save[]): Pending {
 /** The item as it will be once `patch` is saved. */
 export function withPatch(item: CalendarItem, patch: EventPatch): CalendarItem {
   const next = { ...item };
+  // Areas the user sets aren't a guess; an also area left out goes, as on the server.
+  if (patch.lifeAreaId !== undefined)
+    Object.assign(next, { alsoLifeAreaId: null, areaGuess: null });
   for (const [key, value] of Object.entries(patch)) {
     if (value !== undefined) Object.assign(next, { [key]: value });
   }

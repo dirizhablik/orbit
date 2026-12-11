@@ -19,6 +19,7 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import type {
   ActionResult,
+  answerAreaAction,
   createEventAction,
   deleteEventAction,
   undoEventAction,
@@ -71,7 +72,6 @@ import {
   newEventOf,
   patchOf,
   timingOf,
-  withTitleArea,
   type Draft,
 } from "./draft";
 import {
@@ -96,6 +96,7 @@ export interface EditorActions {
   update: typeof updateEventAction;
   delete: typeof deleteEventAction;
   undo: typeof undoEventAction;
+  answerArea: typeof answerAreaAction;
   addTask: typeof addTaskAction;
   updateTask: typeof updateTaskAction;
   setTaskDone: typeof setTaskDoneAction;
@@ -146,6 +147,11 @@ export interface Editor {
   closeForDrag(): boolean;
   remove(): void;
   /**
+   * Answers "Which area?" for the open event (its series, for an occurrence): shown at once,
+   * saved as the user's areas, toasted.
+   */
+  answerArea(areas: { lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null }): void;
+  /**
    * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats, unless
    * `scope` is given); `text(scope)` is the success toast. True when a save started: false when
    * something blocked it, or while it waits for the scope answer.
@@ -157,7 +163,7 @@ export interface Editor {
     scope?: Scope,
   ): boolean;
   /** Creates a one-off event without opening it: drawn at once, toasted with `text` and Undo. */
-  addEvent(input: Required<Omit<EventPatch, "rule">>, text: string): void;
+  addEvent(input: Required<Omit<EventPatch, "rule" | "alsoLifeAreaId">>, text: string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
@@ -496,7 +502,7 @@ export function EditorProvider({
         ...moved,
         rule: followStart(moved.rule, e.before?.rule ?? null, e.draft.startDate, moved.startDate),
       };
-      setEditor({ ...e, draft: e.open.isNew ? withTitleArea(draft, areas) : draft });
+      setEditor({ ...e, draft });
     },
     showDetails() {
       const e = current.current;
@@ -524,6 +530,29 @@ export function EditorProvider({
             : item.task && { text: item.task.done ? "Unscheduled" : "Back in your Inbox" }),
         });
       });
+    },
+    answerArea(answer) {
+      const e = current.current;
+      const ref = e.open?.item.ref;
+      if (!e.open || !e.draft || !e.before || !ref) return;
+      const { item } = e.open;
+      // Before and draft both: the answer is saved here, so closing doesn't save it again.
+      setEditor({
+        open: { ...e.open, item: { ...item, ...answer, areaGuess: null } },
+        draft: { ...e.draft, ...answer },
+        before: { ...e.before, ...answer },
+      });
+      const eventId = ref.kind === "event" ? ref.id : ref.seriesId;
+      const name = (id: LifeAreaId | null) => areas.find((a) => a.id === id)?.name;
+      const named = [name(answer.lifeAreaId), name(answer.alsoLifeAreaId)].filter(Boolean);
+      void actions
+        .answerArea({ eventId, ...answer })
+        .catch(() => ({ ok: false as const }))
+        .then((result) => {
+          if (!result.ok) editorValue.notify("Couldn't save");
+          else if (named.length > 0)
+            editorValue.notify(`Sorted: ${item.title} → ${named.join(" and ")}`);
+        });
     },
     reschedule(item, timing, text, forced) {
       if (asking.current) return false;
@@ -702,6 +731,8 @@ function blankItem(key: string, timing: CalendarItem["timing"]): CalendarItem {
     repeat: null,
     rule: null,
     firstOfSeries: false,
+    alsoLifeAreaId: null,
+    areaGuess: null,
     overdue: false,
   };
 }

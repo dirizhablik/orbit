@@ -173,6 +173,8 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
       repeat: null,
       rule: null,
       firstOfSeries: false,
+      alsoLifeAreaId: null,
+      areaGuess: null,
       overdue: false,
       task: { id: task.id, done: false, blockStart: task.block?.start ?? null, missed: false },
     };

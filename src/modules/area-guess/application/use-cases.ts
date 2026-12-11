@@ -122,19 +122,35 @@ export async function answerArea(
     areaGuess: null,
     areaSetByUser: true,
   });
-  const title = normalizeTitle(event.title);
+  return {
+    updated:
+      1 + (await learnArea(userId, { title: event.title, lifeAreaId, alsoLifeAreaId }, deps)),
+  };
+}
+
+/**
+ * The user set an event's areas (an answer, or a hand-set area in the editor): saves the title as
+ * an example and re-guesses the user's other unsorted events with that title. Returns how many.
+ */
+export async function learnArea(
+  userId: UserId,
+  sorted: { title: string; lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null },
+  deps: GuessPassDeps,
+): Promise<number> {
+  const { lifeAreaId, alsoLifeAreaId } = sorted;
+  const title = normalizeTitle(sorted.title);
   // A title of only symbols, or longer than an example holds, can't be learned.
-  if (title === "" || title.length > EXAMPLE_TITLE_MAX) return { updated: 1 };
+  if (title === "" || title.length > EXAMPLE_TITLE_MAX) return 0;
 
   let vector: number[] = [];
   try {
-    vector = (await deps.embedder.embed([event.title]))[0] ?? [];
+    vector = (await deps.embedder.embed([sorted.title]))[0] ?? [];
   } catch (error) {
     // Still an exact-title example; it just doesn't vote by meaning until answered again.
     deps.warn("area_guess.embedder_unavailable", { code: codeOf(error) });
   }
   await deps.examples.upsert(userId, { title, lifeAreaId, alsoLifeAreaId, vector });
-  return { updated: 1 + (await guessPages(userId, deps, { unsortedOnly: false, title })) };
+  return guessPages(userId, deps, { unsortedOnly: false, title });
 }
 
 /**

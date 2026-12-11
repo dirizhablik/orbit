@@ -63,6 +63,7 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    answerArea: vi.fn(),
   };
 }
 

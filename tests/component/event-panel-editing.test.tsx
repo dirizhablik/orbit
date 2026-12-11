@@ -46,6 +46,8 @@ const lecture: CalendarItem = {
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
 };
@@ -75,6 +77,7 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    answerArea: vi.fn(),
   };
 }
 
@@ -203,7 +206,7 @@ describe("Click empty time to create", () => {
     });
   }
 
-  it("10:47 opens a card for 10:30–11:30 with the title focused; Gym picks Fitness; Escape creates it", async () => {
+  it("10:47 opens a card for 10:30–11:30 with the title focused; Escape creates it, its area left to Orbit", async () => {
     const { actions, user } = renderToday([]);
     await clickAt(user, 10 * 60 + 47);
     const title = within(card()).getByLabelText("Title");
@@ -214,7 +217,7 @@ describe("Click empty time to create", () => {
     expect(draft).toHaveTextContent("(No title)");
 
     await user.type(title, "Gym");
-    expect(within(card()).getByLabelText("Area")).toHaveDisplayValue("Fitness");
+    expect(within(card()).getByLabelText("Area")).toHaveDisplayValue("No area");
     expect(document.querySelector("[data-draft-block]")).toHaveTextContent("Gym");
     await user.keyboard("{Escape}");
     expect(actions.create).toHaveBeenCalledTimes(1);
@@ -222,7 +225,7 @@ describe("Click empty time to create", () => {
       expect.objectContaining({
         title: "Gym",
         timing: timed("2026-12-08T15:30:00Z", "2026-12-08T16:30:00Z"),
-        lifeAreaId: FITNESS,
+        lifeAreaId: null,
       }),
     );
     expect(await screen.findByText("Event added")).toBeInTheDocument();

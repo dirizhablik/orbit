@@ -170,7 +170,9 @@ describe("guessing when an event is made or renamed", () => {
     deps.embedder.calls = [];
     const mine = await createEvent(actor, newEvent("deadlift", WORK.id), deps);
     expect(areasOf(row(mine.id))).toEqual([WORK.id, null, null, true]);
-    expect(deps.embedder.calls).toEqual([]);
+    // Not guessed: the title is embedded once, to learn it; the first one now follows the example.
+    expect(deps.embedder.calls).toEqual([["deadlift"]]);
+    expect(areasOf(row(id))).toEqual([WORK.id, null, "confident", false]);
   });
 
   it("an edited title is guessed again; the same title or another field is not", async () => {

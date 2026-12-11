@@ -58,6 +58,8 @@ const event = (
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
 });
@@ -109,6 +111,7 @@ function fakeActions() {
     moveMeal: vi.fn(change),
     resetMeal: vi.fn(change),
     undoMeal: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    answerArea: vi.fn(),
   };
 }
 

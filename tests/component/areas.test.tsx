@@ -90,6 +90,8 @@ const item = (title: string, start: string, over: Partial<CalendarItem> = {}): C
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
   ...over,

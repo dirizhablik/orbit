@@ -104,6 +104,8 @@ const item = (start: string, title: string, areaId: LifeAreaId = GYM): CalendarI
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
 });

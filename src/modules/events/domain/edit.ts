@@ -84,6 +84,8 @@ export interface EventPatch {
   title?: string;
   timing?: TimingInput;
   lifeAreaId?: LifeAreaId | null;
+  /** A second area; sent only beside `lifeAreaId`, never equal to it. Left out, an area edit clears it. */
+  alsoLifeAreaId?: LifeAreaId | null;
   location?: string | null;
   meetingLink?: string | null;
   notes?: string | null;
@@ -93,12 +95,18 @@ export interface EventPatch {
 }
 
 const atLeastOne = (o: object) => Object.values(o).some((v) => v !== undefined);
+/** An also area comes with the primary beside it, and isn't the primary. */
+const alsoFits = (a: { lifeAreaId?: LifeAreaId | null; alsoLifeAreaId?: LifeAreaId | null }) =>
+  a.alsoLifeAreaId === undefined ||
+  (a.lifeAreaId !== undefined &&
+    (a.alsoLifeAreaId === null || (a.lifeAreaId !== null && a.alsoLifeAreaId !== a.lifeAreaId)));
 
 export const EventPatchSchema = z
   .object({
     title: Title,
     timing: TimingInputSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
+    alsoLifeAreaId: LifeAreaIdSchema.nullable(),
     location: optionalText(LOCATION_MAX),
     meetingLink: LinkField,
     notes: optionalText(NOTES_MAX),
@@ -107,20 +115,23 @@ export const EventPatchSchema = z
   })
   .partial()
   .strict()
-  .refine(atLeastOne, "Nothing to change") as unknown as z.ZodType<EventPatch>;
+  .refine(atLeastOne, "Nothing to change")
+  .refine(alsoFits, "Invalid also area") as unknown as z.ZodType<EventPatch>;
 
 export const NewEventInputSchema = z
   .object({
     title: Title,
     timing: TimingInputSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
+    alsoLifeAreaId: LifeAreaIdSchema.nullable().optional(),
     location: optionalText(LOCATION_MAX),
     meetingLink: LinkField,
     notes: optionalText(NOTES_MAX),
     busy: z.boolean(),
     rule: RepeatRuleSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(alsoFits, "Invalid also area");
 
 /** Which dates of a repeating event an edit applies to; without one, "this". */
 export const ScopeSchema = z.enum(["this", "following", "all"]);
@@ -134,7 +145,6 @@ export const DeleteInputSchema = z
 
 export type UndoFields = Omit<EventPatch, "timing" | "rule"> & {
   timing?: EventTiming;
-  alsoLifeAreaId?: LifeAreaId | null;
   areaGuess?: "confident" | "unsure" | "none" | null;
   areaSetByUser?: boolean;
   cancelled?: boolean;

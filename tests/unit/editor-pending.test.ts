@@ -6,11 +6,12 @@ import {
   keyOf,
   pendingOf,
   savesReducer,
+  withPatch,
   type Save,
   type Saves,
 } from "@/components/editor/pending";
 import type { CalendarDay, CalendarItem, EventPatch } from "@/modules/events/domain";
-import type { Instant, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
+import type { Instant, LifeAreaId, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
 const d = (s: string) => s as LocalDate;
@@ -33,6 +34,8 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
   ...over,
@@ -408,5 +411,22 @@ describe("saves", () => {
     expect(keyOf(first)).toBe(`series:${SERIES}`);
     expect(keyOf(second)).toBe(keyOf(first));
     expect(keyOf(update(3, { title: "Z" }))).toBe(a.key); // a one-off keeps its own key
+  });
+});
+
+describe("withPatch", () => {
+  const area = (n: number) => `00000000-0000-4000-8000-00000000000${n}` as LifeAreaId;
+
+  it("an area the user sets is no guess, and an also area left out goes", () => {
+    const guessed = item({ lifeAreaId: area(1), alsoLifeAreaId: area(2), areaGuess: "unsure" });
+    expect(withPatch(guessed, { lifeAreaId: area(3) })).toMatchObject({
+      lifeAreaId: area(3),
+      alsoLifeAreaId: null,
+      areaGuess: null,
+    });
+    expect(withPatch(guessed, { lifeAreaId: area(3), alsoLifeAreaId: area(1) })).toMatchObject({
+      alsoLifeAreaId: area(1),
+    });
+    expect(withPatch(guessed, { title: "X" })).toMatchObject({ areaGuess: "unsure" });
   });
 });

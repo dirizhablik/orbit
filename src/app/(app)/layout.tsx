@@ -15,6 +15,7 @@ import {
   loadProfileOrSignIn,
 } from "./data";
 import {
+  answerAreaAction,
   createEventAction,
   deleteEventAction,
   undoEventAction,
@@ -43,6 +44,7 @@ const editorActions = {
   update: updateEventAction,
   delete: deleteEventAction,
   undo: undoEventAction,
+  answerArea: answerAreaAction,
   addTask: addTaskAction,
   updateTask: updateTaskAction,
   setTaskDone: setTaskDoneAction,

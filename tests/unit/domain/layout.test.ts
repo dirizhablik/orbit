@@ -38,6 +38,8 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     repeat: null,
     rule: null,
     firstOfSeries: false,
+    alsoLifeAreaId: null,
+    areaGuess: null,
     meetingLink: null,
     ...extra,
   } satisfies CalendarItem as CalendarItem;

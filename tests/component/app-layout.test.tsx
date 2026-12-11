@@ -26,6 +26,7 @@ vi.mock("@/app/(app)/event-action", () => ({
   updateEventAction: vi.fn(),
   deleteEventAction: vi.fn(),
   undoEventAction: vi.fn(),
+  answerAreaAction: vi.fn(),
 }));
 vi.mock("@/app/(app)/task-action", () => ({
   addTaskAction: vi.fn(),
