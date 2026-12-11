@@ -26,7 +26,7 @@ export function trackSuggestion(input: {
   // Per normalized title: events by key (first day wins), their spellings.
   const byTitle = new Map<string, { events: Map<string, Span>; spellings: Map<string, number> }>();
   for (const s of input.spans) {
-    if (s.lifeAreaId !== input.areaId) continue;
+    if (![s.lifeAreaId, s.alsoLifeAreaId].includes(input.areaId)) continue;
     const norm = normalizeTitle(s.title);
     if (!norm) continue;
     const entry = byTitle.get(norm) ?? { events: new Map(), spellings: new Map() };

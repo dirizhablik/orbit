@@ -337,6 +337,11 @@ describe("areaDetail", () => {
     expect(detail.comingUp.map((i) => i.title)).toEqual(["At 11", "At 12", "At 13", "At 14"]);
     expect(detail.third).toMatchObject({ kind: "next", title: "At 11" });
   });
+  it("comingUp shows an event under its also-area", () => {
+    const shared = { ...item("2026-12-11T11:00:00.000Z", "Climb", OLD), alsoLifeAreaId: GYM };
+    const h = history({ days: [day("2026-12-11", [shared])] });
+    expect(areaDetail(h, GYM)!.comingUp.map((i) => i.title)).toEqual(["Climb"]);
+  });
   it("lists habits with last days, today's check-off and squares; people with meta", () => {
     const gym = habit("Gym", { counting: "both" });
     const ana = person("Ana", { lastSeenOn: d("2026-12-07"), everyDays: 14 });

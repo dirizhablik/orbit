@@ -49,6 +49,10 @@ describe("habitMatches", () => {
     expect(habitMatches(run, span("b", "2026-12-07", "Gym"))).toBe(false);
     expect(habitMatches(run, span("c", "2026-12-07", "Run", 60, OTHER))).toBe(false);
   });
+  it("matches through the also-area", () => {
+    const s = { ...span("a", "2026-12-07", "Run", 60, OTHER), alsoLifeAreaId: AREA };
+    expect(habitMatches(habit({ keyword: "run" }), s)).toBe(true);
+  });
   it("never matches a check-off habit", () => {
     expect(habitMatches(habit({ counting: "checkoff" }), span("a", "2026-12-07"))).toBe(false);
   });
