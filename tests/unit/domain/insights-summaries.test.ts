@@ -296,6 +296,24 @@ describe("areaDetail", () => {
     expect(areaList(h)[0]!.note).toEqual(note);
     expect(areaDetail(h, GYM)?.status).toBe("No Read in 20 days.");
   });
+  it("a person never seen: measured from creation, said as never, in status and tile", () => {
+    const ana = person("Ana", { createdAt: at("2026-11-20T12:00:00.000Z") });
+    const h = history({ people: [ana] });
+    expect(areaDetail(h, GYM)?.third).toEqual({
+      kind: "slipping",
+      title: "Ana",
+      days: 20,
+      never: true,
+    });
+    expect(areaDetail(h, GYM)?.status).toBe("No Ana in 20 days.");
+  });
+  it("comingUp drops due tasks after today + 15 days", () => {
+    const on = (date: string) => ({ kind: "date" as const, date: d(date), timeZone: UTC });
+    const h = history({
+      open: [task("In", { due: on("2026-12-25") }), task("Out", { due: on("2026-12-26") })],
+    });
+    expect(areaDetail(h, GYM)!.comingUp.map((i) => i.title)).toEqual(["In"]);
+  });
   it("comingUp holds the area's open Orbit tasks with a due date, once each", () => {
     const due = task("Apply to internship");
     const elsewhere = task("Elsewhere", { lifeAreaId: null });

@@ -26,8 +26,8 @@ export function personOverdue(
   lastSeen: LocalDate | null,
   today: LocalDate,
   zone: TimeZoneId,
-): { days: number } | null {
+): { days: number; never: boolean } | null {
   const from = lastSeen ?? (localDateAt(Date.parse(person.createdAt), zone) as LocalDate);
   const days = daysBetween(from, today);
-  return days > person.everyDays ? { days } : null;
+  return days > person.everyDays ? { days, never: lastSeen === null } : null;
 }
