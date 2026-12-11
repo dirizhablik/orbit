@@ -30,6 +30,7 @@ import {
   daysBetween,
   weeklyMinutes,
   type Bucket,
+  type Share,
   type Span,
   type Week,
 } from "./time";
@@ -91,13 +92,13 @@ const soonest = (spans: Span[]) =>
   spans.length ? spans.reduce((a, b) => (b.start < a.start ? b : a)) : null;
 
 /** Habits and people of unarchived areas, and minutes per area for each history week. */
-function live(h: History) {
+function live(h: History, share: Share = "full") {
   const ids = new Set(h.areas.filter((a) => a.archivedAt === null).map((a) => a.id));
   return {
     ids,
     habits: h.habits.filter((x) => ids.has(x.lifeAreaId)),
     people: h.people.filter((p) => ids.has(p.lifeAreaId)),
-    weekly: weeklyMinutes(h.past, h.weeks, h.now),
+    weekly: weeklyMinutes(h.past, h.weeks, h.now, share),
   };
 }
 
@@ -143,7 +144,7 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
   const found = new Map<string, { at: number; item: CalendarItem }>();
   for (const day of h.days) {
     for (const item of [...day.allDay, ...day.timed, ...day.due]) {
-      if (item.lifeAreaId !== areaId || found.has(item.key)) continue;
+      if (found.has(item.key) || ![item.lifeAreaId, item.alsoLifeAreaId].includes(areaId)) continue;
       const at = startOf(item);
       if (at !== null) found.set(item.key, { at, item });
     }
@@ -360,7 +361,7 @@ export function slippingRows(
 
 /** Me: the week's recap, 8-week trends, goals, when things happen and patterns. */
 export function meSummary(h: History) {
-  const { ids, habits, people, weekly } = live(h);
+  const { ids, habits, people, weekly } = live(h, "half");
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -407,7 +408,7 @@ export function meSummary(h: History) {
       };
     });
 
-  const byArea = bucketMinutes(h.past, h.zone);
+  const byArea = bucketMinutes(h.past, h.zone, "half");
   const heat: Array<{
     /** Null for the "Tasks checked off" row. */
     areaId: LifeAreaId | null;

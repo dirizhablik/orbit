@@ -26,6 +26,7 @@ import type {
 
 const UTC = "UTC" as TimeZoneId;
 const GYM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as LifeAreaId;
+const FRIENDS = "cccccccc-cccc-4ccc-8ccc-cccccccccccc" as LifeAreaId;
 const OLD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" as LifeAreaId;
 const d = (s: string) => s as LocalDate;
 const at = (s: string) => s as Instant;
@@ -80,6 +81,7 @@ const span = (
   key: `event:${++n}`,
   title,
   lifeAreaId: areaId,
+  alsoLifeAreaId: null,
   start: at(`${date}T08:00:00.000Z`),
   end: new Date(Date.parse(`${date}T08:00:00.000Z`) + minutes * 60_000).toISOString() as Instant,
   date: d(date),
@@ -360,6 +362,21 @@ describe("areaDetail", () => {
   });
   it("is null for an unknown area", () => {
     expect(areaDetail(history(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" as LifeAreaId)).toBeNull();
+  });
+});
+
+describe("a Gym + Friends event", () => {
+  const past = [{ ...span("2026-12-08", "Climb", GYM, 60), alsoLifeAreaId: FRIENDS }];
+  const areas = [area(GYM, "Gym", 0), area(FRIENDS, "Friends", 1)];
+  it("shows its hour on the Friends page", () => {
+    expect(areaDetail(history({ past, areas }), FRIENDS)?.thisWeek).toBe(60);
+  });
+  it("gives each area 30m in Me, the week staying 60m", () => {
+    const bars = meSummary(history({ past, areas })).bars;
+    expect(bars.map((b) => [b.areaId, b.thisWeek])).toEqual([
+      [GYM, 30],
+      [FRIENDS, 30],
+    ]);
   });
 });
 

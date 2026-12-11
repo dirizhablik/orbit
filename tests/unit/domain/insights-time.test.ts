@@ -18,13 +18,20 @@ const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" as LifeAreaId;
 const d = (s: string) => s as LocalDate;
 const at = (s: string) => s as Instant;
 
-function ev(key: string, start: string, end: string, area: LifeAreaId | null = A): CalendarItem {
+function ev(
+  key: string,
+  start: string,
+  end: string,
+  area: LifeAreaId | null = A,
+  also: LifeAreaId | null = null,
+): CalendarItem {
   return {
     key,
     kind: "event",
     title: key,
     timing: { kind: "timed", start: at(start), end: at(end) },
     lifeAreaId: area,
+    alsoLifeAreaId: also,
   } as CalendarItem;
 }
 function day(date: string, ...timed: CalendarItem[]): CalendarDay {
@@ -74,6 +81,43 @@ describe("minutesByArea", () => {
     const s = spans([ev("a", "2026-12-08T15:00:00.000Z", "2026-12-08T17:00:00.000Z")]);
     const m = minutesByArea(s, range("2026-12-08", "2026-12-09"), at("2026-12-08T15:30:00.000Z"));
     expect(m.get(A)).toBe(30);
+  });
+});
+
+describe("two-area events", () => {
+  const spans = (items: CalendarItem[]) => spansOf([day("2026-12-08", ...items)], NY);
+  const hour = ["2026-12-08T15:00:00.000Z", "2026-12-08T16:00:00.000Z"] as const;
+  const r = range("2026-12-08", "2026-12-09");
+  it("counts fully under each area, or half under each", () => {
+    const s = spans([ev("a", ...hour, A, B)]);
+    const full = minutesByArea(s, r, FAR);
+    const half = minutesByArea(s, r, FAR, "half");
+    expect([full.get(A), full.get(B)]).toEqual([60, 60]);
+    expect([half.get(A), half.get(B)]).toEqual([30, 30]);
+  });
+  it("leaves a one-area span unchanged under both", () => {
+    const s = spans([ev("a", ...hour)]);
+    expect(minutesByArea(s, r, FAR, "half").get(A)).toBe(60);
+    expect(minutesByArea(s, r, FAR).get(A)).toBe(60);
+  });
+  it("merges overlaps per area; the heavier share wins where they overlap", () => {
+    const s = spans([
+      ev("a", ...hour, A, B),
+      ev("b", "2026-12-08T15:30:00.000Z", "2026-12-08T16:30:00.000Z", A),
+    ]);
+    expect(minutesByArea(s, r, FAR).get(A)).toBe(90);
+    const half = minutesByArea(s, r, FAR, "half");
+    // A: 15:00-15:30 half (15) + 15:30-16:30 full (60)
+    expect([half.get(A), half.get(B)]).toEqual([75, 30]);
+  });
+  it("keeps the week's total at real time in half share", () => {
+    const weeks = [{ start: d("2026-12-07"), end: d("2026-12-14") }];
+    const [w] = weeklyMinutes(spans([ev("a", ...hour, A, B)]), weeks, FAR, "half");
+    expect([...w!.values()].reduce((a, b) => a + b, 0)).toBe(60);
+  });
+  it("splits time-of-day buckets by share", () => {
+    const row = bucketMinutes(spans([ev("a", ...hour, A, B)]), NY, "half");
+    expect([row.get(A)!.morning, row.get(B)!.morning]).toEqual([30, 30]);
   });
 });
 

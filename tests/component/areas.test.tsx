@@ -131,6 +131,7 @@ const span = (title: string, start: Instant) => ({
   key: `s-${title}`,
   title,
   lifeAreaId: AREA_ID,
+  alsoLifeAreaId: null,
   start,
   end: start,
   date: "2026-12-13" as LocalDate,

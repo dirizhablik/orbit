@@ -25,6 +25,7 @@ const span = (title: string, date: string, hour = 10): Span => ({
   key: `${title}${date}`,
   title,
   lifeAreaId: null,
+  alsoLifeAreaId: null,
   start: `${date}T${hour}:00:00.000Z` as Instant,
   end: `${date}T${hour + 1}:00:00.000Z` as Instant,
   date: d(date),

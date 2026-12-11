@@ -8,7 +8,9 @@ import { localDateAt, type LocalDate, type TimeZoneId } from "@/modules/shared/d
 import { daysBetween, type Span, type Week } from "./time";
 
 export function habitMatches(habit: Habit, span: Span): boolean {
-  if (habit.counting === "checkoff" || span.lifeAreaId !== habit.lifeAreaId) return false;
+  if (habit.counting === "checkoff") return false;
+  if (span.lifeAreaId !== habit.lifeAreaId && span.alsoLifeAreaId !== habit.lifeAreaId)
+    return false;
   return habit.keyword === null || span.title.toLowerCase().includes(habit.keyword.toLowerCase());
 }
 
