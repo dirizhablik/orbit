@@ -15,7 +15,7 @@ import {
   type TaskId,
   type UserId,
 } from "@/modules/shared/domain";
-import { adminClient, createTestUser } from "./helpers";
+import { adminClient, createTestUser, guessingDeps } from "./helpers";
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -596,6 +596,7 @@ describe("repeat changes through the use cases", () => {
       events: repo(user),
       profiles,
       areas: new SupabaseLifeAreaRepository(user.client),
+      ...guessingDeps(user.client),
     };
     return { user, deps, actor: { kind: "user", userId: owner(user) } as const };
   }

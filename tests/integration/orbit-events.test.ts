@@ -729,7 +729,12 @@ describe("event and import repositories", () => {
       expect(area.error).toBeNull();
       const ev = await importedUnedited(a);
       await events.setAreas(a.id as never, [
-        { id: ev.id as never, lifeAreaId: area.data!.id as never },
+        {
+          id: ev.id as never,
+          lifeAreaId: area.data!.id as never,
+          alsoLifeAreaId: null,
+          guess: "confident",
+        },
       ]);
       const row = await a.client.from("events").select("life_area_id").eq("id", ev.id).single();
       expect(row.data!.life_area_id).toBe(area.data!.id);
@@ -775,7 +780,12 @@ describe("event and import repositories", () => {
         .select()
         .single();
       await events.setAreas(a.id as never, [
-        { id: ev.id as never, lifeAreaId: area.data!.id as never },
+        {
+          id: ev.id as never,
+          lifeAreaId: area.data!.id as never,
+          alsoLifeAreaId: null,
+          guess: "confident",
+        },
       ]);
       const row = await a.client.from("events").select("life_area_id").eq("id", ev.id).single();
       expect(row.data!.life_area_id).toBeNull();

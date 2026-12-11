@@ -162,6 +162,44 @@ describe("events: also area and guess state", () => {
   });
 });
 
+describe("events: area columns", () => {
+  it("changing only the also area, or only the guess, keeps updated_at", async () => {
+    const a = await newUser("a");
+    const [one, two] = [await newArea(a.id, "One"), await newArea(a.id, "Two")];
+    const ev = await newEvent(a, { life_area_id: one });
+    for (const change of [{ also_life_area_id: two }, { area_guess: "unsure" }]) {
+      const res = await a.client.from("events").update(change).eq("id", ev.id).select("id");
+      expect(res.data).toHaveLength(1);
+      const t = await stamps(a, ev.id);
+      expect(t.updated_at, JSON.stringify(change)).toBe(t.created_at);
+    }
+  });
+
+  it("apply_series_edit and restore_event write the also area and the guess", async () => {
+    const a = await newUser("a");
+    const [one, two] = [await newArea(a.id, "One"), await newArea(a.id, "Two")];
+    const ev = await newEvent(a, { life_area_id: one });
+    const edit = await a.client.rpc("apply_series_edit", {
+      p_writes: [
+        { op: "update", id: ev.id, fields: { also_life_area_id: two, area_guess: "unsure" } },
+      ],
+    } as never);
+    expect(edit.error).toBeNull();
+    const read = () =>
+      a.client.from("events").select("also_life_area_id, area_guess").eq("id", ev.id).single();
+    expect((await read()).data).toEqual({ also_life_area_id: two, area_guess: "unsure" });
+
+    const row = (await a.client.from("events").select("*").eq("id", ev.id).single()).data!;
+    await a.client.from("events").delete().eq("id", ev.id);
+    const restored = await a.client.rpc("restore_event", {
+      p_event: row,
+      p_import_id: null as never,
+    });
+    expect(restored.error).toBeNull();
+    expect((await read()).data).toEqual({ also_life_area_id: two, area_guess: "unsure" });
+  });
+});
+
 describe("suggestion_log: routine and ask", () => {
   it("accepts the new kinds and outcomes", async () => {
     const a = await newUser("a");

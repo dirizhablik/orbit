@@ -41,6 +41,10 @@ export type SyncDeps = Pick<
   | "canvas"
   | "profiles"
   | "areas"
+  | "embedder"
+  | "examples"
+  | "people"
+  | "warn"
 >;
 
 const LEASE_SECONDS = 120;

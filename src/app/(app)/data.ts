@@ -2,10 +2,12 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
+import { createLocalEmbedder } from "@/infrastructure/ai/local-embedder";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
+import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
@@ -65,7 +67,6 @@ export async function deps() {
     profiles: new SupabaseProfileRepository(db),
     areas: new SupabaseLifeAreaRepository(db),
     habits: new SupabaseHabitRepository(db),
-    people: new SupabasePeopleRepository(db),
     checklist: new SupabaseChecklistRepository(db),
     hidden: new SupabaseHiddenSuggestionRepository(db),
     deleter: new SupabaseAccountDeleter(),
@@ -77,6 +78,17 @@ export async function deps() {
     tasks: new SupabaseTaskRepository(db),
     basics: new SupabaseBasicsRepository(db),
     places: new SupabasePlaceRepository(db),
+    ...guessing(db),
+  };
+}
+
+/** The area-guessing ports; the model loads on first use, once per server process. */
+function guessing(db: SupabaseClient<Database>) {
+  return {
+    embedder: createLocalEmbedder(),
+    examples: new SupabaseAreaExampleRepository(db),
+    people: new SupabasePeopleRepository(db),
+    warn: (event: string, fields: { code: string }) => logger().warn(event, fields),
   };
 }
 
@@ -128,6 +140,7 @@ export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDep
     }),
     areas: new SupabaseLifeAreaRepository(db),
     profiles: new SupabaseProfileRepository(db),
+    ...guessing(db),
   };
 }
 

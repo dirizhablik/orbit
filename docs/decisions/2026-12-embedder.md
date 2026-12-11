@@ -27,8 +27,8 @@ from the route's `.nft.json`, deduplicated by real path):
 - Linux x64 (what Vercel builds and runs): onnxruntime-node binary 46.2 MB, model 23.7 MB,
   sharp + libvips 19.1 MB (transformers imports it; unused for text), transformers 7.5 MB,
   Next 1.5 MB, the rest under 1 MB: **about 99 MB unzipped**, against Vercel's 250 MB limit.
-- Routes that don't use the embedder still carry the onnxruntime binary (about +47 MB, so about
-  49 MB each), because the tracing include below is keyed to `/**`.
+- Routes that don't use the embedder still carried the onnxruntime binary (about +47 MB, so about
+  49 MB each) while the tracing include below was keyed to `/**`. Task 4 narrowed it (see below).
 - Without care the trace is **353 MB** (every platform's onnxruntime binary), over the limit.
 
 **Cold start in the built app** (`output: "standalone"` with the outer `node_modules` hidden, server
@@ -114,9 +114,13 @@ single platform. Excluding the other platforms afterwards did nothing in four pa
 Vercel builds on Linux x64 for Linux x64, so `process.platform/process.arch` at build time is the
 right binary.
 
-**For Task 3:** the include is keyed to `/**` because the embedder will run from many routes (the
-add bar, the editor's actions, the Google sync cron, the backfill). If that list turns out short,
-narrow the key to those routes to take about 47 MB off the others.
+**Narrowed in Task 4:** the include is keyed to `/(app)/**` and `/api/cron/sync`, the routes that
+guess areas: every signed-in page (its server actions create, edit and answer events, and sync and
+backfill on open) and the daily sync. Turbopack matches these keys against the route path with its
+route group, so `/(app)/**` takes exactly the seven signed-in pages; checked in the `.nft.json` files
+of a real build (sign-in, auth, health, export, the OAuth routes and the error pages carry no
+onnxruntime binary). The model files still ride along wherever `data.ts` is imported (the export
+and OAuth callback routes too), since the tracer follows the adapter's `models` path.
 
 ## Not done
 

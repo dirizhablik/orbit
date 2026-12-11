@@ -1,9 +1,19 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createLocalEmbedder, LOCAL_EMBEDDER_MODEL_FILE } from "@/infrastructure/ai/local-embedder";
 
-// The model arrives with `pnpm install` (scripts/fetch-embedder-model.mjs); a failed download skips.
-const modelMissing = !existsSync(LOCAL_EMBEDDER_MODEL_FILE);
+// The model arrives with `pnpm install` (scripts/fetch-embedder-model.mjs); a failed download
+// skips. Every file the script fetches (its FILES keys, each pinned by a SHA-256) must be there.
+const script = readFileSync(path.join(process.cwd(), "scripts/fetch-embedder-model.mjs"), "utf8");
+const modelFiles = [...script.matchAll(/^\s+"([^"]+)": "[0-9a-f]{64}",$/gm)].map((m) => m[1]!);
+const modelDir = path.dirname(path.dirname(LOCAL_EMBEDDER_MODEL_FILE));
+const modelMissing = modelFiles.some((file) => !existsSync(path.join(modelDir, file)));
+
+it("reads the model's file list from the fetch script", () => {
+  expect(modelFiles).toContain("onnx/model_quantized.onnx");
+  expect(modelFiles).toHaveLength(4);
+});
 const cos = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i]!, 0);
 
 describe.skipIf(modelMissing)(

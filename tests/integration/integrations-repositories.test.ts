@@ -28,7 +28,7 @@ import {
   TimeZoneIdSchema,
   type UserId,
 } from "@/modules/shared/domain";
-import { adminClient, createTestUser } from "./helpers";
+import { adminClient, createTestUser, guessingDeps } from "./helpers";
 
 const at = (value: string) => InstantSchema.parse(value);
 const day = (value: string) => LocalDateSchema.parse(value);
@@ -563,6 +563,7 @@ describe("integration repositories", () => {
         imports: new SupabaseImportRepository(db),
         areas: new SupabaseLifeAreaRepository(db),
         google: {} as GoogleCalendarClient, // no unsupported rules here, so never called
+        ...guessingDeps(db),
       },
       window: { timeMin: at("2026-11-01T00:00:00Z"), timeMax: at("2027-03-01T00:00:00Z") },
       viewerZone: NY,

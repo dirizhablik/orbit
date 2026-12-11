@@ -1,13 +1,15 @@
+import { guessForTitles } from "@/modules/area-guess/application/use-cases";
 import { eventInstantRange } from "@/modules/events/domain/event";
 import { occurrences } from "@/modules/events/domain/recurrence";
 import type { NewEvent } from "@/modules/events/domain/stored-event";
-import type {
-  EventId,
-  Instant,
-  InstantRange,
-  LocalDate,
-  TimeZoneId,
-  UserId,
+import {
+  DomainError,
+  type EventId,
+  type Instant,
+  type InstantRange,
+  type LocalDate,
+  type TimeZoneId,
+  type UserId,
 } from "@/modules/shared/domain";
 import {
   mapGoogleItem,
@@ -21,7 +23,10 @@ import {
 import type { EventRepository, ImportWrite, IntegrationDeps } from "./ports";
 
 export interface ImportContext {
-  deps: Pick<IntegrationDeps, "events" | "imports" | "google" | "areas">;
+  deps: Pick<
+    IntegrationDeps,
+    "events" | "imports" | "google" | "areas" | "embedder" | "examples" | "people" | "warn"
+  >;
   /** Google only: needed to fetch the instances of a series with an unsupported rule. */
   accessToken?: string;
   window: { timeMin: Instant; timeMax: Instant };
@@ -195,7 +200,7 @@ async function commit(
   provider: ImportWrite["provider"],
   steps: ImportStep[],
   icalUids: Map<string, string | null>,
-  deps: Pick<IntegrationDeps, "events" | "imports">,
+  deps: ImportContext["deps"],
 ): Promise<number> {
   const ids = new Map<string, EventId>();
   for (const step of steps) if (step.kind === "create") ids.set(step.key, deps.events.newId());
@@ -233,7 +238,42 @@ async function commit(
     // "wait": not recorded, so it is considered again; "instances": handled by the caller.
   }
   if (batch.imports.length === 0 && batch.replace.length === 0) return 0;
+  if (provider === "google") batch.events = await withGuesses(ownerId, source, batch.events, deps);
   return deps.imports.commit(ownerId, batch);
+}
+
+/**
+ * Google events arrive with their areas guessed, all titles in one embedder call. A failed guess
+ * never fails the import: the events keep the planner's area and a later backfill guesses them.
+ */
+async function withGuesses(
+  ownerId: UserId,
+  source: CalendarSource,
+  events: NewEvent[],
+  deps: ImportContext["deps"],
+): Promise<NewEvent[]> {
+  const { defaultLifeAreaId } = source;
+  try {
+    const guesses = await guessForTitles(
+      ownerId,
+      events.map(({ id, title }) => ({ id, title, defaultLifeAreaId })),
+      deps,
+    );
+    return events.map((event) => {
+      const guess = guesses.get(event.id)!;
+      return {
+        ...event,
+        lifeAreaId: guess.lifeAreaId,
+        alsoLifeAreaId: guess.alsoLifeAreaId,
+        areaGuess: guess.guess,
+      };
+    });
+  } catch (error) {
+    deps.warn("area_guess.import_failed", {
+      code: error instanceof DomainError ? error.code : "unexpected",
+    });
+    return events;
+  }
 }
 
 /** Occurrences of the stored series in `range`, minus those an exception replaces. */

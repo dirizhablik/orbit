@@ -7,6 +7,7 @@ import type {
 import type { RestorableEvent } from "@/modules/events/domain/edit";
 import type { SeriesWrite } from "@/modules/events/domain/series-edit";
 import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
+import type { AreaUpdate, GuessEventRepository } from "@/modules/area-guess/application/ports";
 import type { EventRepository } from "@/modules/integrations/application/ports";
 import { ProviderSchema } from "@/modules/integrations/domain";
 import {
@@ -51,7 +52,9 @@ const owned = (row: EventRow): OwnedEvent => ({
   ownerId: row.owner_id as UserId,
 });
 
-export class SupabaseEventRepository implements EventRepository, EventEditRepository {
+export class SupabaseEventRepository
+  implements EventRepository, EventEditRepository, GuessEventRepository
+{
   constructor(private readonly db: SupabaseClient<Database>) {}
 
   newId(): EventId {
@@ -112,12 +115,12 @@ export class SupabaseEventRepository implements EventRepository, EventEditReposi
     }
 
     const origins = await this.originsOf(
-      [...plain, ...seriesRows].map((row) => row.id),
       ownerId,
+      [...plain, ...seriesRows].map((row) => row.id),
     );
     const withOrigin = (row: EventRow) => ({
       ...eventFromRow(row),
-      origin: origins.get(row.id) ?? null,
+      origin: origins.get(row.id as EventId) ?? null,
     });
     return {
       events: plain.map(withOrigin),
@@ -168,23 +171,47 @@ export class SupabaseEventRepository implements EventRepository, EventEditReposi
     return out;
   }
 
-  /** Auto-assignment: `area_set_by_user` stays false. One update per area, not per event. */
-  async setAreas(ownerId: UserId, updates: { id: EventId; lifeAreaId: LifeAreaId | null }[]) {
-    const byArea = new Map<LifeAreaId | null, EventId[]>();
-    for (const { id, lifeAreaId } of updates) {
-      byArea.set(lifeAreaId, [...(byArea.get(lifeAreaId) ?? []), id]);
+  /** Auto-assignment: `area_set_by_user` stays false. One update per distinct result, not per event. */
+  async setAreas(ownerId: UserId, updates: readonly AreaUpdate[]) {
+    const byResult = new Map<string, { update: AreaUpdate; ids: EventId[] }>();
+    for (const update of updates) {
+      const key = JSON.stringify([update.lifeAreaId, update.alsoLifeAreaId, update.guess]);
+      const group = byResult.get(key) ?? { update, ids: [] };
+      group.ids.push(update.id);
+      byResult.set(key, group);
     }
-    for (const [lifeAreaId, ids] of byArea) {
+    for (const { update, ids } of byResult.values()) {
       for (const chunk of chunks(ids)) {
         const { error } = await this.db
           .from("events")
-          .update({ life_area_id: lifeAreaId })
+          .update({
+            life_area_id: update.lifeAreaId,
+            also_life_area_id: update.alsoLifeAreaId,
+            area_guess: update.guess,
+          })
           .eq("owner_id", ownerId)
           .eq("area_set_by_user", false)
           .in("id", chunk);
         if (error) throw new DomainError("storage_failed", `events update failed: ${error.code}`);
       }
     }
+  }
+
+  async listGuessable(
+    ownerId: UserId,
+    page: { unsortedOnly: boolean; after: EventId | null; limit: number },
+  ) {
+    let query = this.db
+      .from("events")
+      .select("id, title")
+      .eq("owner_id", ownerId)
+      .eq("area_set_by_user", false)
+      .is("task_id", null);
+    if (page.unsortedOnly) query = query.is("area_guess", null);
+    if (page.after !== null) query = query.gt("id", page.after);
+    const { data, error } = await query.order("id").limit(page.limit);
+    if (error) throw failure("events read", error);
+    return data.map((row) => ({ id: EventIdSchema.parse(row.id), title: row.title }));
   }
 
   /** No owner filter: RLS scopes the read to the signed-in user, and callers check ownerId. */
@@ -305,8 +332,11 @@ export class SupabaseEventRepository implements EventRepository, EventEditReposi
         : failure("apply_series_edit", error);
   }
 
-  private async originsOf(eventIds: string[], ownerId: UserId): Promise<Map<string, EventOrigin>> {
-    const origins = new Map<string, EventOrigin>();
+  async originsOf(
+    ownerId: UserId,
+    eventIds: readonly string[],
+  ): Promise<Map<EventId, EventOrigin>> {
+    const origins = new Map<EventId, EventOrigin>();
     for (const chunk of chunks(eventIds)) {
       const rows = await readAll("imports read", (from, to) =>
         this.db
@@ -319,7 +349,7 @@ export class SupabaseEventRepository implements EventRepository, EventEditReposi
       );
       for (const row of rows) {
         if (row.event_id === null) continue;
-        origins.set(row.event_id, {
+        origins.set(row.event_id as EventId, {
           provider: ProviderSchema.parse(row.provider),
           calendarName: row.calendar_name,
           calendarSourceId:

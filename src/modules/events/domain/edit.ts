@@ -134,6 +134,8 @@ export const DeleteInputSchema = z
 
 export type UndoFields = Omit<EventPatch, "timing" | "rule"> & {
   timing?: EventTiming;
+  alsoLifeAreaId?: LifeAreaId | null;
+  areaGuess?: "confident" | "unsure" | "none" | null;
   areaSetByUser?: boolean;
   cancelled?: boolean;
 };

@@ -1,3 +1,4 @@
+import { guessEvents, type GuessPassDeps } from "@/modules/area-guess/application/use-cases";
 import { requireActor, requireOwned, type Actor } from "@/modules/shared/application";
 import {
   DomainError,
@@ -41,10 +42,13 @@ import type { EditDeps, OwnedEvent, StoredFields } from "./ports";
 const DAY_MS = 86_400_000;
 const invalid = (message: string) => new DomainError("validation_failed", message);
 
+/** Creating and editing also guess the areas, so they need the guessing ports too. */
+type GuessingEditDeps = EditDeps & GuessPassDeps;
+
 export async function createEvent(
   actor: Actor | null,
   input: unknown,
-  deps: EditDeps,
+  deps: GuessingEditDeps,
 ): Promise<{ id: EventId; undo: Undo }> {
   const { userId } = requireActor(actor);
   const parsed = NewEventInputSchema.safeParse(input);
@@ -56,18 +60,20 @@ export async function createEvent(
     picked.kind === "timed" ? { ...picked, timeZone: await profileZone(userId, deps) } : picked;
   const rule = given ? withUntil(given, timing) : null;
   const start = rule ? startOnRule(timing, rule) : timing;
+  const areaSetByUser = fields.lifeAreaId !== null;
   await deps.events.insert(userId, {
     ...fields,
     id,
     timing: start,
     alsoLifeAreaId: null,
     areaGuess: null,
-    areaSetByUser: fields.lifeAreaId !== null,
+    areaSetByUser,
     taskId: null,
     cancelled: false,
     rule: rule && endNotBefore(rule, start),
     recurringEventId: null,
     originalStart: null,
+    ...(!areaSetByUser && (await guessed(userId, { id, title: fields.title }, deps))),
   });
   // A "delete" Undo refuses a series row; a new series is undone by a series Undo.
   const undo: Undo = rule
@@ -79,7 +85,7 @@ export async function createEvent(
 export async function updateEvent(
   actor: Actor | null,
   input: unknown,
-  deps: EditDeps,
+  deps: GuessingEditDeps,
 ): Promise<{ undo: Undo }> {
   const owner = requireActor(actor);
   const parsed = UpdateInputSchema.safeParse(input);
@@ -120,6 +126,17 @@ export async function updateEvent(
   await checkArea(owner.userId, patch.lifeAreaId, deps);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
   if (Object.keys(fields).length === 0) throw invalid("Nothing to change");
+  // A new title is guessed again unless the user set the area. An exception goes by its series' calendar.
+  if (
+    fields.title !== undefined &&
+    fields.title !== row.title &&
+    !fields.areaSetByUser &&
+    !row.areaSetByUser
+  ) {
+    const id = row.recurringEventId ?? row.id;
+    const guess = await guessed(owner.userId, { id, title: fields.title }, deps);
+    Object.assign(fields, guess);
+  }
 
   // Only a stored one-off gets here with a rule: occurrences and exceptions were found above.
   if (fields.rule && resolved.stored) {
@@ -339,7 +356,10 @@ async function toFields(
   const fields = Object.fromEntries(
     Object.entries(rest).filter(([, value]) => value !== undefined),
   ) as StoredFields & Pick<SeriesFields, "rule">;
-  if (patch.lifeAreaId !== undefined) fields.areaSetByUser = true;
+  // The user's area replaces the guess; the also area goes (it could equal the new primary).
+  if (patch.lifeAreaId !== undefined) {
+    Object.assign(fields, { areaSetByUser: true, areaGuess: null, alsoLifeAreaId: null });
+  }
   if (timing?.kind === "all_day") fields.timing = timing;
   else if (timing) {
     // A timed event keeps its zone; all-day turning timed takes the profile's.
@@ -373,6 +393,28 @@ async function checkArea(
   const areas = await deps.areas.list(userId);
   if (!areas.some((a) => a.id === lifeAreaId && a.archivedAt === null))
     throw invalid("Unknown area");
+}
+
+/**
+ * Orbit's areas for an event the user hasn't sorted (`id` names the event whose calendar counts).
+ * Guessing never fails a save: on failure the guess is left empty, so a backfill tries again.
+ */
+async function guessed(
+  userId: UserId,
+  event: { id: EventId; title: string },
+  deps: GuessingEditDeps,
+): Promise<StoredFields> {
+  try {
+    const [guess] = await guessEvents(userId, [event], deps);
+    if (!guess) return {}; // a Canvas item keeps its calendar's area
+    const { lifeAreaId, alsoLifeAreaId } = guess;
+    return { lifeAreaId, alsoLifeAreaId, areaGuess: guess.guess };
+  } catch (error) {
+    deps.warn("area_guess.failed", {
+      code: error instanceof DomainError ? error.code : "unexpected",
+    });
+    return { areaGuess: null };
+  }
 }
 
 async function profileZone(userId: UserId, deps: EditDeps): Promise<TimeZoneId> {

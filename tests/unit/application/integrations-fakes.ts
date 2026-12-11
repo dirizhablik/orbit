@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { SeriesWrite } from "@/modules/events/domain/series-edit";
 import type {
   CalendarSourceInput,
@@ -38,7 +39,6 @@ import {
   type EventId,
   type Instant,
   type InstantRange,
-  type LifeAreaId,
   type LocalDate,
   type TaskId,
   type TimeZoneId,
@@ -46,7 +46,13 @@ import {
 } from "@/modules/shared/domain";
 import type { Task } from "@/modules/tasks/domain";
 import { makeTask } from "../fixtures";
-import { FakeLifeAreaRepository, FakeProfileRepository, NOW } from "./fakes";
+import type {
+  AreaExampleRepository,
+  AreaUpdate,
+  TextEmbedder,
+} from "@/modules/area-guess/application/ports";
+import type { AreaExample } from "@/modules/area-guess/domain";
+import { FakeLifeAreaRepository, FakePeopleRepository, FakeProfileRepository, NOW } from "./fakes";
 
 const uuid = <T>() => crypto.randomUUID() as T;
 
@@ -377,7 +383,7 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
   /** Import ids passed to `restore`, in order. */
   restored: (string | null)[] = [];
   imports: FakeImportRepository | null = null;
-  setAreasCalls: Array<{ id: EventId; lifeAreaId: LifeAreaId | null }[]> = [];
+  setAreasCalls: AreaUpdate[][] = [];
   private lastWrite = 0;
 
   /** Deletes like the database: its exceptions cascade, its imports rows keep a null event. */
@@ -441,12 +447,45 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
       .map(({ id, title, lifeAreaId }) => ({ id, title, lifeAreaId }));
   }
 
-  async setAreas(ownerId: UserId, updates: { id: EventId; lifeAreaId: LifeAreaId | null }[]) {
-    this.setAreasCalls.push(updates);
-    for (const { id, lifeAreaId } of updates) {
+  async setAreas(ownerId: UserId, updates: readonly AreaUpdate[]) {
+    this.setAreasCalls.push([...updates]);
+    for (const { id, lifeAreaId, alsoLifeAreaId, guess } of updates) {
       const event = this.rows.find((e) => e.ownerId === ownerId && e.id === id);
-      if (event && !event.areaSetByUser) event.lifeAreaId = lifeAreaId;
+      if (event && !event.areaSetByUser) {
+        Object.assign(event, { lifeAreaId, alsoLifeAreaId, areaGuess: guess });
+      }
     }
+  }
+
+  async listGuessable(
+    ownerId: UserId,
+    page: { unsortedOnly: boolean; after: EventId | null; limit: number },
+  ) {
+    return this.rows
+      .filter(
+        (e) =>
+          e.ownerId === ownerId &&
+          !e.areaSetByUser &&
+          e.taskId === null &&
+          (!page.unsortedOnly || e.areaGuess === null) &&
+          (page.after === null || e.id > page.after),
+      )
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, page.limit)
+      .map(({ id, title }) => ({ id, title }));
+  }
+
+  async originsOf(ownerId: UserId, ids: readonly EventId[]) {
+    const out = new Map<EventId, EventOrigin>();
+    for (const r of this.imports?.rows ?? []) {
+      if (r.ownerId !== ownerId || !r.eventId || !ids.includes(r.eventId)) continue;
+      out.set(r.eventId, {
+        provider: r.provider,
+        calendarName: r.calendarName,
+        calendarSourceId: r.calendarSourceId,
+      });
+    }
+    return out;
   }
 
   newId() {
@@ -537,10 +576,15 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
     }
   }
 
-  /** Like the updated_at trigger: a write that changes a stored value moves updatedAt on. */
+  /**
+   * Like the updated_at trigger: a write that changes a stored value moves updatedAt on, unless
+   * only the area columns change (an area answer isn't an edit).
+   */
   private patch(row: Owned<StoredEvent>, fields: object, now: number) {
     const changed = Object.entries(fields).some(
-      ([key, value]) => JSON.stringify(row[key as keyof StoredEvent]) !== JSON.stringify(value),
+      ([key, value]) =>
+        !AREA_KEYS.has(key) &&
+        JSON.stringify(row[key as keyof StoredEvent]) !== JSON.stringify(value),
     );
     Object.assign(row, fields);
     if (changed) row.updatedAt = iso(now);
@@ -576,6 +620,7 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
 }
 
 const iso = (ms: number) => new Date(ms).toISOString() as Instant;
+const AREA_KEYS = new Set(["lifeAreaId", "alsoLifeAreaId", "areaGuess", "areaSetByUser"]);
 const importKey = (r: ImportKey) => `${r.provider}:${r.calendarExternalId}:${r.externalId}`;
 
 /** Stores one imported one-off, as a sync would have. */
@@ -706,6 +751,42 @@ export class FakeCanvasClient implements CanvasFeedClient {
   }
 }
 
+/**
+ * Hand-set vectors by text; any other text gets a zero vector (no meaning). `down` makes every
+ * call reject as the real adapter does without its model.
+ */
+export class FakeEmbedder implements TextEmbedder {
+  vectors = new Map<string, number[]>();
+  calls: string[][] = [];
+  down = false;
+
+  async embed(texts: readonly string[]) {
+    this.calls.push([...texts]);
+    if (this.down) throw new DomainError("unavailable", "no model");
+    return texts.map((t) => this.vectors.get(t) ?? [0, 0, 0]);
+  }
+}
+
+/** Newest first, one per title, like the table's primary key and `updated_at` order. */
+export class FakeAreaExampleRepository implements AreaExampleRepository {
+  rows: Array<AreaExample & { ownerId: UserId }> = [];
+
+  async list(userId: UserId) {
+    return this.rows.filter((r) => r.ownerId === userId).map(({ ownerId: _o, ...e }) => e);
+  }
+
+  async upsert(userId: UserId, example: AreaExample) {
+    this.rows = [
+      { ...example, ownerId: userId },
+      ...this.rows.filter((r) => !(r.ownerId === userId && r.title === example.title)),
+    ];
+  }
+
+  async listAll(userId: UserId) {
+    return (await this.list(userId)).map(({ vector: _v, ...e }) => e);
+  }
+}
+
 /** Every integration port, wired so deleting a connection cascades like the database. */
 export function makeIntegrationDeps() {
   const events = new FakeEventRepository();
@@ -722,6 +803,10 @@ export function makeIntegrationDeps() {
     canvas: new FakeCanvasClient(),
     areas: new FakeLifeAreaRepository(),
     profiles: new FakeProfileRepository(),
+    embedder: new FakeEmbedder(),
+    examples: new FakeAreaExampleRepository(),
+    people: new FakePeopleRepository(),
+    warn: vi.fn<(event: string, fields: { code: string }) => void>(),
   };
   deps.connections.onDelete = (ownerId, connectionId) => {
     deps.secrets.values.delete(`${ownerId}:${connectionId}`);
