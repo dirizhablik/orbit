@@ -1043,14 +1043,31 @@ describe("repeats", () => {
     expect(stored(events.rows)).toEqual(before);
   });
 
+  const stale = { lifeAreaId: null, areaGuess: "unsure" as const, areaSetByUser: false };
+  const handSorted = { lifeAreaId: null, areaGuess: null, areaSetByUser: true };
   it.each([
-    ["past the first occurrence (a new one-off)", () => OCT_12],
-    ["on the first occurrence (the series row)", () => OCT_5],
-  ])("Does not repeat with a new title guesses the one-off it leaves, %s", async (_l, at) => {
+    [
+      "past the first occurrence, a new one-off is guessed",
+      () => OCT_12,
+      () => retro(),
+      [AREA, "confident", false],
+    ],
+    [
+      "on the first occurrence, the series row is guessed",
+      () => OCT_5,
+      () => retro(),
+      [AREA, "confident", false],
+    ],
+    [
+      "on a hand-sorted exception, its areas stay",
+      () => NOV_2,
+      () => ({ ...retro(), ...handSorted }),
+      [null, null, true],
+    ],
+  ])("Does not repeat with a new title: %s", async (_l, at, exception, expected) => {
     const example = { title: "last", lifeAreaId: AREA, alsoLifeAreaId: null, vector: [] };
     await integration.examples.upsert(USER_ID, example);
-    const stale = { lifeAreaId: null, areaGuess: "unsure" as const, areaSetByUser: false };
-    events.rows = [series(stale), retro()];
+    events.rows = [series(stale), exception()];
     const before = stored(events.rows);
     const { undo } = await updateEvent(
       actor,
@@ -1058,11 +1075,7 @@ describe("repeats", () => {
       deps,
     );
     const oneOffRow = events.rows.find((e) => e.title === "Last" && e.rule === null)!;
-    expect([oneOffRow.lifeAreaId, oneOffRow.areaGuess, oneOffRow.areaSetByUser]).toEqual([
-      AREA,
-      "confident",
-      false,
-    ]);
+    expect([oneOffRow.lifeAreaId, oneOffRow.areaGuess, oneOffRow.areaSetByUser]).toEqual(expected);
     await undoEdit(actor, undo, deps);
     expect(stored(events.rows)).toEqual(before);
   });

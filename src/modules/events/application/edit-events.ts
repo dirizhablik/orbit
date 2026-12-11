@@ -97,17 +97,20 @@ export async function updateEvent(
     await checkArea(owner.userId, patch.lifeAreaId, deps);
     const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
     const { series } = found;
-    // A renamed series is guessed again unless the user set its area (exceptions keep theirs).
-    const guess =
-      fields.title !== undefined &&
-      fields.title !== series.title &&
-      !fields.areaSetByUser &&
-      !series.areaSetByUser
-        ? await guessed(owner.userId, { id: series.id, title: fields.title }, deps)
+    // A renamed series is guessed again, but never over areas the user set.
+    const renamed =
+      fields.title !== undefined && fields.title !== series.title && !fields.areaSetByUser;
+    const guessFor = (row: OwnedEvent) =>
+      renamed && !row.areaSetByUser
+        ? guessed(owner.userId, { id: series.id, title: fields.title! }, deps)
         : null;
     if (rule === null && !wide) {
-      // The stop's fields land only on the one-off it leaves (exceptions go, the series just ends).
-      const stopFields = { ...fields, ...guess };
+      // The stop's fields land only on the one-off it leaves (exceptions go, the series just ends),
+      // which takes the chosen occurrence's exception's values, else the series'.
+      const exceptions = await deps.events.seriesExceptions(owner.userId, series.id);
+      const key = Date.parse(found.chosen.originalStart);
+      const own = exceptions.find((e) => Date.parse(e.originalStart!) === key);
+      const stopFields = { ...fields, ...(await guessFor(own ?? series)) };
       return editSeries(
         owner,
         found,
@@ -119,6 +122,8 @@ export async function updateEvent(
     if (rule === null) throw invalid("Does not repeat applies to this event only");
     const change = { kind: "update", fields } as const;
     const newId = () => deps.events.newId();
+    // Exceptions keep their areas; a split's new series takes the guess unless it is user-set.
+    const guess = await guessFor(series);
     return editSeries(
       owner,
       found,
