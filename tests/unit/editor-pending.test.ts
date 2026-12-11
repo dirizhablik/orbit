@@ -310,6 +310,37 @@ describe("saves", () => {
     expect(racing.done).toBeNull();
   });
 
+  it("a batch writing an item makes that item's older Undo stale, started or in flight", () => {
+    const batch = (id: number): Save => ({
+      id,
+      failed: false,
+      op: "batch",
+      input: { steps: [] },
+      item: null,
+      text: "Now from 9pm",
+      keys: [a.key],
+    });
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const saved = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(saved.done).toEqual(done);
+    expect(savesReducer(saved, { type: "start", save: batch(2) }).done).toBeNull();
+    // The edit's success arrives while the batch of its item is in flight: no Undo.
+    const racing = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "start", save: batch(2) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(racing.done).toBeNull();
+  });
+
   it("a batch's keys: the items named before, and what its Undo deletes", () => {
     expect(itemQueueKey("event:abc")).toBe("event:abc");
     expect(itemQueueKey("event:abc:2026-12-12T02:00:00.000Z")).toBe("series:abc");

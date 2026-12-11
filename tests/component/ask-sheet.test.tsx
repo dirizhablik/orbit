@@ -176,9 +176,10 @@ function setup() {
     batch: vi.fn(async () => ({ ok: true as const, savedAt: 0, undo: UNDO })),
     undoBatch: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
     update: vi.fn(() => new Promise(() => {})), // a calendar edit, still in flight
+    undo: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
     previewAdd: vi.fn(async () => ({ ok: true as const, savedAt: 0, kind: "inbox" as const })),
   } as unknown as EditorActions &
-    Record<"batch" | "undoBatch" | "update" | "previewAdd", ReturnType<typeof vi.fn>>;
+    Record<"batch" | "undoBatch" | "update" | "undo" | "previewAdd", ReturnType<typeof vi.fn>>;
   const view = render(
     <EditorProvider actions={actions}>
       <AskProvider zone={NY} timeFormat="12h">
@@ -308,6 +309,54 @@ describe("Ask Orbit sheet", () => {
     await act(async () => finish({ ok: true, savedAt: 0, undo: UNDO }));
     await waitFor(() => expect(actions.update).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("a tap takes away an older edit's Undo of the same event, so it can't undo over the tap", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    const { actions } = setup();
+    const moved = { kind: "patch", eventId: PARTY, fields: { timing: PARTY_ITEM.timing } };
+    actions.update.mockResolvedValueOnce({ ok: true, savedAt: 0, undo: moved });
+    let finish!: (result: unknown) => void;
+    actions.batch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Move party" }));
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+    await openAndAsk("Can I go to the party Saturday?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: /^Go from/ }));
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await act(async () => finish({ ok: true, savedAt: 0, undo: UNDO }));
+    // The Undo now is the tap's own.
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
+    expect(actions.undo).not.toHaveBeenCalled();
+  });
+
+  it("a failed tap gives its buttons back, with no Retry that could send it twice", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    const { actions } = setup();
+    actions.batch.mockResolvedValueOnce({ ok: false });
+    await openAndAsk("Can I go to the party Saturday?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Skip it" }));
+    expect(await within(sheet()).findByRole("button", { name: "Skip it" })).toBeVisible();
+    expect(within(sheet()).queryByText(/^Skipped\./)).toBeNull();
+    expect(await screen.findByText("Couldn't save")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("a tap that partly saved says so and isn't offered again", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    const { actions } = setup();
+    actions.batch.mockResolvedValueOnce({ ok: false, partial: true });
+    await openAndAsk("Can I go to the party Saturday?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Skip it" }));
+    const line = "Couldn't save all of it. Check your calendar.";
+    expect(await within(sheet()).findByText(line)).toBeVisible();
+    expect(within(sheet()).queryByRole("button", { name: "Skip it" })).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: /^Go from/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("Go from edits the event's time, an occurrence with scope this", async () => {

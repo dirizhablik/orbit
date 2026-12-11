@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_TAP_WRITES,
   planDay,
   type AssistantAction,
   type AssistantContext,
@@ -246,6 +247,22 @@ describe("planDay", () => {
     const [block] = booked(planDay(tomorrow, context({ tasks, areas })).actions);
     expect(block).toMatchObject({ lifeAreaId: STUDY, start: at("2026-12-10", "08:00") });
     expect(Date.parse(block!.end) - Date.parse(block!.start)).toBe(60 * 60_000);
+  });
+
+  it("books at most one tap's writes; the rest wait as misfits", () => {
+    const tasks = Array.from({ length: MAX_TAP_WRITES + 3 }, (_, i) =>
+      task(`Reply ${i + 1}`, { estimateMinutes: 30 }),
+    );
+    const answer = planDay(tomorrow, context({ tasks }));
+    const all = answer.actions.find((a) => a.kind === "schedule_tasks");
+    expect(all?.kind === "schedule_tasks" && all.tasks).toHaveLength(MAX_TAP_WRITES);
+    expect(booked(answer.actions)).toHaveLength(MAX_TAP_WRITES);
+    expect(answer.misfits).toEqual(
+      ["Reply 21", "Reply 22", "Reply 23"].map((title) => ({
+        title,
+        why: `One plan books up to ${MAX_TAP_WRITES} tasks`,
+      })),
+    );
   });
 
   it("offers no Add all for a single task", () => {

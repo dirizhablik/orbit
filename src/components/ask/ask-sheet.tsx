@@ -111,10 +111,11 @@ export function AskProvider({
     void send(id, 0, question);
   }
 
-  function setApplied(id: number, next: (prev: Applied) => Applied) {
+  /** For the answer at `version` only: a tap's outcome mustn't land on a newer answer. */
+  function setApplied(id: number, version: number, next: (prev: Applied) => Applied) {
     setThread((all) =>
       all.map((e) =>
-        e.id === id && e.state.kind === "answered"
+        e.id === id && e.version === version && e.state.kind === "answered"
           ? { ...e, state: { ...e.state, applied: next(e.state.applied) } }
           : e,
       ),
@@ -202,7 +203,7 @@ export function AskProvider({
                     onPick={(picker) => reask(entry, picker)}
                     onClose={() => setOpen(false)}
                     applied={entry.state.applied}
-                    onApplied={(next) => setApplied(entry.id, next)}
+                    onApplied={(next) => setApplied(entry.id, entry.version, next)}
                     preview={entry === thread.at(-1)}
                   />
                 )}

@@ -20,7 +20,13 @@ import {
   taskLength,
   type Task,
 } from "@/modules/tasks/domain";
-import type { AssistantAction, AssistantAnswer, AssistantContext, TaskBooking } from "./answer";
+import {
+  MAX_TAP_WRITES,
+  type AssistantAction,
+  type AssistantAnswer,
+  type AssistantContext,
+  type TaskBooking,
+} from "./answer";
 import type { AssistantRequest } from "./request";
 
 const MINUTE_MS = 60_000;
@@ -40,7 +46,7 @@ const tasksText = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
  * Canvas task can't be done late), most urgent first, each take the day's first free half hour of
  * their length, from the routine's up time (and the asked time, and now) to its slot end, around
  * `busy` (events, meals, walks) and the blocks placed before them. Each placed task is booked with
- * `schedule_task`; "Add all" books them all.
+ * `schedule_task`; "Add all" books them all, so at most `MAX_TAP_WRITES` are placed.
  */
 export function planDay(request: AssistantRequest, ctx: AssistantContext): AssistantAnswer {
   const today = localDateAt(Date.parse(ctx.now), ctx.zone) as LocalDate;
@@ -71,6 +77,11 @@ export function planDay(request: AssistantRequest, ctx: AssistantContext): Assis
   const placed: TaskBooking[] = [];
   const misfits: AssistantAnswer["misfits"] = [];
   for (const t of tasks) {
+    // "Add all" is one tap: past its limit, tasks wait for the next plan.
+    if (placed.length === MAX_TAP_WRITES) {
+      misfits.push({ title: t.title, why: `One plan books up to ${MAX_TAP_WRITES} tasks` });
+      continue;
+    }
     const minutes = taskLength(t);
     const start = findSlotOnDay({
       busy,

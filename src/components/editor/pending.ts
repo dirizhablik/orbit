@@ -184,6 +184,8 @@ export type SaveEvent =
    */
   | { type: "hold"; save: Save }
   | { type: "unhold"; id: number }
+  /** A failed save with no Retry (an Ask Orbit tap): it goes. */
+  | { type: "drop"; id: number }
   /** `unplaced`: a bar add the server filed in the Inbox or at another start, so its block is wrong. */
   | { type: "succeed"; id: number; done: Saves["done"]; savedAt: number; unplaced?: boolean }
   /** A view shows server days read at `asOf`: saves written by then are in them. */
@@ -209,12 +211,13 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         ...state,
         saves: [...withoutCovered(others, save), save],
         // A newer save of the item makes its Undo stale: undoing it would write over the newer one.
-        done: state.done && isOf(state.done, keyOf(save)) ? null : state.done,
+        done: state.done && writes(save, state.done) ? null : state.done,
       };
     }
     case "hold":
       return { ...state, saves: [...saves, { ...event.save, held: true }] };
     case "unhold":
+    case "drop":
       return { ...state, saves: saves.filter((s) => s.id !== event.id) };
     case "succeed": {
       // A success toast never replaces a failure toast.
@@ -222,7 +225,7 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       // Nor does an Undo that a newer save of the same item already made stale (a held one hasn't).
       const { done } = event;
       const stale =
-        done !== null && saves.some((s) => !s.held && s.id > event.id && isOf(done, keyOf(s)));
+        done !== null && saves.some((s) => !s.held && s.id > event.id && writes(s, done));
       // Days already shown that were read after the write hold it: nothing left to show over them.
       const shown = event.unplaced || event.savedAt <= state.asOf;
       return {
@@ -280,6 +283,10 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
 
 const isOf = (done: NonNullable<Saves["done"]>, key: string) =>
   done.key === key || done.taskKey === key || (done.keys?.includes(key) ?? false);
+
+/** Whether `save` writes an item `done` would undo: its own key, or any item a batch writes. */
+const writes = (save: Save, done: NonNullable<Saves["done"]>) =>
+  [keyOf(save), ...(save.op === "batch" ? save.keys : [])].some((k) => isOf(done, k));
 
 /**
  * Earlier updates of the same item lose the fields a newer save sets (all of them for a delete),

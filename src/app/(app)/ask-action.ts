@@ -7,6 +7,7 @@ import { aiConfig } from "@/infrastructure/config/env-schema";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { logger } from "@/infrastructure/logging/server-logger";
 import { ask, askChips, type AskAnswer } from "@/modules/assistant/application";
+import { MAX_TAP_WRITES } from "@/modules/assistant/domain";
 import type { Undo } from "@/modules/events/domain";
 import type { Actor } from "@/modules/shared/application";
 import { canonicalInstant, DomainError, type HabitId } from "@/modules/shared/domain";
@@ -98,7 +99,7 @@ export type BatchUndo = {
 };
 type UndoStep = BatchUndo["steps"][number];
 
-const BatchSchema = z.object({ steps: z.array(StepSchema).min(1).max(20) }).strict();
+const BatchSchema = z.object({ steps: z.array(StepSchema).min(1).max(MAX_TAP_WRITES) }).strict();
 const BatchUndoSchema = z
   .object({
     kind: z.literal("batch"),
@@ -112,15 +113,18 @@ const BatchUndoSchema = z
         ]),
       )
       .min(1)
-      .max(20),
+      .max(MAX_TAP_WRITES),
   })
   .strict();
 
 /**
  * Applies one tap of an answer through the existing editor, task and habit actions, in order,
- * with one Undo for all of it. If a step fails, the ones before it are undone.
+ * with one Undo for all of it. If a step fails, the ones before it are undone; `partial` says that
+ * undo failed too, so some writes stayed and sending the tap again would repeat them.
  */
-export async function applyBatchAction(input: unknown): Promise<ActionResult<{ undo: BatchUndo }>> {
+export async function applyBatchAction(
+  input: unknown,
+): Promise<ActionResult<{ undo: BatchUndo }> | { ok: false; partial: true }> {
   const parsed = BatchSchema.safeParse(input);
   if (!parsed.success) {
     logger().warn("assistant.apply_failed", { code: "validation_failed" });
@@ -130,8 +134,9 @@ export async function applyBatchAction(input: unknown): Promise<ActionResult<{ u
   for (const step of parsed.data.steps) {
     const undo = await applyStep(step);
     if (!undo) {
-      await undoSteps(done);
-      return { ok: false };
+      if (await undoSteps(done)) return { ok: false };
+      logger().warn("assistant.rollback_failed", { code: "undo_failed" });
+      return { ok: false, partial: true };
     }
     done.push(undo);
   }

@@ -209,8 +209,9 @@ export interface Editor {
    * Saves an Ask Orbit tap's writes in order (`steps`, as the existing actions take them): toasted
    * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes. `keys` are
    * the items it writes (`itemQueueKey`): their saves wait for it, and a later one stales its Undo.
+   * A failure has no Retry (the answer's button is the retry): "partial" when some writes stayed.
    */
-  batch(steps: BatchStep[], text: string, keys: string[]): void;
+  batch(steps: BatchStep[], text: string, keys: string[]): Promise<BatchOutcome>;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
@@ -228,6 +229,8 @@ export interface Editor {
   /** New weekly rules' week start, from the profile. */
   weekStart: Weekday;
 }
+
+export type BatchOutcome = "saved" | "failed" | "partial";
 
 interface ViewContext {
   zone: TimeZoneId;
@@ -356,7 +359,7 @@ export function EditorProvider({
     });
   }
 
-  async function run(save: Save) {
+  async function run(save: Save): Promise<{ ok: boolean; partial?: true }> {
     setNotice(null); // a newer save's toast covers it: it mustn't come back once that one goes
     dispatch({ type: "start", save });
     const send = (
@@ -374,13 +377,14 @@ export function EditorProvider({
             ? actions[`${save.action}Meal`]
             : actions[save.op]
     ) as (input: unknown) => Promise<
-      ActionResult<{
-        id?: string;
-        title?: string;
-        start?: Instant | null;
-        eventId?: string | null;
-        undo?: Undo | TaskUndo | MealUndo | BatchUndo;
-      }>
+      | ActionResult<{
+          id?: string;
+          title?: string;
+          start?: Instant | null;
+          eventId?: string | null;
+          undo?: Undo | TaskUndo | MealUndo | BatchUndo;
+        }>
+      | { ok: false; partial: true }
     >;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
@@ -394,8 +398,20 @@ export function EditorProvider({
     for (const k of keys) queue.current.set(k, sent);
     const result = await sent;
     for (const k of keys) if (queue.current.get(k) === sent) queue.current.delete(k);
-    if (!result.ok)
-      return dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
+    if (!result.ok && save.op === "batch") {
+      // No Retry: the answer offers its button again, and a partial one must not be sent twice.
+      dispatch({ type: "drop", id: save.id });
+      const partial = "partial" in result;
+      setNotice({
+        id: ++ids.current,
+        text: partial ? "Couldn't save all of it. Check your calendar." : "Couldn't save",
+      });
+      return result;
+    }
+    if (!result.ok) {
+      dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
+      return result;
+    }
     const given: TaskText | undefined = "text" in save ? save.text : undefined;
     const toastText =
       typeof given === "function"
@@ -430,6 +446,7 @@ export function EditorProvider({
       save.item !== null &&
       result.start !== (save.input as TaskInputs["addFromBar"]).start;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt, unplaced });
+    return result;
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
 
@@ -659,8 +676,10 @@ export function EditorProvider({
     meal(action, input, text) {
       start({ op: "meal", action, input, item: null, text });
     },
-    batch(steps, text, keys) {
-      start({ op: "batch", input: { steps }, item: null, text, keys });
+    async batch(steps, text, keys) {
+      const save = { op: "batch", input: { steps }, item: null, text, keys } as const;
+      const result = await run({ ...save, id: ++ids.current, failed: false });
+      return result.ok ? "saved" : result.partial ? "partial" : "failed";
     },
     mealSaves: pending.meals,
     notify(text) {

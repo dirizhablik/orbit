@@ -21,6 +21,9 @@ export type NewEvent = {
   lifeAreaId: LifeAreaId | null;
 };
 
+/** The most writes one tap applies (the batch action's limit): a plan books no more tasks. */
+export const MAX_TAP_WRITES = 20;
+
 /**
  * An open task's block to book. `end` and `lifeAreaId` are for the preview only; the server sets
  * the block's length from the task's estimate.

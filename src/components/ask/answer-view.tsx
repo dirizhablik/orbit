@@ -47,6 +47,8 @@ export function Chips({ chips, onAsk }: { chips: readonly string[]; onAsk(q: str
 
 type Tap = Exclude<AssistantAction, { kind: "open" }>;
 
+const PARTIAL = "Couldn't save all of it. Check your calendar.";
+
 /** The writes a tap makes, as the existing editor, task and habit actions take them. */
 function stepsOf(action: Tap): BatchStep[] {
   const create = (e: { title: string; start: Instant; end: Instant; lifeAreaId: unknown }) => ({
@@ -245,13 +247,25 @@ export function AnswerView({
       return;
     }
     const text = resultOf(action, now, zone, timeFormat);
-    editor.batch(stepsOf(action), text, keysOf(action));
+    // Shown at once, like the editor's saves; "Add all" also takes the task rows not yet added.
+    const taken = [
+      i,
+      ...(action.kind === "schedule_tasks" ? taskRows.filter((j) => applied[j] === undefined) : []),
+    ];
     onApplied((prev) => ({
       ...prev,
-      [i]: text,
-      ...(action.kind === "schedule_tasks" &&
-        Object.fromEntries(taskRows.map((j) => [j, prev[j] ?? ""]))),
+      ...Object.fromEntries(taken.map((j) => [j, j === i ? text : ""])),
     }));
+    void editor.batch(stepsOf(action), text, keysOf(action)).then((outcome) => {
+      if (outcome === "saved") return;
+      // Failed: the buttons come back. Partly saved: sending it again would repeat what stayed.
+      onApplied((prev) => {
+        const next = { ...prev };
+        for (const j of taken) delete next[j];
+        if (outcome === "partial") next[i] = PARTIAL;
+        return next;
+      });
+    });
   }
 
   const previews = useMemo(() => {
