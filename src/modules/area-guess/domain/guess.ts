@@ -149,7 +149,7 @@ export function guessAreas(input: {
           also = second.id;
       }
     } else if (also === null) {
-      also = ranked.find((v) => v.id !== primary && v.state !== "none")?.id ?? null;
+      also = ranked.find((v) => v.id !== primary && v.state === "confident")?.id ?? null;
     }
   }
 

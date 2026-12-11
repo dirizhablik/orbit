@@ -84,6 +84,14 @@ describe("guessAreas", () => {
     });
     expect(r).toEqual({ lifeAreaId: SCHOOL.id, alsoLifeAreaId: GYM.id, guess: "confident" });
   });
+  it("an unsure second area next to a default primary gives no also", () => {
+    const r = guess({
+      defaultLifeAreaId: SCHOOL.id,
+      titleVector: at(0),
+      examples: [ex("a", GYM.id, at(60))],
+    });
+    expect(r).toEqual({ lifeAreaId: SCHOOL.id, alsoLifeAreaId: null, guess: "confident" });
+  });
   it("meaning never makes the default also", () => {
     const r = guess({
       defaultLifeAreaId: GYM.id,
