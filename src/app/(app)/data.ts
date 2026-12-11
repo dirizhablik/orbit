@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { createLocalEmbedder } from "@/infrastructure/ai/local-embedder";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
+import { aiConfig } from "@/infrastructure/config/env-schema";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
 import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
@@ -155,6 +156,15 @@ export async function loadRoutine() {
 
 export async function loadProfile() {
   return getProfile(await getActor(), await deps());
+}
+
+/** The AI switch's state. Only the provider's name and training promise leave the server, never the key. */
+export async function loadAskOrbitAi() {
+  const config = aiConfig(serverEnv());
+  return {
+    ai: config && { providerName: config.providerName, noTraining: config.noTraining },
+    askOrbitAi: (await loadProfileOrSignIn()).preferences.askOrbitAi,
+  };
 }
 
 /**

@@ -57,7 +57,11 @@ export function profileFromRow(row: ProfileRow): UserProfile {
       id: row.id,
       displayName: row.display_name,
       timeZone: row.time_zone,
-      preferences: { weekStartsOn: row.week_starts_on, timeFormat: row.time_format },
+      preferences: {
+        weekStartsOn: row.week_starts_on,
+        timeFormat: row.time_format,
+        askOrbitAi: row.ai_enabled,
+      },
       onboardingStatus: row.onboarding_status,
       createdAt: instant(row.created_at),
       updatedAt: instant(row.updated_at),

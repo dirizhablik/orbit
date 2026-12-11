@@ -41,6 +41,14 @@ export const ServerEnvSchema = z
     CANVAS_FIXTURE_ORIGIN: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
     /** Optional. Server-only. With Home set, Orbit looks up real walking times (openrouteservice.org). */
     OPENROUTESERVICE_API_KEY: optionalString,
+    /** Optional, server-only. Ask Orbit's AI is available only when base URL, key and model are all set. */
+    AI_BASE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    AI_API_KEY: optionalString,
+    AI_MODEL: optionalString,
+    /** Shown to the user in Settings, e.g. "Google Gemini". */
+    AI_PROVIDER_NAME: optionalString,
+    /** "true" only when the provider account doesn't train on the text. */
+    AI_NO_TRAINING: optionalString,
     SENTRY_DSN: optionalString.pipe(z.url().optional()),
     /** Injected by Vercel; surfaced (shortened) by the health check. */
     VERCEL_GIT_COMMIT_SHA: optionalString,
@@ -67,6 +75,32 @@ export const ServerEnvSchema = z
     }
   });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
+
+/** The AI connection, or null when it isn't set up. Without a name, the provider is its host. */
+export function aiConfig(
+  env: Partial<
+    Pick<
+      ServerEnv,
+      "AI_BASE_URL" | "AI_API_KEY" | "AI_MODEL" | "AI_PROVIDER_NAME" | "AI_NO_TRAINING"
+    >
+  >,
+): {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  providerName: string;
+  noTraining: boolean;
+} | null {
+  const { AI_BASE_URL: baseUrl, AI_API_KEY: apiKey, AI_MODEL: model } = env;
+  if (!baseUrl || !apiKey || !model) return null;
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    providerName: env.AI_PROVIDER_NAME ?? new URL(baseUrl).host,
+    noTraining: env.AI_NO_TRAINING === "true",
+  };
+}
 
 /**
  * Next.js inlines every `NEXT_PUBLIC_*` variable into client bundles, so a

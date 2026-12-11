@@ -31,6 +31,7 @@ export class SupabaseProfileRepository implements ProfileRepository {
         onboarding_status: rest.onboardingStatus,
         week_starts_on: preferences?.weekStartsOn,
         time_format: preferences?.timeFormat,
+        ai_enabled: preferences?.askOrbitAi,
       })
       .eq("id", userId)
       .select()

@@ -8,7 +8,14 @@ import { PlacesPanel } from "@/components/settings/places-panel";
 import { RoutineForm } from "@/components/settings/routine-form";
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
 import { InstantSchema } from "@/modules/shared/domain";
-import { loadConnections, loadLifeAreas, loadPlaces, loadProfile, loadRoutine } from "../../data";
+import {
+  loadAskOrbitAi,
+  loadConnections,
+  loadLifeAreas,
+  loadPlaces,
+  loadProfile,
+  loadRoutine,
+} from "../../data";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -22,8 +29,8 @@ export default async function SettingsSectionPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { section } = await params;
-  if (section === "privacy") return <PrivacyPanel />;
   if (
+    section !== "privacy" &&
     section !== "routine" &&
     section !== "places" &&
     section !== "account" &&
@@ -32,6 +39,7 @@ export default async function SettingsSectionPage({
     notFound();
 
   await connection(); // auth reads the clock
+  if (section === "privacy") return <PrivacyPanel {...await loadAskOrbitAi()} />;
   if (section === "routine") return <RoutineForm routine={await loadRoutine()} />;
   if (section === "places") return <PlacesPanel {...await loadPlaces()} />;
   if (section === "connections") {

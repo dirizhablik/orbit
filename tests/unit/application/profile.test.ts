@@ -50,7 +50,27 @@ describe("profile use cases", () => {
       setup(),
     );
     expect(updated.displayName).toBe("Alex");
-    expect(updated.preferences).toEqual({ weekStartsOn: "monday", timeFormat: "24h" });
+    expect(updated.preferences).toEqual({
+      weekStartsOn: "monday",
+      timeFormat: "24h",
+      askOrbitAi: false,
+    });
+  });
+
+  it("updateProfile turns Ask Orbit's AI on and off", async () => {
+    const deps = setup();
+    expect((await updateProfile(actor, { askOrbitAi: true }, deps)).preferences.askOrbitAi).toBe(
+      true,
+    );
+    expect((await updateProfile(actor, { askOrbitAi: false }, deps)).preferences.askOrbitAi).toBe(
+      false,
+    );
+  });
+
+  it("updateProfile rejects a non-boolean AI switch", async () => {
+    await expect(updateProfile(actor, { askOrbitAi: "on" }, setup())).rejects.toMatchObject({
+      code: "validation_failed",
+    });
   });
 
   it("completeFirstRun sets the browser time zone and seeds 7 areas", async () => {

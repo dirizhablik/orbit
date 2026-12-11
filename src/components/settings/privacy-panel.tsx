@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
-import { confirmDeleteAccount } from "@/app/(app)/settings/actions";
+import { confirmDeleteAccount, saveAskOrbitAi } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
 
 function Row({
@@ -34,8 +34,29 @@ function DeleteButton({ confirmed }: { confirmed: boolean }) {
   );
 }
 
-export function PrivacyPanel() {
+/** What the switch's hint says; the provider name and training promise come from server config. */
+function aiHint(ai: { providerName: string; noTraining: boolean } | null, on: boolean): string {
+  if (!ai) return "AI isn't set up.";
+  if (!on) return "Ask Orbit still answers the questions it knows, without AI.";
+  return `To understand your question, Orbit sends it to ${ai.providerName} with today's date and your area names. Nothing else from your calendar is sent.${ai.noTraining ? " It isn't used to train models." : ""}`;
+}
+
+export function PrivacyPanel({
+  ai,
+  askOrbitAi,
+}: {
+  ai: { providerName: string; noTraining: boolean } | null;
+  askOrbitAi: boolean;
+}) {
   const [typed, setTyped] = useState("");
+  const [aiOn, setAiOn] = useState(askOrbitAi);
+  const on = ai !== null && aiOn;
+
+  async function toggle(next: boolean) {
+    setAiOn(next);
+    if (!(await saveAskOrbitAi(next)).ok) setAiOn(!next);
+  }
+
   return (
     <section>
       <h2 className="mb-4 text-xl font-semibold tracking-tight">Data and privacy</h2>
@@ -56,6 +77,17 @@ export function PrivacyPanel() {
           hint="If this server has a maps key, Orbit sends only your Home address and the place text from your events (never titles) to openrouteservice.org to look up walking times."
         >
           <span />
+        </Row>
+        <Row title="Use AI for Ask Orbit" hint={aiHint(ai, on)}>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Use AI for Ask Orbit"
+            checked={on}
+            disabled={ai === null}
+            onChange={(e) => void toggle(e.target.checked)}
+            className="size-4"
+          />
         </Row>
         <Row
           title="Delete your account"

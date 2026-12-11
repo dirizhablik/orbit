@@ -55,6 +55,24 @@ Optional; Canvas works without it. This reuses the OAuth client from Google sign
 
 Then restart `pnpm dev` and use Settings → Connections → Google Calendar → Connect.
 
+## AI for Ask Orbit (optional)
+
+Ask Orbit answers the questions its rules know without any AI. With an AI connection, a question
+the rules can't read is sent (with today's date, weekday, time, zone and the user's area names,
+nothing else) to any OpenAI-compatible chat completions API, and only for users who turn on
+Settings → Data and privacy → Use AI for Ask Orbit.
+
+1. In `.env.local` set all three of `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` (with any missing,
+   the switch says "AI isn't set up"). For Google Gemini the base URL is
+   `https://generativelanguage.googleapis.com/v1beta/openai/` and the key comes from Google AI Studio.
+2. Set `AI_PROVIDER_NAME` to the name users see in Settings (e.g. `Google Gemini`); unset, the base
+   URL's host is shown.
+3. Set `AI_NO_TRAINING=true` only when the provider account doesn't use the text for training.
+   For Gemini, turn billing on for the project first: the free tier may use prompts to improve
+   Google's models, so leave it unset until billing is on.
+
+Then restart `pnpm dev`. Never put these in a `NEXT_PUBLIC_` variable; the key is server-only.
+
 Auth rate limits in `supabase/config.jsonc` are local-only. Never run `supabase config push`; production limits are set in the Supabase dashboard.
 
 ## Scripts

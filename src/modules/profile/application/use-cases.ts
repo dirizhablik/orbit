@@ -13,6 +13,7 @@ export const ProfileUpdateSchema = z
     timeZone: TimeZoneIdSchema.optional(),
     weekStartsOn: WeekStartSchema.optional(),
     timeFormat: z.enum(["12h", "24h"]).optional(),
+    askOrbitAi: z.boolean().optional(),
   })
   .strict();
 
@@ -36,14 +37,15 @@ export async function updateProfile(
   if (!parsed.success) throw new DomainError("validation_failed", "Invalid profile update");
   // An empty patch reads instead of sending a no-column UPDATE.
   if (Object.values(parsed.data).every((v) => v === undefined)) return getProfile(actor, deps);
-  const { displayName, timeZone, weekStartsOn, timeFormat } = parsed.data;
+  const { displayName, timeZone, weekStartsOn, timeFormat, askOrbitAi } = parsed.data;
   return deps.profiles.update(userId, {
     ...(displayName !== undefined && { displayName }),
     ...(timeZone !== undefined && { timeZone }),
-    ...((weekStartsOn !== undefined || timeFormat !== undefined) && {
+    ...((weekStartsOn !== undefined || timeFormat !== undefined || askOrbitAi !== undefined) && {
       preferences: {
         ...(weekStartsOn !== undefined && { weekStartsOn }),
         ...(timeFormat !== undefined && { timeFormat }),
+        ...(askOrbitAi !== undefined && { askOrbitAi }),
       },
     }),
   });
