@@ -30,6 +30,7 @@ import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calend
 import { OpenRouteServiceClient } from "@/infrastructure/maps/openrouteservice-client";
 import { logger } from "@/infrastructure/logging/server-logger";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
+import { assistantContext } from "@/modules/assistant/application";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import {
@@ -321,6 +322,11 @@ export async function loadUnsure(): Promise<UnsureRow[]> {
     d,
   );
   return unsureRows(days, areas, from, zone);
+}
+
+/** Everything Ask Orbit's planners read at `now` (the one place it's built); it stays on the server. */
+export async function loadAssistantContext(now: Instant) {
+  return assistantContext(await getActor(), now, await deps());
 }
 
 export async function loadLifeAreas() {

@@ -16,6 +16,7 @@ import {
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
+import type { BatchStep, BatchUndo } from "@/app/(app)/ask-action";
 import type { MealUndo } from "@/modules/basics/application";
 import {
   overrideAfter,
@@ -98,8 +99,10 @@ export type Save = {
     }
   /** A meal's override: drawn at once by `withMealSaves`, and not while failed. */
   | { op: "meal"; action: MealChange["action"]; input: MealInput; item: null; text: string }
+  /** An Ask Orbit tap: several writes, one Undo. Nothing is drawn; the page refreshes when it saves. */
+  | { op: "batch"; input: { steps: BatchStep[] }; item: null; text: string }
   /** `key` is the undone save's item, so the undo waits in that item's queue. */
-  | { op: "undo"; input: Undo | TaskUndo | MealUndo; item: null; key: string }
+  | { op: "undo"; input: Undo | TaskUndo | MealUndo | BatchUndo; item: null; key: string }
 );
 
 /**
@@ -111,6 +114,7 @@ export function keyOf(save: Save): string {
   if (save.op === "schedule") return `task:${save.input.taskId}`;
   if (save.op === "task") return save.taskId ? `task:${save.taskId}` : `add:${save.id}`;
   if (save.op === "meal") return `meal:${save.input.date}:${save.input.meal}`;
+  if (save.op === "batch") return `batch:${save.id}`;
   const { key, repeat } = save.item;
   return repeat === null ? key : `series:${key.split(":")[1]}`;
 }
@@ -124,7 +128,7 @@ export interface Saves {
   done: {
     id: number;
     text: string;
-    undo: Undo | TaskUndo | MealUndo;
+    undo: Undo | TaskUndo | MealUndo | BatchUndo;
     key: string;
     taskKey?: string;
   } | null;

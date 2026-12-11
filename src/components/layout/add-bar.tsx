@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useAsk } from "@/components/ask/ask-sheet";
 import type { TimeFormat } from "@/components/calendar/format";
 import { useEditor, type AddProposal } from "@/components/editor/editor-provider";
 import { whenText } from "@/components/tasks/format";
@@ -31,7 +32,8 @@ export function AddBar({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const stripId = useId();
-  const { taskOp, notify, propose, previewAdd } = useEditor();
+  const { taskOp, propose, previewAdd } = useEditor();
+  const ask = useAsk();
   // `now` is when the text was typed: the reader's clock, read in the handler, not while rendering.
   const [typed, setTyped] = useState({ value: "", now: 0 });
   const [open, setOpen] = useState(false);
@@ -97,7 +99,8 @@ export function AddBar({
     e.preventDefault();
     if (!text) return;
     setOpen(false);
-    if (isQuestion(text)) return notify("Ask Orbit arrives in a later stage.");
+    setTyped({ value: "", now: 0 });
+    if (isQuestion(text)) return ask.open(text);
     // The preview's slot, only when it answered this exact text; otherwise the server plans again.
     const start = plan?.kind === "slot" ? plan.start : undefined;
     taskOp("addFromBar", start ? { text, start } : { text }, null, (saved) =>
@@ -105,7 +108,6 @@ export function AddBar({
         ? `Scheduled: ${saved.title}, ${whenText(saved.start, canonicalInstant(Date.now()), zone, timeFormat)}`
         : `Added to Inbox: ${saved.title}`,
     );
-    setTyped({ value: "", now: 0 });
     setAnswer(null); // the slot is taken now: the same text typed again must be placed again
   }
 

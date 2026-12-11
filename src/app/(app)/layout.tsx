@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { AskProvider } from "@/components/ask/ask-sheet";
 import { EditorProvider } from "@/components/editor/editor-provider";
 import { AddBar } from "@/components/layout/add-bar";
 import { FirstRun } from "@/components/layout/first-run";
@@ -31,6 +32,7 @@ import {
   undoTaskAction,
   updateTaskAction,
 } from "./task-action";
+import { applyBatchAction, undoBatchAction } from "./ask-action";
 import {
   eatMealAction,
   moveMealAction,
@@ -58,6 +60,8 @@ const editorActions = {
   moveMeal: moveMealAction,
   resetMeal: resetMealAction,
   undoMeal: undoMealAction,
+  batch: applyBatchAction,
+  undoBatch: undoBatchAction,
 };
 
 // Signed-in pages read cookies and the database per request; they are never prerendered.
@@ -95,19 +99,22 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <Suspense fallback={<TopBar displayName="" />}>
-        <Chrome />
-      </Suspense>
+      {/* Ask Orbit opens from the top bar and the add bar, and applies its answers in the editor. */}
       <EditorProvider actions={editorActions} weekStartsOn={preferences.weekStartsOn}>
-        <main
-          id="main"
-          tabIndex={-1}
-          className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px] lg:min-h-0 lg:overflow-y-auto"
-        >
-          {children}
-        </main>
-        <AddBar zone={timeZone} areas={areas} timeFormat={preferences.timeFormat} />
-        <SyncOnOpen />
+        <AskProvider zone={timeZone} timeFormat={preferences.timeFormat}>
+          <Suspense fallback={<TopBar displayName="" />}>
+            <Chrome />
+          </Suspense>
+          <main
+            id="main"
+            tabIndex={-1}
+            className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px] lg:min-h-0 lg:overflow-y-auto"
+          >
+            {children}
+          </main>
+          <AddBar zone={timeZone} areas={areas} timeFormat={preferences.timeFormat} />
+          <SyncOnOpen />
+        </AskProvider>
       </EditorProvider>
     </div>
   );

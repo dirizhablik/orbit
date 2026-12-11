@@ -15,6 +15,8 @@ const editor = vi.hoisted(() => ({
   previewAdd: vi.fn(),
 }));
 vi.mock("@/components/editor/editor-provider", () => ({ useEditor: () => editor }));
+const ask = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("@/components/ask/ask-sheet", () => ({ useAsk: () => ask }));
 
 import { AddBar } from "@/components/layout/add-bar";
 
@@ -132,13 +134,14 @@ describe("AddBar's preview strip", () => {
     expect(strip()).toHaveTextContent("Goes to your Inbox. Add a day or a time to schedule it.");
   });
 
-  it("a question says Enter asks Orbit; Enter keeps the text, toasts, and sends nothing", async () => {
+  it("a question says Enter asks Orbit; Enter opens Ask Orbit with it and adds nothing", async () => {
+    ask.open.mockReset();
     render(<AddBar {...props} />);
     await userEvent.type(box(), "what should I do sunday");
     expect(strip()).toHaveTextContent(/^Enter asks Orbit$/);
     await userEvent.type(box(), "{Enter}");
-    expect(editor.notify).toHaveBeenCalledWith("Ask Orbit arrives in a later stage.");
-    expect(box()).toHaveValue("what should I do sunday");
+    expect(ask.open).toHaveBeenCalledWith("what should I do sunday");
+    expect(box()).toHaveValue("");
     expect(editor.taskOp).not.toHaveBeenCalled();
     expect(editor.previewAdd).not.toHaveBeenCalled();
   });

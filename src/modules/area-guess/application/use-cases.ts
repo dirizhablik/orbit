@@ -22,11 +22,11 @@ const codeOf = (error: unknown) => (error instanceof DomainError ? error.code : 
  * Guesses each event's areas. The titles without an exact example and the active area names go
  * to the embedder in one call; if it's down, the guesses go on without meaning (logged once).
  */
-export async function guessForTitles(
+export async function guessForTitles<Id extends string = EventId>(
   ownerId: UserId,
-  items: readonly { id: EventId; title: string; defaultLifeAreaId: LifeAreaId | null }[],
+  items: readonly { id: Id; title: string; defaultLifeAreaId: LifeAreaId | null }[],
   deps: GuessDeps,
-): Promise<Map<EventId, AreaGuess>> {
+): Promise<Map<Id, AreaGuess>> {
   if (items.length === 0) return new Map();
   const [allAreas, examples, people] = await Promise.all([
     deps.areas.list(ownerId),

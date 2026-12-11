@@ -14,7 +14,8 @@ const INTENTS: [Intent, RegExp][] = [
   ],
   [
     "should_i",
-    /\b(?:should|can|could|may|do)\s+i\b.*\b(?:go|skip|attend|miss|cancel|make it|come|still)\b/i,
+    // "What should I do? I want to go out" asks for ideas, not about an event.
+    /^(?!.*\bwhat (?:should|can) i do\b).*\b(?:should|can|could|may|do)\s+i\b.*\b(?:go|skip|attend|miss|cancel|make it|come|still)\b/i,
   ],
   ["week_recap", /\b(?:week|recap)\b|how (?:am i|did i) doing/i],
   [

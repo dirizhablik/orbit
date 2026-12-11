@@ -36,6 +36,12 @@ import type {
   updateTaskAction,
 } from "@/app/(app)/task-action";
 import type {
+  applyBatchAction,
+  BatchStep,
+  BatchUndo,
+  undoBatchAction,
+} from "@/app/(app)/ask-action";
+import type {
   eatMealAction,
   moveMealAction,
   resetMealAction,
@@ -111,6 +117,8 @@ export interface EditorActions {
   moveMeal: typeof moveMealAction;
   resetMeal: typeof resetMealAction;
   undoMeal: typeof undoMealAction;
+  batch: typeof applyBatchAction;
+  undoBatch: typeof undoBatchAction;
 }
 
 /** Where the add bar's draft would go, drawn as a ghost: minutes of `date`, in the profile zone. */
@@ -196,6 +204,11 @@ export interface Editor {
   meal(action: MealChange["action"], input: MealInput, text: string): void;
   /** Unsaved meal changes, for `withMealSaves`. */
   mealSaves: Pending["meals"];
+  /**
+   * Saves an Ask Orbit tap's writes in order (`steps`, as the existing actions take them): toasted
+   * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes.
+   */
+  batch(steps: BatchStep[], text: string): void;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
@@ -344,9 +357,11 @@ export function EditorProvider({
       save.op === "undo"
         ? "meal" in save.input
           ? actions.undoMeal
-          : save.input.kind.startsWith("task_")
-            ? actions.undoTask
-            : actions.undo
+          : save.input.kind === "batch"
+            ? actions.undoBatch
+            : save.input.kind.startsWith("task_")
+              ? actions.undoTask
+              : actions.undo
         : save.op === "task"
           ? actions[save.action]
           : save.op === "meal"
@@ -358,7 +373,7 @@ export function EditorProvider({
         title?: string;
         start?: Instant | null;
         eventId?: string | null;
-        undo?: Undo | TaskUndo | MealUndo;
+        undo?: Undo | TaskUndo | MealUndo | BatchUndo;
       }>
     >;
     // One save of an item at a time: they reach the server in order, and two can't race to
@@ -633,6 +648,9 @@ export function EditorProvider({
     },
     meal(action, input, text) {
       start({ op: "meal", action, input, item: null, text });
+    },
+    batch(steps, text) {
+      start({ op: "batch", input: { steps }, item: null, text });
     },
     mealSaves: pending.meals,
     notify(text) {

@@ -111,6 +111,8 @@ function fakeActions() {
     moveMeal: vi.fn(change),
     resetMeal: vi.fn(change),
     undoMeal: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    batch: vi.fn(),
+    undoBatch: vi.fn(),
     answerArea: vi.fn(),
   };
 }
