@@ -1,4 +1,4 @@
-import { guessEvents, type GuessPassDeps } from "@/modules/area-guess/application/use-cases";
+import { guessEvents } from "@/modules/area-guess/application/use-cases";
 import { requireActor, requireOwned, type Actor } from "@/modules/shared/application";
 import {
   DomainError,
@@ -37,13 +37,10 @@ import {
   type UndoFields,
 } from "../domain";
 import type { NewEvent } from "../domain/stored-event";
-import type { EditDeps, OwnedEvent, StoredFields } from "./ports";
+import type { EditDeps, GuessingEditDeps, OwnedEvent, StoredFields } from "./ports";
 
 const DAY_MS = 86_400_000;
 const invalid = (message: string) => new DomainError("validation_failed", message);
-
-/** Creating and editing also guess the areas, so they need the guessing ports too. */
-type GuessingEditDeps = EditDeps & GuessPassDeps;
 
 export async function createEvent(
   actor: Actor | null,
@@ -111,7 +108,21 @@ export async function updateEvent(
     if (rule === null) throw invalid("Does not repeat applies to this event only");
     const change = { kind: "update", fields } as const;
     const newId = () => deps.events.newId();
-    return editSeries(owner, found, (s) => planSeriesEdit({ ...s, change, scope, newId }), deps);
+    const { series } = found;
+    // A renamed series is guessed again unless the user set its area (exceptions keep theirs).
+    const guess =
+      fields.title !== undefined &&
+      fields.title !== series.title &&
+      !fields.areaSetByUser &&
+      !series.areaSetByUser
+        ? await guessed(owner.userId, { id: series.id, title: fields.title }, deps)
+        : null;
+    return editSeries(
+      owner,
+      found,
+      (s) => withSeriesGuess(planSeriesEdit({ ...s, change, scope, newId }), series.id, guess),
+      deps,
+    );
   }
   const resolved = await resolveTarget(owner, target, deps);
   const { row } = resolved;
@@ -393,6 +404,27 @@ async function checkArea(
   const areas = await deps.areas.list(userId);
   if (!areas.some((a) => a.id === lifeAreaId && a.archivedAt === null))
     throw invalid("Unknown area");
+}
+
+/**
+ * Puts a renamed series' guess on its series rows only: the stored series when the edit renames it
+ * (a "following" cut only ends the old one, which keeps its title), and a new series a cut inserts.
+ */
+function withSeriesGuess(
+  writes: SeriesWrite[],
+  seriesId: EventId,
+  guess: StoredFields | null,
+): SeriesWrite[] {
+  if (guess === null) return writes;
+  return writes.map((w) => {
+    if (w.op === "update" && w.id === seriesId && w.fields.title !== undefined) {
+      return { ...w, fields: { ...w.fields, ...guess } };
+    }
+    if (w.op === "insert" && w.row.rule !== null && !w.row.areaSetByUser) {
+      return { ...w, row: { ...w.row, ...guess } };
+    }
+    return w;
+  });
 }
 
 /**

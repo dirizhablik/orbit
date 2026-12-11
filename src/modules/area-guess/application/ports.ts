@@ -1,4 +1,5 @@
 import type { EventOrigin } from "@/modules/events/domain/stored-event";
+import type { CalendarSourceRepository } from "@/modules/integrations/application/ports";
 import type {
   LifeAreaRepository,
   PeopleRepository,
@@ -57,3 +58,9 @@ export interface GuessDeps {
   /** Told an event name and an error code, never a title. */
   warn: (event: string, fields: { code: string }) => void;
 }
+
+/** Guessing stored events: their import origins and calendars give each its default area. */
+export type GuessPassDeps = GuessDeps & {
+  events: GuessEventRepository;
+  sources: Pick<CalendarSourceRepository, "list">;
+};

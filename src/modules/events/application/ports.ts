@@ -1,3 +1,4 @@
+import type { GuessPassDeps } from "@/modules/area-guess/application/ports";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
 import type { EventId, Instant, LocalDate, UserId } from "@/modules/shared/domain";
@@ -57,3 +58,6 @@ export interface EditDeps {
   profiles: ProfileRepository;
   areas: LifeAreaRepository;
 }
+
+/** createEvent and updateEvent also guess the areas of events the user hasn't sorted. */
+export type GuessingEditDeps = EditDeps & GuessPassDeps;

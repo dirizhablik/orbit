@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GuessPassDeps } from "@/modules/area-guess/application/use-cases";
 import {
   createEvent,
   deleteEvent,
   undoEdit,
   updateEvent,
-  type EditDeps,
+  type GuessingEditDeps,
 } from "@/modules/events/application";
 import { occurrences } from "@/modules/events/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
@@ -110,7 +109,7 @@ const stored = (rows: Row[]) =>
 
 let integration: ReturnType<typeof makeIntegrationDeps>;
 let events: FakeEventRepository;
-let deps: EditDeps & GuessPassDeps;
+let deps: GuessingEditDeps;
 beforeEach(() => {
   integration = makeIntegrationDeps();
   events = integration.events;
@@ -657,6 +656,54 @@ describe("scopes", () => {
 
     await undoEdit(actor, undo, deps);
     expect(stored(events.rows)).toEqual(before);
+  });
+
+  describe("renaming a series Orbit sorted", () => {
+    const unsorted = { lifeAreaId: null, areaGuess: "none" as const, areaSetByUser: false };
+    const areasOf = (id: EventId | undefined) => {
+      const e = events.rows.find((r) => r.id === id)!;
+      return [e.title, e.lifeAreaId, e.areaGuess];
+    };
+    beforeEach(async () => {
+      const example = { title: "sync", lifeAreaId: AREA, alsoLifeAreaId: null, vector: [] };
+      await integration.examples.upsert(USER_ID, example);
+      events.rows = [series(unsorted), { ...retro(), ...unsorted }];
+    });
+
+    it("all: the series is guessed again, exceptions keep their areas, undo restores both", async () => {
+      const before = stored(events.rows);
+      const { undo } = await updateEvent(
+        actor,
+        { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "all" },
+        deps,
+      );
+      expect(areasOf(SERIES)).toEqual(["Sync", AREA, "confident"]);
+      expect(areasOf(EXCEPTION)).toEqual(["Sync", null, "none"]);
+
+      await undoEdit(actor, undo, deps);
+      expect(stored(events.rows)).toEqual(before);
+    });
+
+    it("following: the new series is guessed; the old one keeps its title and guess", async () => {
+      await updateEvent(
+        actor,
+        { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "following" },
+        deps,
+      );
+      const next = events.rows.find((e) => e.rule !== null && e.id !== SERIES);
+      expect(areasOf(next?.id)).toEqual(["Sync", AREA, "confident"]);
+      expect(areasOf(SERIES)).toEqual(["Standup", null, "none"]);
+    });
+
+    it("a series whose area the user set keeps it", async () => {
+      events.rows = [series(), retro()];
+      await updateEvent(
+        actor,
+        { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "all" },
+        deps,
+      );
+      expect(areasOf(SERIES)).toEqual(["Sync", AREA, null]);
+    });
   });
 
   it("a timing kind change with scope this is refused; with all it saves", async () => {

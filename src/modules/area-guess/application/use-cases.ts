@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { EventEditRepository } from "@/modules/events/application/ports";
 import { normalizeTitle } from "@/modules/insights/domain/track";
-import type { CalendarSourceRepository } from "@/modules/integrations/application/ports";
 import { requireActor, requireOwned, type Actor } from "@/modules/shared/application";
 import {
   DomainError,
@@ -12,7 +11,7 @@ import {
   type UserId,
 } from "@/modules/shared/domain";
 import { guessAreas, type AreaGuess } from "../domain";
-import type { AreaUpdate, GuessDeps, GuessEventRepository } from "./ports";
+import type { AreaUpdate, GuessDeps, GuessPassDeps } from "./ports";
 
 const BATCH = 100;
 const EXAMPLE_TITLE_MAX = 300; // area_examples.title's check
@@ -70,11 +69,6 @@ export async function guessForTitles(
     ]),
   );
 }
-
-export type GuessPassDeps = GuessDeps & {
-  events: GuessEventRepository;
-  sources: Pick<CalendarSourceRepository, "list">;
-};
 
 /**
  * Guesses the owner's events that have no stored guess yet (made before guessing existed, or whose
