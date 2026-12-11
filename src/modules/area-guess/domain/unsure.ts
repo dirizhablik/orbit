@@ -1,0 +1,53 @@
+import type { CalendarDay } from "@/modules/events/domain/calendar";
+import type { LifeArea } from "@/modules/life-areas/domain/life-area";
+import {
+  localMidnightInstant,
+  type EventId,
+  type LifeAreaId,
+  type LocalDate,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
+
+/** An event Orbit isn't sure about, asked on Today with its best guess (an "also" one too). */
+export type UnsureRow = {
+  eventId: EventId;
+  title: string;
+  guessAreaId: LifeAreaId;
+  guessAlsoId: LifeAreaId | null;
+};
+
+/**
+ * Today's "Which area?" rows: unsure events in `days` starting on or after `from` (local midnight in
+ * `zone`), a series once at its newest occurrence, newest first, at most 3. An event guessed into an
+ * archived (or no) area isn't asked, since that answer would be refused; an archived also guess is dropped.
+ */
+export function unsureRows(
+  days: readonly CalendarDay[],
+  areas: readonly LifeArea[],
+  from: LocalDate,
+  zone: TimeZoneId,
+): UnsureRow[] {
+  const active = new Set(areas.filter((a) => a.archivedAt === null).map((a) => a.id));
+  const since = Date.parse(localMidnightInstant(from, zone));
+  const newest = new Map<EventId, { at: number; row: UnsureRow }>();
+  for (const item of days.flatMap((d) => [...d.allDay, ...d.timed])) {
+    const { ref, timing, lifeAreaId, alsoLifeAreaId } = item;
+    if (item.areaGuess !== "unsure" || !ref || !lifeAreaId || !active.has(lifeAreaId)) continue;
+    if (timing.kind === "due") continue;
+    const at = Date.parse(
+      timing.kind === "timed" ? timing.start : localMidnightInstant(timing.startDate, zone),
+    );
+    // The editor answers an occurrence on its series.
+    const eventId = ref.kind === "event" ? ref.id : ref.seriesId;
+    if (at < since || (newest.get(eventId)?.at ?? -Infinity) >= at) continue;
+    const guessAlsoId = alsoLifeAreaId && active.has(alsoLifeAreaId) ? alsoLifeAreaId : null;
+    newest.set(eventId, {
+      at,
+      row: { eventId, title: item.title, guessAreaId: lifeAreaId, guessAlsoId },
+    });
+  }
+  return [...newest.values()]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 3)
+    .map((v) => v.row);
+}

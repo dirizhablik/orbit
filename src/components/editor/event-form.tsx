@@ -14,6 +14,7 @@ import {
   repeatPresets,
 } from "@/modules/events/domain";
 import { LocalDateSchema, type LifeAreaId } from "@/modules/shared/domain";
+import { answerNames } from "./area-answer";
 import { invalidFields, isMeetingLink, timingOf, withStart } from "./draft";
 import { useEditor } from "./editor-provider";
 import { RepeatDialog } from "./repeat-dialog";
@@ -70,11 +71,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           alsoLifeAreaId: activeName(item.alsoLifeAreaId) ? item.alsoLifeAreaId : null,
         }
       : null;
-  const guess =
-    guessed &&
-    [activeName(guessed.lifeAreaId), activeName(guessed.alsoLifeAreaId)]
-      .filter(Boolean)
-      .join(" and ");
+  const guess = guessed && answerNames(areas, [guessed.lifeAreaId, guessed.alsoLifeAreaId]);
   const ids = {
     title: `${id}title`,
     starts: `${id}starts`,

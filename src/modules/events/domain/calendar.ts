@@ -140,7 +140,8 @@ export function buildCalendar(input: {
           : { kind: "all_day", startDate: t.startDate, endDate: t.endDate },
       lifeAreaId: event.lifeAreaId,
       alsoLifeAreaId: event.alsoLifeAreaId,
-      areaGuess: event.areaGuess,
+      // Sorted by the user means no guess, whatever an older write left.
+      areaGuess: event.areaSetByUser ? null : event.areaGuess,
       origin: origin && { provider: origin.provider, calendarName: origin.calendarName },
       sourceColor: colorOf(origin),
       location: event.location,

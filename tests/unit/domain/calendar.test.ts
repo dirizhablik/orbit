@@ -282,6 +282,22 @@ describe("buildCalendar", () => {
     expect(day?.timed[0]?.lifeAreaId).toBe(gym.id);
   });
 
+  it("an event the user sorted carries no guess, even a stale one", () => {
+    const [day] = calendar({
+      events: [
+        timed("Set", "2026-11-04T15:00:00Z", "2026-11-04T16:00:00Z", {
+          areaGuess: "unsure",
+          areaSetByUser: true,
+        }),
+        timed("Guessed", "2026-11-04T17:00:00Z", "2026-11-04T18:00:00Z", { areaGuess: "unsure" }),
+      ],
+      from: "2026-11-04",
+      to: "2026-11-05",
+      zone: chicago,
+    });
+    expect(day?.timed.map((i) => i.areaGuess)).toEqual([null, "unsure"]);
+  });
+
   it("cancelled and done items are hidden", () => {
     const due = { kind: "date", date: date("2026-11-04"), timeZone: chicago } as const;
     const days = calendar({

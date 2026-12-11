@@ -1,13 +1,21 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { Suspense } from "react";
+import { SlippingList } from "@/components/calendar/slipping-list";
 import { TodayView } from "@/components/calendar/today-view";
+import { WhichArea } from "@/components/calendar/which-area";
+import { SideSkeleton } from "@/components/layout/skeleton";
+import type { TimeFormat } from "@/components/calendar/format";
 import { addDays, parseDayParam } from "@/modules/events/domain";
+import type { LifeArea } from "@/modules/life-areas/domain";
 import { syncWindowNotes } from "@/modules/integrations/domain";
 import {
   InstantSchema,
   LocalDateSchema,
   localDateAt,
+  type Instant,
   type LocalDate,
+  type TimeZoneId,
 } from "@/modules/shared/domain";
 import {
   loadBasicsContext,
@@ -16,8 +24,10 @@ import {
   loadProfileOrSignIn,
   loadSlipping,
   loadTaskList,
+  loadUnsure,
 } from "./data";
 import { toggleCheckoffAction } from "./areas/actions";
+import { answerAreaAction } from "./event-action";
 import { dismissNoticeAction, logSuggestionAction } from "./notice-action";
 
 const noticeActions = { dismiss: dismissNoticeAction, log: logSuggestionAction };
@@ -43,14 +53,12 @@ export default async function TodayPage({
   const { date: param } = await searchParams;
   const date = parseDayParam(typeof param === "string" ? param : undefined, today);
 
-  const [view, tasks, basics, dismissed, slipping] = await Promise.all([
+  const [view, tasks, basics, dismissed] = await Promise.all([
     loadCalendar({ from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) }, now),
     loadTaskList(now),
     loadBasicsContext({ from: date, to: addDays(date, 1) }),
     // Past days have no notices: no read.
     date < today ? [] : loadDismissedNotices(date),
-    // Slipping is about today only.
-    date === today ? loadSlipping() : null,
   ]);
   const dayOf = (d: LocalDate) =>
     view.days.find((v) => v.date === d) ?? { date: d, allDay: [], timed: [], due: [] };
@@ -73,7 +81,25 @@ export default async function TodayPage({
       timeFormat={profile.preferences.timeFormat}
       basics={basics}
       notices={{ dismissed, actions: noticeActions }}
-      slipping={slipping ? { rows: slipping.rows, actions: slippingActions } : undefined}
+      // About today only; they stream in after the timeline, so Today never waits on them.
+      side={
+        date === today && (
+          <>
+            <Suspense fallback={<SideSkeleton />}>
+              <Slipping
+                date={date}
+                now={now}
+                zone={zone}
+                timeFormat={profile.preferences.timeFormat}
+                areas={view.areas}
+              />
+            </Suspense>
+            <Suspense fallback={<SideSkeleton />}>
+              <WhichAreaRows areas={view.areas} />
+            </Suspense>
+          </>
+        )
+      }
       // The note is about the shown day, not the 15 days loaded for the Due list.
       windowNotes={
         view.googleConnected
@@ -82,4 +108,19 @@ export default async function TodayPage({
       }
     />
   );
+}
+
+async function Slipping(props: {
+  date: LocalDate;
+  now: Instant;
+  zone: TimeZoneId;
+  timeFormat: TimeFormat;
+  areas: readonly LifeArea[];
+}) {
+  const { rows } = await loadSlipping();
+  return <SlippingList rows={rows} actions={slippingActions} {...props} />;
+}
+
+async function WhichAreaRows({ areas }: { areas: readonly LifeArea[] }) {
+  return <WhichArea rows={await loadUnsure()} areas={areas} answer={answerAreaAction} />;
 }

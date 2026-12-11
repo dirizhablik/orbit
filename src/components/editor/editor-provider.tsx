@@ -64,6 +64,7 @@ import {
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import { readAddText, type TaskUndo } from "@/modules/tasks/domain";
+import { answerNames, sortedText } from "./area-answer";
 import {
   draftFrom,
   followStart,
@@ -543,15 +544,13 @@ export function EditorProvider({
         before: { ...e.before, ...answer },
       });
       const eventId = ref.kind === "event" ? ref.id : ref.seriesId;
-      const name = (id: LifeAreaId | null) => areas.find((a) => a.id === id)?.name;
-      const named = [name(answer.lifeAreaId), name(answer.alsoLifeAreaId)].filter(Boolean);
+      const named = answerNames(areas, [answer.lifeAreaId, answer.alsoLifeAreaId]);
       void actions
         .answerArea({ eventId, ...answer })
         .catch(() => ({ ok: false as const }))
         .then((result) => {
           if (!result.ok) editorValue.notify("Couldn't save");
-          else if (named.length > 0)
-            editorValue.notify(`Sorted: ${item.title} → ${named.join(" and ")}`);
+          else if (named) editorValue.notify(sortedText(item.title, named));
         });
     },
     reschedule(item, timing, text, forced) {
