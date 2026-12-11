@@ -99,8 +99,13 @@ export function createOpenAICompatibleModel(
             ],
           }),
           signal: controller.signal,
+          // A redirect could carry the Authorization header somewhere else.
+          redirect: "error",
         });
-        if (!res.ok) return fail(`ai.http_${res.status}`);
+        if (!res.ok) {
+          void res.body?.cancel();
+          return fail(`ai.http_${res.status}`);
+        }
         body = parseJson(await res.text());
       } catch {
         return fail(timedOut ? "ai.timeout" : "ai.network");

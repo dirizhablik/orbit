@@ -52,6 +52,7 @@ describe("PrivacyPanel: Use AI for Ask Orbit", () => {
     expect(saveAskOrbitAi).toHaveBeenCalledExactlyOnceWith(true);
     expect(aiSwitch()).toBeChecked();
     expect(screen.getByText(ON)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved"));
   });
 
   it("a failed save puts the switch back", async () => {
@@ -61,5 +62,30 @@ describe("PrivacyPanel: Use AI for Ask Orbit", () => {
     expect(saveAskOrbitAi).toHaveBeenLastCalledWith(false);
     await waitFor(() => expect(aiSwitch()).toBeChecked());
     expect(screen.getByText(ON)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't save. Try again.");
+  });
+
+  it("a save that throws puts the switch back too: off on screen must mean off", async () => {
+    saveAskOrbitAi.mockRejectedValueOnce(new Error("storage_failed"));
+    render(<PrivacyPanel ai={gemini} askOrbitAi />);
+    await userEvent.click(aiSwitch());
+    expect(saveAskOrbitAi).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(aiSwitch()).toBeChecked());
+    expect(screen.getByText(ON)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't save. Try again.");
+  });
+
+  it("only the newest save sets the switch: a late failure doesn't undo a later success", async () => {
+    let failFirst!: (v: { ok: boolean }) => void;
+    saveAskOrbitAi
+      .mockImplementationOnce(() => new Promise((resolve) => (failFirst = resolve)))
+      .mockResolvedValueOnce({ ok: true });
+    render(<PrivacyPanel ai={gemini} askOrbitAi={false} />);
+    await userEvent.click(aiSwitch()); // on, pending
+    await userEvent.click(aiSwitch()); // off, saved
+    failFirst({ ok: false });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved"));
+    expect(aiSwitch()).not.toBeChecked();
+    expect(screen.getByText(OFF)).toBeInTheDocument();
   });
 });

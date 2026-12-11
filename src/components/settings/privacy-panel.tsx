@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { confirmDeleteAccount, saveAskOrbitAi } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
@@ -50,11 +50,26 @@ export function PrivacyPanel({
 }) {
   const [typed, setTyped] = useState("");
   const [aiOn, setAiOn] = useState(askOrbitAi);
+  const [notice, setNotice] = useState("");
   const on = ai !== null && aiOn;
+  // The last choice the server took, and the newest save: only its answer sets the switch.
+  const saved = useRef(askOrbitAi);
+  const latest = useRef(0);
 
   async function toggle(next: boolean) {
     setAiOn(next);
-    if (!(await saveAskOrbitAi(next)).ok) setAiOn(!next);
+    const id = ++latest.current;
+    let ok = false;
+    try {
+      ok = (await saveAskOrbitAi(next)).ok;
+    } catch {
+      // A thrown save (storage, sign-in, network) is a failed save, not a silent success.
+    }
+    if (ok) saved.current = next;
+    if (id !== latest.current) return;
+    // Never show a choice the server didn't take: "off" on screen must mean off.
+    if (!ok) setAiOn(saved.current);
+    setNotice(ok ? "Saved" : "Couldn't save. Try again.");
   }
 
   return (
@@ -110,6 +125,9 @@ export function PrivacyPanel({
           </form>
         </Row>
       </div>
+      <p role="status" className="mt-2 text-sm text-muted-foreground">
+        {notice}
+      </p>
     </section>
   );
 }

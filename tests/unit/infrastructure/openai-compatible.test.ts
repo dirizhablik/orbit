@@ -143,11 +143,13 @@ describe("OpenAI-compatible language model", () => {
 
   it("sends only the question, date, weekday, time, zone and area names", async () => {
     const { model, calls } = setup(reply(JSON.stringify(valid)), reply(JSON.stringify(valid)));
-    // What the rest of Orbit knows but must never reach the provider.
+    // A caller that leaks extra data into the context (a seeded event's title, a person's name)
+    // must still send only the allowed fields: the adapter picks them, it doesn't spread.
     const seededTitle = "Dentist with Priya";
     const personName = "Priya";
+    const leaky = { ...context, events: [{ title: seededTitle }], people: [personName] };
 
-    await model.parseRequest("What should I do tonight?", context);
+    await model.parseRequest("What should I do tonight?", leaky);
     await model.parseRequest("Plan my day", {
       ...context,
       today: "2027-03-28" as LocalDate,
@@ -202,6 +204,8 @@ describe("OpenAI-compatible language model", () => {
     expect(JSON.stringify(others)).not.toContain(KEY);
     expect(url).not.toContain(KEY);
     expect(String(init.body)).not.toContain(KEY);
+    // A redirect could carry the header elsewhere, so redirects fail instead of being followed.
+    expect(init.redirect).toBe("error");
   });
 
   it("reports codes only: never the question, the reply or the key", async () => {
