@@ -9,6 +9,7 @@
   },
   "packageManager": "pnpm@10.32.1",
   "scripts": {
+    "postinstall": "node scripts/fetch-embedder-model.mjs",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
@@ -30,6 +31,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "class-variance-authority": "^0.7.1",

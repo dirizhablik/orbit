@@ -10,6 +10,7 @@ export type DomainErrorCode =
   | "forbidden"
   | "conflict"
   | "storage_failed"
+  | "unavailable"
   | "internal";
 
 export class DomainError extends Error {
