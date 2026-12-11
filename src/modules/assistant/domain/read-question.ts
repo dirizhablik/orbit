@@ -24,8 +24,8 @@ const INTENTS: [Intent, RegExp][] = [
 ];
 const MOODS: [Mood, RegExp][] = [
   ["low", /not (?:really )?feeling|\b(?:tired|meh|lazy|low|exhausted)\b/i],
-  ["social", /\b(?:social|friends|people|club)\b|go out/i],
-  ["focus", /\b(?:study|focus|productive)\b/i],
+  ["social", /\b(?:social\w*|friends?|people|club\w*)\b|\bgo out\b/i],
+  ["focus", /\b(?:stud(?:y|ying|ies)|focus\w*|productiv\w*)\b/i],
 ];
 const moodOf = (q: string): Mood => MOODS.find(([, re]) => re.test(q))?.[0] ?? "any";
 

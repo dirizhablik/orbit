@@ -78,7 +78,16 @@ describe("readQuestion", () => {
     expect(read("what should I do with my free time, I want to study")?.mood).toBe("focus");
   });
 
-  it("returns null for a plan in the past", () => {
+  it("keeps word endings and whole-word phrases", () => {
+    const q = (t: string) => read(`I have free time, ${t}`)?.mood;
+    expect(q("I'm studying")).toBe("focus");
+    expect(q("feeling focused")).toBe("focus");
+    expect(q("I want clubbing")).toBe("social");
+    expect(q("let me go out")).toBe("social");
+    expect(q("let me go outside")).toBe("any");
+  });
+
+  it("returns null when no intent matches, even with a day word", () => {
     expect(read("plan yesterday")).toBeNull();
   });
 
