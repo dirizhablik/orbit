@@ -43,6 +43,7 @@ import {
   getBasicsContext,
   getPlaces,
   getRoutine,
+  routineSuggestions,
   notePlaces,
   runLookups,
 } from "@/modules/basics/application";
@@ -236,6 +237,12 @@ export async function loadPlaces() {
   );
   const { places, walks } = await getPlaces(await getActor(), await deps());
   return { places, walks, pairs: pairsInUse(view.days, places) };
+}
+
+/** "Orbit noticed": the meal times the student keeps moving to, for Settings and Today. */
+export async function loadRoutineSuggestions() {
+  const [actor, d] = [await getActor(), await deps()];
+  return routineSuggestions(actor, InstantSchema.parse(new Date().toISOString()), d);
 }
 
 /** Routine, places, walks and the overrides on `[from, to)`, for Today and Week's live basics. */

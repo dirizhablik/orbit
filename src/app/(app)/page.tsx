@@ -21,6 +21,7 @@ import {
   loadBasicsContext,
   loadCalendar,
   loadDismissedNotices,
+  loadRoutineSuggestions,
   loadProfileOrSignIn,
   loadSlipping,
   loadTaskList,
@@ -28,9 +29,14 @@ import {
 } from "./data";
 import { toggleCheckoffAction } from "./areas/actions";
 import { answerAreaAction } from "./event-action";
+import { answerRoutineSuggestionAction } from "./settings/routine-action";
 import { dismissNoticeAction, logSuggestionAction } from "./notice-action";
 
-const noticeActions = { dismiss: dismissNoticeAction, log: logSuggestionAction };
+const noticeActions = {
+  dismiss: dismissNoticeAction,
+  log: logSuggestionAction,
+  answerRoutine: answerRoutineSuggestionAction,
+};
 const slippingActions = { ...noticeActions, checkoff: toggleCheckoffAction };
 
 export const metadata: Metadata = { title: "Today" };
@@ -53,12 +59,13 @@ export default async function TodayPage({
   const { date: param } = await searchParams;
   const date = parseDayParam(typeof param === "string" ? param : undefined, today);
 
-  const [view, tasks, basics, dismissed] = await Promise.all([
+  const [view, tasks, basics, dismissed, routineSuggestions] = await Promise.all([
     loadCalendar({ from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) }, now),
     loadTaskList(now),
     loadBasicsContext({ from: date, to: addDays(date, 1) }),
     // Past days have no notices: no read.
     date < today ? [] : loadDismissedNotices(date),
+    date === today ? loadRoutineSuggestions() : [],
   ]);
   const dayOf = (d: LocalDate) =>
     view.days.find((v) => v.date === d) ?? { date: d, allDay: [], timed: [], due: [] };
@@ -80,7 +87,7 @@ export default async function TodayPage({
       zone={zone}
       timeFormat={profile.preferences.timeFormat}
       basics={basics}
-      notices={{ dismissed, actions: noticeActions }}
+      notices={{ dismissed, routineSuggestions, actions: noticeActions }}
       // About today only; they stream in after the timeline, so Today never waits on them.
       side={
         date === today && (

@@ -9,7 +9,11 @@ vi.mock("next/navigation", () => ({
 
 import { TodayView } from "@/components/calendar/today-view";
 import { EditorProvider } from "@/components/editor/editor-provider";
-import { DEFAULT_ROUTINE, type BasicsContext } from "@/modules/basics/domain";
+import {
+  DEFAULT_ROUTINE,
+  type BasicsContext,
+  type RoutineSuggestion,
+} from "@/modules/basics/domain";
 import { addDays, type CalendarItem } from "@/modules/events/domain";
 import {
   canonicalInstant,
@@ -94,13 +98,20 @@ function fakeActions() {
   };
 }
 
-function renderToday(items: CalendarItem[], basics = ctx(), dismissed: string[] = []) {
+function renderToday(
+  items: CalendarItem[],
+  basics = ctx(),
+  dismissed: string[] = [],
+  routineSuggestions: RoutineSuggestion[] = [],
+) {
   const actions = fakeActions();
   const notices = {
     dismissed,
+    routineSuggestions,
     actions: {
       dismiss: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
       log: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+      answerRoutine: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
     },
   };
   render(
@@ -158,6 +169,25 @@ describe("From Orbit on Today", () => {
     expect(within(from).getByText("Rehearsal runs through 6:30pm.")).toBeInTheDocument();
     fireEvent.click(within(from).getByRole("button", { name: "Previous message" }));
     expect(within(from).getByText("There's no time for lunch today")).toBeInTheDocument();
+  });
+
+  it("a routine suggestion says it once; Make it usual answers accepted, Not now answers dismissed", () => {
+    const suggestion = { id: "routine:lunch:810", meal: "lunch" as const, minute: 810 };
+    const { answerRoutine } = renderToday([], ctx(), [], [suggestion]);
+    expect(
+      within(panel()).getByText("You eat lunch around 1:30pm. Make that your usual?"),
+    ).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Make it usual" }));
+    expect(answerRoutine).toHaveBeenCalledWith({ meal: "lunch", minute: 810, accept: true });
+    expect(screen.queryByRole("region", { name: "From Orbit" })).toBeNull();
+  });
+
+  it("Not now on a routine suggestion hides it for good", () => {
+    const suggestion = { id: "routine:lunch:810", meal: "lunch" as const, minute: 810 };
+    const { answerRoutine, dismiss } = renderToday([], ctx(), [], [suggestion]);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Not now" }));
+    expect(answerRoutine).toHaveBeenCalledWith({ meal: "lunch", minute: 810, accept: false });
+    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it("sits above Not scheduled yet", () => {

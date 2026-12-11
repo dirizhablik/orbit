@@ -15,6 +15,7 @@ import {
   loadPlaces,
   loadProfile,
   loadRoutine,
+  loadRoutineSuggestions,
 } from "../../data";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -40,7 +41,20 @@ export default async function SettingsSectionPage({
 
   await connection(); // auth reads the clock
   if (section === "privacy") return <PrivacyPanel {...await loadAskOrbitAi()} />;
-  if (section === "routine") return <RoutineForm routine={await loadRoutine()} />;
+  if (section === "routine") {
+    const [routine, suggestions, profile] = await Promise.all([
+      loadRoutine(),
+      loadRoutineSuggestions(),
+      loadProfile(),
+    ]);
+    return (
+      <RoutineForm
+        routine={routine}
+        suggestions={suggestions}
+        timeFormat={profile.preferences.timeFormat}
+      />
+    );
+  }
   if (section === "places") return <PlacesPanel {...await loadPlaces()} />;
   if (section === "connections") {
     const [{ error, picked }, connections, areas] = await Promise.all([

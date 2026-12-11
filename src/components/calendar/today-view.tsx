@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import type { BasicsContext } from "@/modules/basics/domain";
+import type { BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
 import { dayStats, minuteOfDay, timelineStart, type CalendarDay } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
@@ -78,7 +78,11 @@ export function TodayView({
   /** loadBasicsContext for the shown day; without it, no basics are drawn. */
   basics?: BasicsContext;
   /** The day's dismissed notice ids and the actions a notice tap calls; without it, no From Orbit. */
-  notices?: { dismissed: readonly string[]; actions: NoticeActions };
+  notices?: {
+    dismissed: readonly string[];
+    routineSuggestions?: readonly RoutineSuggestion[];
+    actions: NoticeActions;
+  };
   /** Sections streamed in after the timeline (Slipping, Which area?), last in the side column. */
   side?: ReactNode;
 }) {
@@ -156,6 +160,7 @@ export function TodayView({
                 context={basicsContext}
                 areas={areas}
                 dismissed={notices.dismissed}
+                routineSuggestions={notices.routineSuggestions}
                 actions={notices.actions}
               />
             )}

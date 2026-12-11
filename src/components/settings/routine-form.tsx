@@ -1,8 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { saveRoutineAction } from "@/app/(app)/settings/routine-action";
-import type { Routine } from "@/modules/basics/domain";
+import {
+  answerRoutineSuggestionAction,
+  saveRoutineAction,
+} from "@/app/(app)/settings/routine-action";
+import type { Routine, RoutineSuggestion } from "@/modules/basics/domain";
+import { clockOfMinute, type TimeFormat } from "@/modules/shared/domain/time-text";
 
 const hhmm = (m: number) =>
   `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -34,8 +38,18 @@ function Row({
 const timeInput =
   "h-8 rounded-md border bg-card px-2.5 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-export function RoutineForm({ routine }: { routine: Routine }) {
+export function RoutineForm({
+  routine,
+  suggestions = [],
+  timeFormat = "12h",
+}: {
+  routine: Routine;
+  /** "Orbit noticed": meals the student keeps moving to about the same time. */
+  suggestions?: readonly RoutineSuggestion[];
+  timeFormat?: TimeFormat;
+}) {
   const [value, setValue] = useState(routine);
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
   // The last routine the server took, and the newest save: only its answer sets the fields.
   const saved = useRef(routine);
@@ -50,6 +64,23 @@ export function RoutineForm({ routine }: { routine: Routine }) {
     if (!result.ok) setValue(saved.current); // a failed save leaves nothing unsaved on screen
     setNotice(result.ok ? "Saved" : "Check your entries and try again.");
   }
+
+  async function answer(s: RoutineSuggestion, accept: boolean) {
+    const result = await answerRoutineSuggestionAction({
+      meal: s.meal,
+      minute: s.minute,
+      accept,
+    });
+    if (!result.ok) return setNotice("Check your entries and try again.");
+    setAnswered((prev) => new Set(prev).add(s.id));
+    if (accept) {
+      const next = { ...saved.current, meals: { ...saved.current.meals, [s.meal]: s.minute } };
+      saved.current = next;
+      setValue((v) => ({ ...v, meals: { ...v.meals, [s.meal]: s.minute } }));
+      setNotice("Saved");
+    }
+  }
+  const noticed = suggestions.filter((s) => !answered.has(s.id));
 
   const time = (label: string, minute: number, set: (m: number) => Routine) => (
     <input
@@ -74,6 +105,36 @@ export function RoutineForm({ routine }: { routine: Routine }) {
         Orbit plans meals, walks and sleep around your calendar from these. Change anything and the
         rest of the week re-plans.
       </p>
+      {noticed.length > 0 && (
+        <>
+          <h3 className="mb-2 text-sm font-medium">Orbit noticed</h3>
+          <div className="mb-4 rounded-xl border bg-card">
+            {noticed.map((s) => (
+              <Row
+                key={s.id}
+                label={`You eat ${s.meal} around ${clockOfMinute(s.minute, timeFormat)}. Make that your usual?`}
+              >
+                <span className="flex gap-2">
+                  <button
+                    type="button"
+                    className="rounded-md border border-foreground bg-foreground px-2.5 py-1 text-[13px] font-medium text-background"
+                    onClick={() => void answer(s, true)}
+                  >
+                    Make it usual
+                  </button>
+                  <button
+                    type="button"
+                    className="text-sm font-medium underline underline-offset-3"
+                    onClick={() => void answer(s, false)}
+                  >
+                    Not now
+                  </button>
+                </span>
+              </Row>
+            ))}
+          </div>
+        </>
+      )}
       <h3 className="mb-2 text-sm font-medium">Meals</h3>
       <div className="mb-4 rounded-xl border bg-card">
         {meal("breakfast", "Breakfast")}

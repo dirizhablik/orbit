@@ -14,6 +14,7 @@ export const SuggestionKindSchema = z.enum([
   "habit_slot",
   "habit_track",
   "ask",
+  "routine",
 ]);
 
 /** One `suggestion_log` row: no title, place or notice text, ever. */
