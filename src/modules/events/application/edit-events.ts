@@ -96,18 +96,6 @@ export async function updateEvent(
   if (found) {
     await checkArea(owner.userId, patch.lifeAreaId, deps);
     const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
-    if (rule === null && !wide) {
-      return editSeries(
-        owner,
-        found,
-        (s) => planStopSeries({ ...s, fields, newId: deps.events.newId() }),
-        deps,
-      );
-    }
-    if (!wide) throw invalid("A new rule applies to following or all events");
-    if (rule === null) throw invalid("Does not repeat applies to this event only");
-    const change = { kind: "update", fields } as const;
-    const newId = () => deps.events.newId();
     const { series } = found;
     // A renamed series is guessed again unless the user set its area (exceptions keep theirs).
     const guess =
@@ -117,6 +105,20 @@ export async function updateEvent(
       !series.areaSetByUser
         ? await guessed(owner.userId, { id: series.id, title: fields.title }, deps)
         : null;
+    if (rule === null && !wide) {
+      // The stop's fields land only on the one-off it leaves (exceptions go, the series just ends).
+      const stopFields = { ...fields, ...guess };
+      return editSeries(
+        owner,
+        found,
+        (s) => planStopSeries({ ...s, fields: stopFields, newId: deps.events.newId() }),
+        deps,
+      );
+    }
+    if (!wide) throw invalid("A new rule applies to following or all events");
+    if (rule === null) throw invalid("Does not repeat applies to this event only");
+    const change = { kind: "update", fields } as const;
+    const newId = () => deps.events.newId();
     return editSeries(
       owner,
       found,

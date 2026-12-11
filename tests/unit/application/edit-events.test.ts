@@ -1043,6 +1043,30 @@ describe("repeats", () => {
     expect(stored(events.rows)).toEqual(before);
   });
 
+  it.each([
+    ["past the first occurrence (a new one-off)", () => OCT_12],
+    ["on the first occurrence (the series row)", () => OCT_5],
+  ])("Does not repeat with a new title guesses the one-off it leaves, %s", async (_l, at) => {
+    const example = { title: "last", lifeAreaId: AREA, alsoLifeAreaId: null, vector: [] };
+    await integration.examples.upsert(USER_ID, example);
+    const stale = { lifeAreaId: null, areaGuess: "unsure" as const, areaSetByUser: false };
+    events.rows = [series(stale), retro()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(at()), patch: { title: "Last", rule: null } },
+      deps,
+    );
+    const oneOffRow = events.rows.find((e) => e.title === "Last" && e.rule === null)!;
+    expect([oneOffRow.lifeAreaId, oneOffRow.areaGuess, oneOffRow.areaSetByUser]).toEqual([
+      AREA,
+      "confident",
+      false,
+    ]);
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
   it("a rule change on an occurrence needs following or all", async () => {
     events.rows = [series(), retro()];
     const before = stored(events.rows);
