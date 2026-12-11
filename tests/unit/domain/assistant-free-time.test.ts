@@ -86,6 +86,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   timeFormat: "12h",
   days: [],
   busy: [],
+  pastBusy: [],
   basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] },
   tasks: [],
   slipping: [],
@@ -93,6 +94,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   habits: [],
   areas: [],
   me: { lead: "Nothing on your calendar this week yet.", bars: [], goals: [] },
+  activityAreaId: null,
   ...over,
 });
 

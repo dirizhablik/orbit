@@ -1,10 +1,9 @@
 import type { BasicsContext } from "@/modules/basics/domain";
-import type { CalendarDay } from "@/modules/events/domain";
+import type { CalendarDay, EventRef } from "@/modules/events/domain";
 import type { Habit } from "@/modules/habits/domain";
 import type { MeSummary, SlippingRow } from "@/modules/insights/domain";
 import type { LifeArea, Person } from "@/modules/life-areas/domain";
 import type {
-  EventId,
   Instant,
   InstantRange,
   LifeAreaId,
@@ -29,8 +28,14 @@ export type NewEvent = {
 export type AssistantAction = { label: string; detail?: string } & (
   | { kind: "add_event"; event: NewEvent }
   | { kind: "add_events"; events: NewEvent[] }
-  | { kind: "edit_event"; eventId: EventId; start: Instant; end: Instant }
-  | { kind: "cancel_event"; eventId: EventId }
+  /** `target` is the calendar item's ref, so a single occurrence of a series can be edited. */
+  | { kind: "edit_event"; target: EventRef; start: Instant; end: Instant }
+  /** "Skip it" for an event made in Orbit: cancels it and adds the follow-up Inbox task, one Undo. */
+  | {
+      kind: "cancel_event";
+      target: EventRef;
+      followUp: { title: string; lifeAreaId: LifeAreaId | null };
+    }
   /**
    * Gives an open task its block (scheduleTaskAction), so the task leaves the Inbox instead of
    * being copied into a second, unlinked event. `end` and `lifeAreaId` are for the preview only;
@@ -77,6 +82,8 @@ export type AssistantContext = {
   days: CalendarDay[];
   /** What a slot must not land on over `days`: busy events, placed meals and walks. */
   busy: InstantRange[];
+  /** The same as `busy`, over the 42 local days before today (fit_new's last 6 weeks). */
+  pastBusy: InstantRange[];
   /** Routine, places, walks and meal overrides over `days` (basicsOfDay, slotEndMinute). */
   basics: BasicsContext;
   /** Every open task, Orbit and Canvas, with due and estimate; the Inbox is those that needsTime. */
@@ -90,4 +97,6 @@ export type AssistantContext = {
   areas: LifeArea[];
   /** This week from Me (meSummary): the lead, hours per area and habit goals. */
   me: Pick<MeSummary, "lead" | "bars" | "goals">;
+  /** The area `guessAreas` gives `request.activity` (fit_new's habit); null without one. */
+  activityAreaId: LifeAreaId | null;
 };
