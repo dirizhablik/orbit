@@ -22,6 +22,18 @@ export type NewEvent = {
 };
 
 /**
+ * An open task's block to book. `end` and `lifeAreaId` are for the preview only; the server sets
+ * the block's length from the task's estimate.
+ */
+export type TaskBooking = {
+  taskId: TaskId;
+  title: string;
+  start: Instant;
+  end: Instant;
+  lifeAreaId: LifeAreaId | null;
+};
+
+/**
  * One tap in an answer: a preview the sheet applies through the existing editor actions, with Undo.
  * `detail` is the optional "why" under it (a free-time idea's reason).
  */
@@ -38,17 +50,11 @@ export type AssistantAction = { label: string; detail?: string } & (
     }
   /**
    * Gives an open task its block (scheduleTaskAction), so the task leaves the Inbox instead of
-   * being copied into a second, unlinked event. `end` and `lifeAreaId` are for the preview only;
-   * the server sets the block's length from the task's estimate.
+   * being copied into a second, unlinked event.
    */
-  | {
-      kind: "schedule_task";
-      taskId: TaskId;
-      title: string;
-      start: Instant;
-      end: Instant;
-      lifeAreaId: LifeAreaId | null;
-    }
+  | ({ kind: "schedule_task" } & TaskBooking)
+  /** "Add all": books every task's block at once, one Undo. */
+  | { kind: "schedule_tasks"; tasks: TaskBooking[] }
   | { kind: "add_task"; title: string; lifeAreaId: LifeAreaId | null }
   | { kind: "create_habit"; title: string; lifeAreaId: LifeAreaId; timesPerWeek: number }
   | { kind: "open"; href: "/me" }

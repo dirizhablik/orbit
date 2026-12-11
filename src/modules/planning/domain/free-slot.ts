@@ -66,8 +66,19 @@ export function findSlotOnDay(input: {
   now: Instant;
   zone: TimeZoneId;
   endMinute?: number;
+  /** Where the day's half-hour grid starts; defaults to the window's 9am. */
+  startMinute?: number;
 }): Instant | null {
-  const { busy, minutes, date, fromMinute, now, zone, endMinute = SLOT_WINDOW.endMinute } = input;
+  const {
+    busy,
+    minutes,
+    date,
+    fromMinute,
+    now,
+    zone,
+    endMinute = SLOT_WINDOW.endMinute,
+    startMinute = SLOT_WINDOW.startMinute,
+  } = input;
   const nowMs = Date.parse(now);
   const step = SLOT_WINDOW.stepMinutes * MINUTE_MS;
   const earliestWall =
@@ -75,11 +86,7 @@ export function findSlotOnDay(input: {
       ? Math.ceil((nowMs + zoneOffsetMs(nowMs, zone)) / step) * step
       : -Infinity;
   const [y = 0, mo = 0, d = 0] = date.split("-").map(Number);
-  for (
-    let minute = SLOT_WINDOW.startMinute;
-    minute + minutes <= endMinute;
-    minute += SLOT_WINDOW.stepMinutes
-  ) {
+  for (let minute = startMinute; minute + minutes <= endMinute; minute += SLOT_WINDOW.stepMinutes) {
     if (minute < fromMinute) continue;
     const wall = utcMs(y, mo, d, 0, 0, 0) + minute * MINUTE_MS;
     if (wall < earliestWall) continue;

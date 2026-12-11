@@ -7,3 +7,4 @@ export * from "./week-recap";
 export * from "./event-ref";
 export * from "./should-i";
 export * from "./fit-new";
+export * from "./plan-day";
