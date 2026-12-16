@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
@@ -106,6 +107,7 @@ describe("account export of autopilot data", () => {
         people: new SupabasePeopleRepository(db),
         checklist: new SupabaseChecklistRepository(db),
         hidden: new SupabaseHiddenSuggestionRepository(db),
+        examples: new SupabaseAreaExampleRepository(db),
         connections: new SupabaseConnectionRepository(a.user.client),
         sources: new SupabaseCalendarSourceRepository(a.user.client),
         items: new SupabaseSyncedItemRepository(a.user.client),
@@ -178,10 +180,16 @@ describe("account export and deletion of areas data", () => {
       at,
     );
     await new SupabaseHiddenSuggestionRepository(user.client).add(userId, `${label}-key`);
-    return { user, userId, habit };
+    await new SupabaseAreaExampleRepository(user.client).upsert(userId, {
+      title: `${label} example`,
+      lifeAreaId: area.id,
+      alsoLifeAreaId: null,
+      vector: Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0)),
+    });
+    return { user, userId, habit, areaId: area.id };
   }
 
-  it("holds the five new collections for the user only; deletion leaves none of them", async () => {
+  it("holds the six new collections for the user only; deletion leaves none of them", async () => {
     const [a] = [await seedAreas("six-a"), await seedAreas("six-b")];
     // The admin client bypasses RLS: the export must filter by owner itself.
     const db = adminClient();
@@ -196,6 +204,7 @@ describe("account export and deletion of areas data", () => {
         people: new SupabasePeopleRepository(db),
         checklist: new SupabaseChecklistRepository(db),
         hidden: new SupabaseHiddenSuggestionRepository(db),
+        examples: new SupabaseAreaExampleRepository(db),
         connections: new SupabaseConnectionRepository(a.user.client),
         sources: new SupabaseCalendarSourceRepository(a.user.client),
         items: new SupabaseSyncedItemRepository(a.user.client),
@@ -212,7 +221,11 @@ describe("account export and deletion of areas data", () => {
     expect(result.people).toMatchObject([{ name: "six-a person", everyDays: 14 }]);
     expect(result.checklistItems).toMatchObject([{ text: "six-a item", done: false }]);
     expect(result.hiddenSuggestions).toMatchObject([{ key: "six-a-key" }]);
+    expect(result.areaExamples).toEqual([
+      { title: "six-a example", lifeAreaId: a.areaId, alsoLifeAreaId: null },
+    ]);
     expect(JSON.stringify(result)).not.toContain("six-b");
+    expect(JSON.stringify(result.areaExamples)).not.toContain("vector");
 
     await new SupabaseAccountDeleter().deleteUser(a.userId);
     const tables = [
@@ -221,6 +234,7 @@ describe("account export and deletion of areas data", () => {
       "people",
       "checklist_items",
       "hidden_suggestions",
+      "area_examples",
     ] as const;
     for (const table of tables) {
       const { count, error } = await db

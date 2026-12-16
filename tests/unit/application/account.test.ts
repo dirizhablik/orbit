@@ -23,6 +23,7 @@ const areaDeps = () => ({
   habits: new FakeHabitRepository(),
   people: new FakePeopleRepository(),
   checklist: new FakeChecklistRepository(),
+  examples: { list: async () => [], upsert: async () => {}, listAll: async () => [] },
   hidden: { list: async () => [], add: async () => {}, listAll: async () => [] },
 });
 

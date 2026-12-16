@@ -101,6 +101,26 @@ an area page and `/me`. This week's events sit at fixed times from Monday 00:00 
 skips only while the week is under 2 hours old. A slot on a later day is checked through the
 service role, and Undo goes at once, before its toast hides.
 
+Stage 6b (Ask Orbit and areas that learn) adds suites at every level. Unit: the guess order and its
+thresholds (`area-guess.test.ts`, domain and application), Ask Orbit's request reader and planners
+(`assistant-read.test.ts`, `assistant-free-time.test.ts`, `assistant-plan-day.test.ts`,
+`assistant-decide.test.ts`), the ask use cases and action with fakes (`ask.test.ts`,
+`ask-action.test.ts`; the AI request body is asserted to hold only the question, date, time, zone
+and area names) and the account export with `areaExamples` (`account.test.ts`). Component: "Which
+area?", the event editor's unsure banner and "Also counts for", the Ask Orbit sheet and the routine
+suggestions. Integration: `area_examples` and the new event columns' RLS (`ask-orbit-rls.test.ts`),
+the example repository (`area-example-repository.test.ts`), the local embedder
+(`local-embedder.test.ts`) and the export holding `areaExamples` for the user only, without the
+vectors, with deletion leaving none (`account.test.ts`). End-to-end (`ask-orbit.spec.ts`, desktop
+and Pixel 7, browser in Tokyo, profile in New York, AI not configured): an area set by hand is
+learned and a new event with the same title lands there; an unsure event asks under "Which area?"
+on Today and "Other" moves its hours to the chosen area's page; the event editor shows "Orbit isn't
+sure." and the guess answers it; "Plan my day tomorrow" previews the Inbox tasks, "Add all" books
+them and Undo takes them back; "Can I go to the party saturday?" answers from seeded events with
+"Go from 9pm to ..."; and Today streams Slipping and "Which area?", navigation away and back
+works, and axe finds nothing on Today or the open Ask Orbit sheet. Plan my day asks for tomorrow so
+the answer doesn't depend on how late the run is. No E2E calls a real AI.
+
 ## Commands
 
 | Command                 | What it does                                           |

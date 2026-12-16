@@ -5,6 +5,7 @@ import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository"
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseChecklistRepository } from "@/infrastructure/db/checklist-repository";
 import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
+import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
 import { SupabaseHiddenSuggestionRepository } from "@/infrastructure/db/hidden-suggestion-repository";
 import { SupabasePeopleRepository } from "@/infrastructure/db/people-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
@@ -434,6 +435,7 @@ describe("integration repositories", () => {
         people: new SupabasePeopleRepository(ctx.user.client),
         checklist: new SupabaseChecklistRepository(ctx.user.client),
         hidden: new SupabaseHiddenSuggestionRepository(ctx.user.client),
+        examples: new SupabaseAreaExampleRepository(ctx.user.client),
         connections: ctx.connections,
         sources: ctx.sources,
         items: ctx.items,
