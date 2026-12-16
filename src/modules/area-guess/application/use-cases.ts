@@ -45,19 +45,20 @@ export async function guessForTitles<Id extends string = EventId>(
 
   const titleVectors = new Map<string, number[]>();
   const areaVectors = new Map<LifeAreaId, number[]>();
+  let embedFailed = false;
   if (titles.length > 0) {
     try {
       const vectors = await deps.embedder.embed([...titles, ...areas.map((a) => a.name)]);
       titles.forEach((t, i) => titleVectors.set(t, vectors[i]!));
       areas.forEach((a, i) => areaVectors.set(a.id, vectors[titles.length + i]!));
     } catch (error) {
+      embedFailed = true;
       deps.warn("area_guess.embedder_unavailable", { code: codeOf(error) });
     }
   }
   return new Map(
-    items.map((item) => [
-      item.id,
-      guessAreas({
+    items.map((item) => {
+      const guess = guessAreas({
         title: item.title,
         titleVector: titleVectors.get(item.title) ?? null,
         defaultLifeAreaId: item.defaultLifeAreaId,
@@ -65,8 +66,15 @@ export async function guessForTitles<Id extends string = EventId>(
         areaVectors,
         examples,
         people,
-      }),
-    ]),
+      });
+      // Only meaning was left to try: leave it unguessed so backfill retries once the model works.
+      return [
+        item.id,
+        embedFailed && guess.guess === "none" && !known.has(normalizeTitle(item.title))
+          ? { ...guess, guess: null }
+          : guess,
+      ];
+    }),
   );
 }
 
@@ -122,10 +130,16 @@ export async function answerArea(
     areaGuess: null,
     areaSetByUser: true,
   });
-  return {
-    updated:
-      1 + (await learnArea(userId, { title: event.title, lifeAreaId, alsoLifeAreaId }, deps)),
-  };
+  // The answer is saved; learning from it never turns that into a failure.
+  try {
+    return {
+      updated:
+        1 + (await learnArea(userId, { title: event.title, lifeAreaId, alsoLifeAreaId }, deps)),
+    };
+  } catch (error) {
+    deps.warn("area_guess.learn_failed", { code: codeOf(error) });
+    return { updated: 1 };
+  }
 }
 
 /**

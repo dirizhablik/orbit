@@ -155,6 +155,24 @@ describe("guessForTitles", () => {
     });
   });
 
+  it("with the embedder down, a title only meaning could sort stays unguessed, so backfill retries it", async () => {
+    deps.embedder.down = true;
+    const id = deps.events.newId();
+    const guesses = await guessForTitles(
+      USER_ID,
+      [{ id, title: "zqx plover", defaultLifeAreaId: null }],
+      deps,
+    );
+    expect(guesses.get(id)).toEqual({ lifeAreaId: null, alsoLifeAreaId: null, guess: null });
+    deps.embedder.down = false;
+    const again = await guessForTitles(
+      USER_ID,
+      [{ id, title: "zqx plover", defaultLifeAreaId: null }],
+      deps,
+    );
+    expect(again.get(id)?.guess).not.toBeNull();
+  });
+
   it("no items: nothing is read or embedded", async () => {
     expect(await guessForTitles(USER_ID, [], deps)).toEqual(new Map());
     expect(deps.embedder.calls).toEqual([]);
@@ -374,6 +392,21 @@ describe("answerArea", () => {
     expect(await deps.examples.list(USER_ID)).toEqual([
       { title: "standup", lifeAreaId: null, alsoLifeAreaId: null, vector: [0, 1, 0] },
     ]);
+  });
+
+  it("a failed example save doesn't fail the answer, which is already saved", async () => {
+    const id = seedOrbit("deadlift", { lifeAreaId: WORK.id, areaGuess: "unsure" });
+    deps.examples.upsert = async () => {
+      throw new DomainError("storage_failed", "area_examples write failed: 08006");
+    };
+    const result = await answerArea(
+      actor,
+      { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaId: null },
+      deps,
+    );
+    expect(result).toEqual({ updated: 1 });
+    expect(areasOf(row(id))).toEqual([GYM.id, null, null, true]);
+    expect(deps.warn).toHaveBeenCalledWith("area_guess.learn_failed", { code: "storage_failed" });
   });
 
   it("with the embedder down, the example is saved with an empty vector", async () => {

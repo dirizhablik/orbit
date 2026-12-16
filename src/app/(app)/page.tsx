@@ -6,6 +6,7 @@ import { TodayView } from "@/components/calendar/today-view";
 import { WhichArea } from "@/components/calendar/which-area";
 import { SideSkeleton } from "@/components/layout/skeleton";
 import type { TimeFormat } from "@/components/calendar/format";
+import { unsureRows } from "@/modules/area-guess/domain";
 import { addDays, parseDayParam } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { syncWindowNotes } from "@/modules/integrations/domain";
@@ -25,7 +26,6 @@ import {
   loadProfileOrSignIn,
   loadSlipping,
   loadTaskList,
-  loadUnsure,
 } from "./data";
 import { toggleCheckoffAction } from "./areas/actions";
 import { answerAreaAction } from "./event-action";
@@ -101,9 +101,12 @@ export default async function TodayPage({
                 areas={view.areas}
               />
             </Suspense>
-            <Suspense fallback={<SideSkeleton />}>
-              <WhichAreaRows areas={view.areas} />
-            </Suspense>
+            {/* Today's read already holds the 7 days before and after: no second read. */}
+            <WhichArea
+              rows={unsureRows(view.days, view.areas, addDays(today, -DUE_DAYS), zone)}
+              areas={view.areas}
+              answer={answerAreaAction}
+            />
           </>
         )
       }
@@ -126,8 +129,4 @@ async function Slipping(props: {
 }) {
   const { rows } = await loadSlipping();
   return <SlippingList rows={rows} actions={slippingActions} {...props} />;
-}
-
-async function WhichAreaRows({ areas }: { areas: readonly LifeArea[] }) {
-  return <WhichArea rows={await loadUnsure()} areas={areas} answer={answerAreaAction} />;
 }

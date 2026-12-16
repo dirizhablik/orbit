@@ -580,6 +580,64 @@ describe("event and import repositories", () => {
     expect(await imports.listAll(a.id as never)).toHaveLength(1);
   });
 
+  it("commit keeps the guessed also area and guess state", async () => {
+    const a = await newUser("a");
+    const { events, imports } = await repos(a);
+    const area = async (name: string) =>
+      (
+        await a.client
+          .from("life_areas")
+          .insert({
+            owner_id: a.id,
+            name,
+            kind: "custom",
+            color: "#112233",
+            weight: 5,
+            sort_order: 0,
+          })
+          .select("id")
+          .single()
+      ).data!.id;
+    const [work, friends] = [await area("Work"), await area("Friends")];
+    const id = events.newId();
+    await imports.commit(a.id as never, {
+      events: [
+        {
+          id,
+          timing: { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" } as never,
+          title: "Study group",
+          notes: null,
+          location: null,
+          meetingLink: null,
+          busy: true,
+          cancelled: false,
+          lifeAreaId: work as never,
+          alsoLifeAreaId: friends as never,
+          areaGuess: "unsure",
+          areaSetByUser: false,
+          taskId: null,
+          rule: null,
+          recurringEventId: null,
+          originalStart: null,
+        },
+      ],
+      imports: [
+        {
+          provider: "google",
+          calendarExternalId: "cal-1",
+          externalId: "e1",
+          icalUid: "uid-1",
+          calendarSourceId: null as never,
+          calendarName: "Main",
+          eventId: id,
+        },
+      ],
+      replace: [],
+    });
+    const [saved] = await events.listAll(a.id as never);
+    expect(saved).toMatchObject({ lifeAreaId: work, alsoLifeAreaId: friends, areaGuess: "unsure" });
+  });
+
   it("relinkSource links only the owner's unlinked rows of that provider and calendar", async () => {
     const [a, b] = [await newUser("a"), await newUser("b")];
     const conn = await admin

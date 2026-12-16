@@ -120,14 +120,21 @@ export async function ask(
       .catch(() => null); // any failure is the rules' answer
     request = reply && whenIsAllowed(reply, today) ? reply : null;
   }
-  await deps.basics.log.add(userId, {
-    kind: "ask",
-    lifeAreaId: null,
-    weekday,
-    hour: Math.floor(nowMinute / 60),
-    date: today,
-    outcome,
-  });
+  // The log feeds the AI cap and patterns; losing one row never costs the user the answer.
+  await deps.basics.log
+    .add(userId, {
+      kind: "ask",
+      lifeAreaId: null,
+      weekday,
+      hour: Math.floor(nowMinute / 60),
+      date: today,
+      outcome,
+    })
+    .catch((error: unknown) =>
+      deps.warn("assistant.log_failed", {
+        code: error instanceof DomainError ? error.code : "unexpected",
+      }),
+    );
   if (request === null) return { ...UNKNOWN, intent: null };
   return { ...(await planFor(userId, request, ctx, deps)), intent: request.intent };
 }

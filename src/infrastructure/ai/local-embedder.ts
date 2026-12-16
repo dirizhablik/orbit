@@ -25,7 +25,12 @@ function load(modelsDir: string): Promise<FeatureExtractionPipeline> {
       const { env, pipeline } = await import("@huggingface/transformers");
       env.allowRemoteModels = false; // never download at request time
       env.localModelPath = modelsDir;
-      return pipeline("feature-extraction", MODEL, { dtype: "q8" });
+      return pipeline("feature-extraction", MODEL, {
+        dtype: "q8",
+        // One thread: for one short title it's faster (442 vs 545 ms per 200) on a quarter of the
+        // CPU, so embedding never starves the server's other requests.
+        session_options: { intraOpNumThreads: 1 },
+      });
     })().catch(() => {
       logger().warn("ai.embedder_unavailable", { code: "model_load_failed" });
       throw new DomainError("unavailable", "The text embedder could not load its model.");

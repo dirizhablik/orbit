@@ -330,7 +330,7 @@ describe("fitNew", () => {
         events: ["2026-12-15", "2026-12-22", "2026-12-29"].map((date) => ({
           title: "Bouldering",
           ...range(date, "17:00", "18:30"),
-          lifeAreaId: SPORT,
+          lifeAreaId: null, // the activity's area is a guess: saving the event guesses it (and may ask)
         })),
       },
       {

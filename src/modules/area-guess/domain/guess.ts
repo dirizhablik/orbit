@@ -28,7 +28,8 @@ export type GuessState = "confident" | "unsure" | "none";
 export type AreaGuess = {
   lifeAreaId: LifeAreaId | null;
   alsoLifeAreaId: LifeAreaId | null;
-  guess: GuessState;
+  /** null: not guessed yet (the embedder was down), so a later backfill tries again. */
+  guess: GuessState | null;
 };
 
 export function cosine(a: readonly number[], b: readonly number[]): number {

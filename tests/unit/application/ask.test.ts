@@ -242,6 +242,16 @@ describe("ask: rules first, then the AI behind the switch", () => {
     expect([...logged, ...late.logged].map((r) => r.outcome)).toEqual(["ai", "ai"]);
   });
 
+  it("a failed log write still answers, and warns with the code only", async () => {
+    const { deps } = setup();
+    deps.basics.log.add = async () => {
+      throw new DomainError("storage_failed", "suggestion_log write failed: 08006");
+    };
+    const answer = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(answer.intent).toBe("plan_day");
+    expect(deps.warn).toHaveBeenCalledWith("assistant.log_failed", { code: "storage_failed" });
+  });
+
   it("a thrown AI call is a null reply", async () => {
     const { deps, parseRequest } = setup({ askOrbitAi: true });
     parseRequest.mockRejectedValueOnce(new Error("boom"));

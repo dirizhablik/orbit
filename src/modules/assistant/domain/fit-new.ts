@@ -100,7 +100,8 @@ export function fitNew(request: AssistantRequest, ctx: AssistantContext): Assist
       title,
       start: canonicalInstant(start),
       end: canonicalInstant(end),
-      lifeAreaId: ctx.activityAreaId,
+      // activityAreaId is only a guess; createEvent guesses a null area and asks when unsure.
+      lifeAreaId: null,
     });
   }
   const plural = (count: number) => `${count} ${name}${count === 1 ? "" : "s"}`;

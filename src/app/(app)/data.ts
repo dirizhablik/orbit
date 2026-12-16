@@ -33,11 +33,7 @@ import { createServerSupabase } from "@/infrastructure/supabase/server";
 import { assistantContext } from "@/modules/assistant/application";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
-import {
-  calendarDays,
-  getCalendar,
-  getConnectionsView,
-} from "@/modules/integrations/application/views";
+import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
 import {
   dismissedNotices,
   getBasicsContext,
@@ -48,7 +44,6 @@ import {
   runLookups,
 } from "@/modules/basics/application";
 import { pairsInUse } from "@/modules/basics/domain";
-import { unsureRows, type UnsureRow } from "@/modules/area-guess/domain";
 import { addDays } from "@/modules/events/domain";
 import { loadHistory } from "@/modules/insights/application";
 import { areaDetail, areaList, meSummary, slippingRows } from "@/modules/insights/domain";
@@ -309,26 +304,6 @@ export async function loadSlipping() {
     today: h.today,
     timeFormat,
   };
-}
-
-/**
- * "Which area?": the unsure events starting in the 7 days before today through the 7 after, in the
- * profile's zone, newest first, at most 3. Reads rows only, like loadConnections.
- */
-export async function loadUnsure(): Promise<UnsureRow[]> {
-  const [actor, d] = [await getActor(), await deps()];
-  const { timeZone: zone } = await getProfile(actor, d);
-  const nowMs = Date.now();
-  const today = LocalDateSchema.parse(localDateAt(nowMs, zone));
-  const from = addDays(today, -7);
-  const { days, areas } = await calendarDays(
-    requireActor(actor).userId,
-    { from, to: addDays(today, 8) },
-    InstantSchema.parse(new Date(nowMs).toISOString()),
-    zone,
-    d,
-  );
-  return unsureRows(days, areas, from, zone);
 }
 
 /** Everything Ask Orbit's planners read at `now` (the one place it's built); it stays on the server. */
