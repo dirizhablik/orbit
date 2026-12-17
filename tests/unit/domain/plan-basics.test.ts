@@ -422,12 +422,26 @@ describe("planBasics: sleep", () => {
   const yesterday = addDays(DAY, -1);
   const tomorrow = addDays(DAY, 1);
 
-  it("has the morning piece of last night and tonight's night", () => {
+  it("has the morning piece of last night, and tonight's wind-down but not its 00:00 bed", () => {
     const basics = plan();
     expect(sleeps(basics)).toMatchObject([
       { key: `${yesterday}:sleep`, start: at("00:00"), end: at("08:00") },
-      { key: `${DAY}:sleep`, start: at("00:00", tomorrow), end: at("08:00", tomorrow) },
     ]);
+    expect(wind(basics)).toMatchObject({ start: at("23:00"), end: at("00:00", tomorrow) });
+    // Tonight's night is the next day's.
+    expect(sleeps(plan({ date: tomorrow }))[0]).toMatchObject({ key: `${DAY}:sleep` });
+  });
+
+  it("has tonight's night when bed is before midnight", () => {
+    const basics = plan({ routine: { bed: 1380, up: 420 } });
+    expect(sleeps(basics).map((s) => s.key)).toEqual([`${yesterday}:sleep`, `${DAY}:sleep`]);
+  });
+
+  it("follows a walk home across midnight to its end", () => {
+    const study = item("Study", "22:00", "23:55", { location: "Snell Library" });
+    const next = plan({ date: tomorrow, nearby: [study], places: withHome });
+    expect(sleeps(next)[0]).toMatchObject({ start: at("00:10", tomorrow), after: "Study" });
+    expect(wind(plan({ items: [study], places: withHome }))).toMatchObject({ start: at("23:10") });
   });
 
   it("places last night around yesterday's party from the nearby items", () => {
@@ -438,6 +452,8 @@ describe("planBasics: sleep", () => {
       end: at("09:00"),
       after: "Party",
     });
+    // Breakfast never lands on sleep.
+    expect(placed(basics, "breakfast").start).toBe(at("09:00"));
     expect(wind(basics, yesterday)).toMatchObject({ start: at("00:00"), end: at("01:00") });
   });
 

@@ -471,10 +471,9 @@ describe("assistantContext", () => {
     // The routine's meals are busy too, ahead and behind (lunch at 12:30 by default).
     expect(has(ctx.busy, "2027-01-05", "12:30")).toBe(true);
     expect(has(ctx.pastBusy, "2026-10-28", "12:30")).toBe(true);
-    // Only yesterday's night, which starts at today's midnight, reaches past it.
-    expect(
-      ctx.pastBusy.filter((r) => Date.parse(r.start) >= Date.parse(at(TODAY, "00:00"))),
-    ).toEqual([{ start: at(TODAY, "00:00"), end: at(TODAY, "08:00") }]);
+    expect(ctx.pastBusy.every((r) => Date.parse(r.start) < Date.parse(at(TODAY, "00:00")))).toBe(
+      true,
+    );
   });
 });
 

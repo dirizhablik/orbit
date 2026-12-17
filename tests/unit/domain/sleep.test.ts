@@ -116,6 +116,32 @@ describe("planNight", () => {
     });
   });
 
+  it("keeps a walk home on the evening side, even when it starts after the middle", () => {
+    // 01:00-04:30 covers 3.5h of the night (under half), and the walk home ends at 04:45.
+    const lab = item("Lab", "01:00", "04:30", { date: NEXT });
+    const walkHome = { start: at("04:30", NEXT), end: at("04:45", NEXT) };
+    expect(night({ items: [lab], walks: [walkHome] })).toMatchObject({
+      start: at("04:45", NEXT),
+      end: at("12:45", NEXT),
+      short: false,
+      moved: true,
+      after: "Lab",
+      before: null,
+    });
+  });
+
+  it("wakes for the walk to an early class and names the class", () => {
+    const lecture = item("Class", "08:00", "09:00", { date: NEXT });
+    const walkThere = { start: at("07:45", NEXT), end: at("08:00", NEXT) };
+    expect(night({ items: [lecture], walks: [walkThere] })).toMatchObject({
+      start: at("23:45"),
+      end: at("07:45", NEXT),
+      moved: false,
+      short: false,
+      before: "Class",
+    });
+  });
+
   it("is short between a party until 02:30 and an 08:00 class", () => {
     const party = item("Party", "22:00", "02:30", { endDate: NEXT });
     const lecture = item("Class", "08:00", "09:30", { date: NEXT });

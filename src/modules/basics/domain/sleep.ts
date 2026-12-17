@@ -84,15 +84,24 @@ export function planNight(input: {
       Math.min(i.to, usual.wake) - Math.max(i.from, usual.bed);
     if (items.some((i) => overlap(i) >= target / 2)) return null;
 
+    // A walk sides with the item it serves (the walk to an item ends at its start, the walk home
+    // starts at its end), so a walk home never sets the morning edge and names its item.
+    const walks = input.walks.map((w) => {
+      const [from, to] = [wallOf(w.start), wallOf(w.end)];
+      const item = items.find((i) => i.from === to) ?? items.find((i) => i.to === from);
+      return { title: item?.title ?? null, from, to, side: item?.from ?? from };
+    });
+    const all = [...items.map((i) => ({ ...i, side: i.from })), ...walks];
+    type Edge = (typeof all)[number];
     const mid = usual.bed + target / 2;
-    const isEvening = (i: { from: number; to: number }) => i.from < mid && i.to > usual.bed;
-    const isMorning = (i: { from: number }) => i.from >= mid && i.from < usual.wake + MORNING_REACH;
-    const all = [
-      ...items,
-      ...input.walks.map((w) => ({ from: wallOf(w.start), to: wallOf(w.end) })),
-    ];
-    const edge = Math.max(-Infinity, ...all.filter(isEvening).map((i) => i.to));
-    const morning = Math.min(Infinity, ...all.filter(isMorning).map((i) => i.from));
+    const pusher = all
+      .filter((i) => i.side < mid && i.to > usual.bed)
+      .reduce<Edge | null>((a, i) => (a && a.to >= i.to ? a : i), null);
+    const puller = all
+      .filter((i) => i.side >= mid && i.side < usual.wake + MORNING_REACH)
+      .reduce<Edge | null>((a, i) => (a && a.from <= i.from ? a : i), null);
+    const edge = pusher?.to ?? -Infinity;
+    const morning = puller?.from ?? Infinity;
     bed = Math.max(
       edge,
       usual.bed - EARLIER_AT_MOST,
@@ -100,16 +109,10 @@ export function planNight(input: {
     );
     // Never before bed: an evening item can run past a morning one.
     wake = Math.max(bed, Math.min(bed + target, morning));
-
-    // Titles come from items, not walks: the walk home is "after Party", the walk to class "Class".
-    const last = items
-      .filter((i) => i.from < mid)
-      .reduce<(typeof items)[number] | null>((a, i) => (a && a.to >= i.to ? a : i), null);
-    const first = items
-      .filter(isMorning)
-      .reduce<(typeof items)[number] | null>((a, i) => (a && a.from <= i.from ? a : i), null);
-    if (edge > usual.bed) after = last?.title ?? null;
-    if (wake === morning && (wake < bed + target || bed < usual.bed)) before = first?.title ?? null;
+    if (edge > usual.bed) after = pusher?.title ?? null;
+    if (wake === morning && (wake < bed + target || bed < usual.bed)) {
+      before = puller?.title ?? null;
+    }
   }
 
   const end = nightInstant(night, wake, zone);

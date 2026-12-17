@@ -77,7 +77,7 @@ function busyOn(items: readonly CalendarItem[], date: LocalDate, zone: TimeZoneI
     .sort((a, b) => a.start - b.start);
 }
 
-/** The day's walks: follow the student from place to place, clipped to `date`. */
+/** The day's walks: follow the student from place to place; clipped to `date` unless `clip` is off. */
 function planWalks(
   date: LocalDate,
   zone: TimeZoneId,
@@ -85,6 +85,7 @@ function planWalks(
   places: readonly Place[],
   placeWalks: readonly PlaceWalk[],
   now: Instant,
+  clip = true,
 ): Walk[] {
   const dayStart = Date.parse(localMidnightInstant(date, zone));
   const dayEnd = Date.parse(localMidnightInstant(addDays(date, 1), zone));
@@ -110,8 +111,8 @@ function planWalks(
       key: `${date}:walk:${walks.length}`,
       from,
       to,
-      start: canonicalInstant(clippedStart),
-      end: canonicalInstant(end),
+      start: canonicalInstant(clip ? clippedStart : walkStart),
+      end: canonicalInstant(clip ? end : walkEnd),
       minutes,
       estimated: source === "estimate",
       before,
@@ -167,11 +168,10 @@ export function planBasics(input: {
   // Last night and tonight, around the items and walks of the days they touch.
   const around = [...input.items, ...input.nearby];
   const [yesterday, tomorrow] = [addDays(date, -1), addDays(date, 1)];
-  const nightWalks = [
-    ...planWalks(yesterday, zone, around, input.places, input.walks, input.now),
-    ...walks,
-    ...planWalks(tomorrow, zone, around, input.places, input.walks, input.now),
-  ];
+  // Unclipped, so a walk home across midnight keeps its minutes after it.
+  const nightWalks = [yesterday, date, tomorrow].flatMap((d) =>
+    planWalks(d, zone, around, input.places, input.walks, input.now, false),
+  );
   const [lastNight, tonight] = [yesterday, date].map((night) =>
     planNight({
       night,
@@ -183,15 +183,12 @@ export function planBasics(input: {
       now: input.now,
     }),
   );
-  // A night is the day's when it or its wind-down overlaps the day: bed 00:00 is still tonight.
-  const nights = [lastNight, tonight].filter(
-    (n): n is SleepBasic =>
-      !!n &&
-      Date.parse(n.start) - WIND_MINUTES * MINUTE_MS < dayEnd &&
-      Date.parse(n.end) > dayStart,
+  const placedNights = [lastNight, tonight].filter((n): n is SleepBasic => n !== null);
+  const nights = placedNights.filter(
+    (n) => Date.parse(n.start) < dayEnd && Date.parse(n.end) > dayStart,
   );
-  // Wind-down: the hour before each placed bed, on this day.
-  const winds = nights.flatMap((n): Basic[] => {
+  // Wind-down: the hour before each placed bed, on this day (bed 00:00 winds down tonight).
+  const winds = placedNights.flatMap((n): Basic[] => {
     const bed = Date.parse(n.start);
     const [from, to] = [Math.max(bed - WIND_MINUTES * MINUTE_MS, dayStart), Math.min(bed, dayEnd)];
     return from < to
@@ -209,7 +206,10 @@ export function planBasics(input: {
   // Meals: pinned ones first, then each nearest its usual time in what's left.
   const busy = [
     ...items,
-    ...walks.map((w) => ({ from: wallOf(Date.parse(w.start)), to: wallOf(Date.parse(w.end)) })),
+    ...[...walks, ...nights].map((b) => ({
+      from: wallOf(Date.parse(b.start)),
+      to: wallOf(Date.parse(b.end)),
+    })),
   ];
   const overrideOf = (name: MealName) =>
     input.overrides.find((o) => o.date === date && o.meal === name);

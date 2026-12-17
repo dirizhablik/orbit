@@ -53,9 +53,9 @@ const ctx = (over: Partial<BasicsContext> = {}): BasicsContext => ({
 const days = [day(item("A", "Snell Library", 540, 600), item("B", "Richards Hall", 660, 720))];
 
 describe("basicsBusy", () => {
-  it("has the three meals, the walk between places, both nights and wind-down", () => {
+  it("has the three meals, the walk between places, last night and wind-down", () => {
     const busy = basicsBusy(days, ctx(), zone, now);
-    expect(busy).toHaveLength(7);
+    expect(busy).toHaveLength(6);
     expect(busy).toContainEqual({
       start: wallTimeToInstant(DATE, 750, zone),
       end: wallTimeToInstant(DATE, 780, zone),
@@ -69,7 +69,7 @@ describe("basicsBusy", () => {
       zone,
       now,
     );
-    expect(busy).toHaveLength(6);
+    expect(busy).toHaveLength(5);
     expect(busy).not.toContainEqual({
       start: wallTimeToInstant(DATE, 750, zone),
       end: wallTimeToInstant(DATE, 780, zone),
@@ -79,7 +79,7 @@ describe("basicsBusy", () => {
   it("leaves out a meal that does not fit", () => {
     const full = day(item("All evening", "", 1020, 1380));
     const busy = basicsBusy([full], ctx(), zone, now);
-    expect(busy).toHaveLength(5);
+    expect(busy).toHaveLength(4);
   });
 
   it("has sleep and wind-down, placed around the next day's items", () => {
