@@ -47,6 +47,7 @@ const area = (id: LifeAreaId, name: string, sortOrder: number, archived = false)
   color: sortOrder === 0 ? "#2e9e6a" : "#7a63d6",
   description: null,
   weight: 5,
+  counts: true,
   sortOrder,
   archivedAt: archived ? LONG_AGO : null,
 });

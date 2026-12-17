@@ -263,14 +263,14 @@ isOneToOne: false
                   ]
                 },"life_areas": {
                   Row: {
-                    "archived_at": string | null,"color": string,"created_at": string,"description": string | null,"id": string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at": string,"weight": number
+                    "archived_at": string | null,"color": string,"counts": boolean,"created_at": string,"description": string | null,"id": string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at": string,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"color": string,"created_at"?: string,"description"?: string | null,"id"?: string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at"?: string,"weight": number
+                    "archived_at"?: string | null,"color": string,"counts"?: boolean,"created_at"?: string,"description"?: string | null,"id"?: string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at"?: string,"weight": number
                   }
                   Update: {
-                    "archived_at"?: string | null,"color"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"kind"?: string,"name"?: string,"owner_id"?: string,"sort_order"?: number,"updated_at"?: string,"weight"?: number
+                    "archived_at"?: string | null,"color"?: string,"counts"?: boolean,"created_at"?: string,"description"?: string | null,"id"?: string,"kind"?: string,"name"?: string,"owner_id"?: string,"sort_order"?: number,"updated_at"?: string,"weight"?: number
                   }
                   Relationships: [
                     

@@ -23,6 +23,7 @@ describe("life areas", () => {
         createdAt: "2026-01-01T00:00:00Z",
         updatedAt: "2026-01-01T00:00:00Z",
         description: null,
+        counts: true,
         sortOrder: index,
         archivedAt: null,
       };

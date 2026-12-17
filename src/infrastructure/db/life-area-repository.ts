@@ -67,7 +67,11 @@ export class SupabaseLifeAreaRepository implements LifeAreaRepository {
     return lifeAreaFromRow(data);
   }
 
-  async update(ownerId: UserId, id: LifeAreaId, fields: { name?: string; color?: string }) {
+  async update(
+    ownerId: UserId,
+    id: LifeAreaId,
+    fields: { name?: string; color?: string; counts?: boolean },
+  ) {
     const { error } = await this.db
       .from("life_areas")
       .update(fields)

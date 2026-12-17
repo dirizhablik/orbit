@@ -92,6 +92,7 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
         id: crypto.randomUUID() as LifeArea["id"],
         ownerId,
         description: null,
+        counts: true,
         sortOrder: index,
         archivedAt: null,
         createdAt: now,
@@ -110,6 +111,7 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
       id: crypto.randomUUID() as LifeArea["id"],
       ownerId,
       description: null,
+      counts: true,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -118,7 +120,11 @@ export class FakeLifeAreaRepository implements LifeAreaRepository {
     return row;
   }
 
-  async update(ownerId: UserId, id: LifeArea["id"], fields: { name?: string; color?: string }) {
+  async update(
+    ownerId: UserId,
+    id: LifeArea["id"],
+    fields: { name?: string; color?: string; counts?: boolean },
+  ) {
     const row = this.rows.find((r) => r.ownerId === ownerId && r.id === id);
     if (row) Object.assign(row, fields);
   }

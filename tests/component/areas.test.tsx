@@ -63,6 +63,7 @@ const area = (over: Partial<LifeArea> = {}): LifeArea => ({
   color: AREA_PALETTE[1]!,
   description: null,
   weight: 5,
+  counts: true,
   sortOrder: 0,
   archivedAt: null,
   createdAt: NOW,

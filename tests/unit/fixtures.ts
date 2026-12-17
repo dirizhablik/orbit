@@ -47,6 +47,7 @@ export function makeArea(overrides: Partial<LifeArea> = {}): LifeArea {
     color: "#3563d9",
     description: null,
     weight: 5,
+    counts: true,
     sortOrder: 0,
     archivedAt: null,
     ...overrides,

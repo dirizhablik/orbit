@@ -24,7 +24,11 @@ type Deps = { areas: LifeAreaRepository };
 const Id = z.object({ id: LifeAreaIdSchema });
 const Color = z.string().refine((c) => AREA_PALETTE.includes(c));
 const CreateInput = z.object({ name: TitleSchema, color: Color });
-const UpdateInput = Id.extend({ name: TitleSchema.optional(), color: Color.optional() });
+const UpdateInput = Id.extend({
+  name: TitleSchema.optional(),
+  color: Color.optional(),
+  counts: z.boolean().optional(),
+});
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);

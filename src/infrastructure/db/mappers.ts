@@ -80,6 +80,7 @@ export function lifeAreaFromRow(row: LifeAreaRow): LifeArea {
       color: row.color,
       description: row.description,
       weight: row.weight,
+      counts: row.counts,
       sortOrder: row.sort_order,
       archivedAt: row.archived_at === null ? null : instant(row.archived_at),
       createdAt: instant(row.created_at),
