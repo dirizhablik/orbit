@@ -70,4 +70,19 @@ describe("suggestRoutine", () => {
     expect(run(at(840), ["routine:lunch:810"])).toHaveLength(1);
     expect(run(at(825), ["routine:dinner:810"])).toHaveLength(1);
   });
+
+  it("suggests a 10:45 breakfast for someone whose breakfast is 09:30", () => {
+    const routine = {
+      ...DEFAULT_ROUTINE,
+      meals: { ...DEFAULT_ROUTINE.meals, breakfast: at(9, 30) },
+    };
+    const overrides = [1, 2, 3, 4].map((back): BasicOverride => ({
+      date: day(back),
+      meal: "breakfast",
+      skipped: false,
+      movedMinute: at(10, 45),
+    }));
+    const out = suggestRoutine({ routine, overrides, hidden: new Set(), today });
+    expect(out).toEqual([{ id: "routine:breakfast:645", meal: "breakfast", minute: 645 }]);
+  });
 });

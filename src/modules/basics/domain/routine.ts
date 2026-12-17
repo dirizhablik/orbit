@@ -34,12 +34,6 @@ export const DEFAULT_ROUTINE: Routine = {
 
 export type MealName = keyof Routine["meals"];
 
-export const MEAL_WINDOWS: Record<MealName, { from: number; to: number }> = {
-  breakfast: { from: 420, to: 630 },
-  lunch: { from: 690, to: 900 },
-  dinner: { from: 1020, to: 1260 },
-};
-
 /** Bed time as minutes after the day's midnight: 00:30 is 1470, so it sorts after 23:00. */
 export function bedMinute(r: Routine): number {
   return r.bed < 720 ? r.bed + 1440 : r.bed;
@@ -88,4 +82,18 @@ export function sleepTarget(r: Routine): number {
 export function usualNight(r: Routine): { bed: number; wake: number } {
   const bed = bedMinute(r);
   return { bed, wake: bed + sleepTarget(r) };
+}
+
+/**
+ * When a meal can happen: 90 minutes before to 150 after the user's own time, clipped to the
+ * usual awake span so it never reaches into sleep or wind-down. A meal outside that span (a
+ * night-shift meal) is not clipped. Wall minutes of the day, within 0-1440.
+ */
+export function mealWindow(r: Routine, name: MealName): { from: number; to: number } {
+  const m = r.meals[name];
+  const rel = mod1440(m - r.up);
+  const awakeLen = mod1440(r.bed - 60 - r.up);
+  const [before, after] =
+    rel > awakeLen ? [90, 150] : [Math.min(90, rel), Math.min(150, awakeLen - rel)];
+  return { from: Math.max(0, m - before), to: Math.min(1440, m + after) };
 }

@@ -10,7 +10,7 @@ import {
 } from "@/modules/shared/domain";
 import type { BasicOverride, SleepOverride } from "./override";
 import { placeOf, type Place } from "./place";
-import { MEAL_WINDOWS, type MealName, type Routine } from "./routine";
+import { mealWindow, type MealName, type Routine } from "./routine";
 import { planNight, type SleepBasic } from "./sleep";
 import { walkBetween, type PlaceWalk } from "./walk";
 
@@ -259,10 +259,9 @@ export function planBasics(input: {
     : DAY_MINUTES;
   for (const name of MEALS) {
     if (placed.has(name)) continue;
-    const window = MEAL_WINDOWS[name];
+    const window = mealWindow(routine, name);
     const usual = routine.meals[name];
-    const from = name === "breakfast" ? Math.max(window.from, routine.up) : window.from;
-    const nearest = starts(from, window.to).sort(
+    const nearest = starts(window.from, window.to).sort(
       // On a tie the later slot wins: after the class, not squeezed before it.
       (a, b) => Math.abs(a - usual) - Math.abs(b - usual) || b - a,
     )[0];

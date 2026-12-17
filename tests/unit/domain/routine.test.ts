@@ -4,6 +4,7 @@ import {
   RoutineSchema,
   bedMinute,
   heavyAfterMinute,
+  mealWindow,
   offRanges,
   planBasics,
 } from "@/modules/basics/domain";
@@ -109,5 +110,26 @@ describe("routine", () => {
       start: wallTimeToInstant(date, 660, zone),
       end: wallTimeToInstant(date, 720, zone),
     });
+  });
+});
+
+describe("mealWindow", () => {
+  it("is 90 minutes before to 150 after the meal", () => {
+    expect(mealWindow(DEFAULT_ROUTINE, "lunch")).toEqual({ from: 660, to: 900 });
+  });
+
+  it("starts no earlier than waking", () => {
+    const r = { ...DEFAULT_ROUTINE, up: 330, meals: { ...DEFAULT_ROUTINE.meals, breakfast: 360 } };
+    expect(mealWindow(r, "breakfast")).toEqual({ from: 330, to: 510 });
+  });
+
+  it("never reaches into wind-down", () => {
+    const r = { ...DEFAULT_ROUTINE, bed: 1380, meals: { ...DEFAULT_ROUTINE.meals, dinner: 1260 } };
+    expect(mealWindow(r, "dinner")).toEqual({ from: 1170, to: 1320 });
+  });
+
+  it("is unclipped for a meal outside the usual awake span", () => {
+    const r = { ...DEFAULT_ROUTINE, meals: { ...DEFAULT_ROUTINE.meals, dinner: 120 } };
+    expect(mealWindow(r, "dinner")).toEqual({ from: 30, to: 270 });
   });
 });

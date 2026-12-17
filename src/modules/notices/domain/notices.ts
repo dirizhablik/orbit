@@ -1,5 +1,5 @@
 import type { Basic, Place, Routine } from "@/modules/basics/domain";
-import { heavyAfterMinute, MEAL_WINDOWS, type RoutineSuggestion } from "@/modules/basics/domain";
+import { heavyAfterMinute, mealWindow, type RoutineSuggestion } from "@/modules/basics/domain";
 import { addDays, minuteOfDay, wallTimeToInstant } from "@/modules/events/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
@@ -107,7 +107,7 @@ export function noticesFor(input: {
 
   /** Ending an Orbit item up to 30 minutes earlier, to open a meal slot inside the window. */
   const endEarlierFix = (name: Meal["name"]) => {
-    const window = MEAL_WINDOWS[name];
+    const window = mealWindow(routine, name);
     for (let shift = GRID; shift <= MAX_EARLIER; shift += GRID) {
       for (const span of spans) {
         const end = span.to - shift;
@@ -141,7 +141,7 @@ export function noticesFor(input: {
 
   for (const meal of input.basics) {
     if (meal.kind !== "meal" || !("missing" in meal) || !protect) continue;
-    if (Date.parse(at(MEAL_WINDOWS[meal.name].to)) <= nowMs) continue;
+    if (Date.parse(at(mealWindow(routine, meal.name).to)) <= nowMs) continue;
     const found = endEarlierFix(meal.name);
     const fix = found ?? snackFix("meal_fix");
     out.push({
