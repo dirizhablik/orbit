@@ -103,7 +103,7 @@ export type AssistantContext = {
   busy: InstantRange[];
   /** The same as `busy`, over the 42 local days before today (fit_new's last 6 weeks). */
   pastBusy: InstantRange[];
-  /** Routine, places, walks and meal overrides over `days` (basicsOfDay, slotEndMinute). */
+  /** Routine, places, walks and meal overrides over `days` (basicsOfDay, offRanges). */
   basics: BasicsContext;
   /** Every open task, Orbit and Canvas, with due and estimate; the Inbox is those that needsTime. */
   tasks: Task[];

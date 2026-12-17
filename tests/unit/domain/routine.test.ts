@@ -4,8 +4,8 @@ import {
   RoutineSchema,
   bedMinute,
   heavyAfterMinute,
+  offRanges,
   planBasics,
-  slotEndMinute,
 } from "@/modules/basics/domain";
 import { wallTimeToInstant } from "@/modules/events/domain";
 import { TimeZoneIdSchema, type LocalDate } from "@/modules/shared/domain";
@@ -49,14 +49,24 @@ describe("routine", () => {
     expect(heavyAfterMinute({ ...DEFAULT_ROUTINE, heavyAfter: 720 })).toBe(720);
   });
 
-  it("ends the slot finder's day at 22:00, the heavy-work cutoff, or wind-down, whichever is first", () => {
+  it("puts off hours from the heavy-work cutoff (or wind-down) to the usual wake", () => {
     const r = (over: Partial<typeof DEFAULT_ROUTINE>) => ({ ...DEFAULT_ROUTINE, ...over });
-    expect(slotEndMinute(DEFAULT_ROUTINE)).toBe(1320);
-    expect(slotEndMinute(r({ heavyAfter: 60, bed: 120 }))).toBe(1320); // 1am: 22:00 still caps
-    expect(slotEndMinute(r({ heavyAfter: 1200 }))).toBe(1200);
-    expect(slotEndMinute(r({ bed: 1260 }))).toBe(1200); // bed 21:00: nothing after 20:00
-    expect(slotEndMinute(r({ bed: 0 }))).toBe(1320); // midnight
-    expect(slotEndMinute(r({ bed: 720 }))).toBe(660); // noon
+    expect(offRanges(DEFAULT_ROUTINE)).toEqual([
+      [0, 480],
+      [1320, 1440],
+    ]);
+    // Bed 01:00, heavy work until 23:00, up 09:00.
+    expect(offRanges(r({ bed: 60, heavyAfter: 1380, up: 540 }))).toEqual([
+      [0, 540],
+      [1380, 1440],
+    ]);
+    // Night shift: up 15:00, bed 07:00, heavy work until 05:00.
+    expect(offRanges(r({ up: 900, bed: 420, heavyAfter: 300 }))).toEqual([[300, 900]]);
+    // Bed 21:00: wind-down from 20:00 comes before the 22:00 cutoff.
+    expect(offRanges(r({ bed: 1260 }))).toEqual([
+      [0, 480],
+      [1200, 1440],
+    ]);
   });
 
   it("winds down the hour before bed at bed 0 (midnight) and bed 720 (noon)", () => {

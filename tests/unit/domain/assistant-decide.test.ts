@@ -312,14 +312,14 @@ describe("shouldI", () => {
 });
 
 describe("fitNew", () => {
-  // The 42 days before Wednesday 2026-12-09 (back across November's fall-back): every afternoon
-  // and evening busy except Tuesdays, and Thursdays in 4 of the 6 weeks.
+  // The 42 days before Wednesday 2026-12-09 (back across November's fall-back): every awake day
+  // (08:00 to 23:00) busy except Tuesdays, and Thursdays in 4 of the 6 weeks.
   const pastBusy: InstantRange[] = [];
   for (let i = 1; i <= 42; i++) {
     const date = addDays(d("2026-12-09"), -i);
     const weekday = new Date(Date.parse(date)).getUTCDay();
     const freeThursday = weekday === 4 && i > 14;
-    if (weekday !== 2 && !freeThursday) pastBusy.push(range(date, "12:00", "23:00"));
+    if (weekday !== 2 && !freeThursday) pastBusy.push(range(date, "08:00", "23:00"));
   }
   const bouldering = request({
     intent: "fit_new",
@@ -331,17 +331,17 @@ describe("fitNew", () => {
   it("picks the weekday free in the most weeks and tries 3 of them from next week", () => {
     const answer = fitNew(bouldering, context({ pastBusy, activityAreaId: SPORT }));
     expect(answer.lines).toEqual([
-      "Tuesdays at 5pm: free 6 of the last 6 weeks.",
-      "Thursdays at 5pm: free 4 of the last 6 weeks.",
+      "Tuesdays at 3pm: free 6 of the last 6 weeks.",
+      "Thursdays at 3pm: free 4 of the last 6 weeks.",
       "It would take 3h a week.",
     ]);
     expect(answer.actions).toEqual([
       {
-        label: "Try 3 Tuesdays at 5pm",
+        label: "Try 3 Tuesdays at 3pm",
         kind: "add_events",
         events: ["2026-12-15", "2026-12-22", "2026-12-29"].map((date) => ({
           title: "Bouldering",
-          ...range(date, "17:00", "18:30"),
+          ...range(date, "15:00", "16:30"),
           lifeAreaId: null, // the activity's area is a guess: saving the event guesses it (and may ask)
         })),
       },
@@ -355,13 +355,13 @@ describe("fitNew", () => {
     ]);
   });
 
-  it("keeps 5pm wall time across spring-forward and needs an area for the habit", () => {
+  it("keeps 3pm wall time across spring-forward and needs an area for the habit", () => {
     const answer = fitNew(bouldering, context({ now: at("2027-03-03", "14:00") }));
     const tryIt = answer.actions[0];
     expect(tryIt?.kind === "add_events" && tryIt.events.map((e) => e.start)).toEqual(
-      ["2027-03-08", "2027-03-15", "2027-03-22"].map((date) => at(date, "17:00")),
+      ["2027-03-08", "2027-03-15", "2027-03-22"].map((date) => at(date, "15:00")),
     );
-    expect(answer.actions.map((a) => a.label)).toEqual(["Try 3 Mondays at 5pm"]);
+    expect(answer.actions.map((a) => a.label)).toEqual(["Try 3 Mondays at 3pm"]);
   });
 
   const triedDates = (answer: ReturnType<typeof fitNew>) => {
@@ -370,12 +370,12 @@ describe("fitNew", () => {
   };
 
   it("skips a proposed date that is already busy, across the new year", () => {
-    const busy = [range("2026-12-22", "17:30", "19:00")];
+    const busy = [range("2026-12-22", "15:30", "17:00")];
     const answer = fitNew(bouldering, context({ pastBusy, busy, activityAreaId: SPORT }));
     expect(triedDates(answer)).toEqual(
-      ["2026-12-15", "2026-12-29", "2027-01-05"].map((date) => at(date, "17:00")),
+      ["2026-12-15", "2026-12-29", "2027-01-05"].map((date) => at(date, "15:00")),
     );
-    expect(answer.actions[0]?.label).toBe("Try 3 Tuesdays at 5pm");
+    expect(answer.actions[0]?.label).toBe("Try 3 Tuesdays at 3pm");
   });
 
   it("tries fewer, and says so, when the next 4 weeks are mostly busy then", () => {
@@ -383,29 +383,69 @@ describe("fitNew", () => {
       range(date, "16:00", "20:00"),
     );
     const answer = fitNew(bouldering, context({ pastBusy, busy }));
-    expect(triedDates(answer)).toEqual([at("2027-01-05", "17:00")]);
-    expect(answer.actions[0]?.label).toBe("Try 1 Tuesday at 5pm");
-    expect(answer.lines.at(-1)).toBe("Only 1 Tuesday at 5pm is free in the next 4 weeks.");
+    expect(triedDates(answer)).toEqual([at("2027-01-05", "15:00")]);
+    expect(answer.actions[0]?.label).toBe("Try 1 Tuesday at 3pm");
+    expect(answer.lines.at(-1)).toBe("Only 1 Tuesday at 3pm is free in the next 4 weeks.");
   });
 
   it("starts next week on the user's week start", () => {
     const onlySundays = Array.from({ length: 42 }, (_, i) => addDays(d("2026-12-09"), -i - 1))
       .filter((date) => new Date(Date.parse(date)).getUTCDay() !== 0)
-      .map((date) => range(date, "12:00", "23:00"));
+      .map((date) => range(date, "08:00", "23:00"));
     const first = (weekStartsOn: "monday" | "sunday") =>
       triedDates(fitNew(bouldering, context({ pastBusy: onlySundays, weekStartsOn })))[0];
-    expect(first("sunday")).toBe(at("2026-12-13", "17:00"));
-    expect(first("monday")).toBe(at("2026-12-20", "17:00"));
+    expect(first("sunday")).toBe(at("2026-12-13", "15:00"));
+    expect(first("monday")).toBe(at("2026-12-20", "15:00"));
   });
 
+  // Every one of the last 42 days busy from `from` to `to`.
+  const everyDay = (from: string, to: string) =>
+    Array.from({ length: 42 }, (_, i) => range(addDays(d("2026-12-09"), -i - 1), from, to));
+  const firstLine = (answer: ReturnType<typeof fitNew>) => answer.lines[0];
+
   it("says so when no week had the time free", () => {
-    const allBusy = Array.from({ length: 42 }, (_, i) =>
-      range(addDays(d("2026-12-09"), -i - 1), "12:00", "23:00"),
-    );
-    const answer = fitNew(bouldering, context({ pastBusy: allBusy }));
-    expect(answer.lines).toEqual([
-      "None of the last 6 weeks had 1h 30m free on an afternoon or evening.",
-    ]);
+    const answer = fitNew(bouldering, context({ pastBusy: everyDay("08:00", "23:00") }));
+    expect(answer.lines).toEqual(["None of the last 6 weeks had 1h 30m free."]);
     expect(answer.actions).toEqual([]);
+  });
+
+  it("never starts before wake or after the heavy-work cutoff less the length", () => {
+    // 06:00-08:00 is free but before wake (08:00).
+    const morning = [...everyDay("00:00", "06:00"), ...everyDay("08:00", "24:00")];
+    expect(firstLine(fitNew(bouldering, context({ pastBusy: morning })))).toBe(
+      "None of the last 6 weeks had 1h 30m free.",
+    );
+    // 20:30 is the last start that ends by 22:00; 21:00 would end past it.
+    const late = (from: string) =>
+      fitNew(bouldering, context({ pastBusy: everyDay("00:00", from) }));
+    expect(firstLine(late("20:30"))).toBe("Mondays at 8:30pm: free 6 of the last 6 weeks.");
+    expect(firstLine(late("21:00"))).toBe("None of the last 6 weeks had 1h 30m free.");
+  });
+
+  it("breaks a tie at the middle of the awake day, else the earliest start (no 1pm or 5pm rule)", () => {
+    const early = { ...DEFAULT_ROUTINE, up: 420, heavyAfter: 1260 }; // awake 07:00-21:00: middle 14:00
+    const basics = { ...context().basics, routine: early };
+    expect(firstLine(fitNew(bouldering, context({ basics })))).toBe(
+      "Mondays at 2pm: free 6 of the last 6 weeks.",
+    );
+    // Nothing free from the middle on: the earliest start wins.
+    const mornings = context({ basics, pastBusy: everyDay("13:00", "24:00") });
+    expect(firstLine(fitNew(bouldering, mornings))).toBe(
+      "Mondays at 7am: free 6 of the last 6 weeks.",
+    );
+  });
+
+  it("follows a night shift's awake day across midnight", () => {
+    // Up 15:00, no heavy work after 05:00: awake 15:00-05:00, middle 22:00.
+    const shift = { ...DEFAULT_ROUTINE, up: 900, bed: 420, heavyAfter: 300 };
+    const basics = { ...context().basics, routine: shift };
+    expect(firstLine(fitNew(bouldering, context({ basics })))).toBe(
+      "Mondays at 10pm: free 6 of the last 6 weeks.",
+    );
+    // Evenings busy: the early morning (00:00-05:00) is still awake time.
+    const nights = context({ basics, pastBusy: everyDay("15:00", "24:00") });
+    expect(firstLine(fitNew(bouldering, nights))).toBe(
+      "Mondays at 12am: free 6 of the last 6 weeks.",
+    );
   });
 });

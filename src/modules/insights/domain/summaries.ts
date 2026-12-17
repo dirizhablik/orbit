@@ -66,7 +66,8 @@ export type History = {
   hidden: Set<string>;
   /** What a slot must not land on: busy events, meals and walks. */
   busy: InstantRange[];
-  slotEnd: number;
+  /** Where no slot goes: the routine's off hours (`offRanges`). */
+  off: Array<[number, number]>;
 };
 
 export type AreaNote =
@@ -353,7 +354,7 @@ export function slippingRows(
       now: h.now,
       zone: h.zone,
       minutesOf: (r) => r.minutes,
-      endMinute: h.slotEnd,
+      off: h.off,
     },
   );
   const limit = Date.parse(h.now) + 7 * DAY_MS;

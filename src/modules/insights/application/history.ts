@@ -1,5 +1,5 @@
 import { getBasicsContext, type BasicsDeps } from "@/modules/basics/application";
-import { basicsBusy, slotEndMinute } from "@/modules/basics/domain";
+import { basicsBusy, offRanges } from "@/modules/basics/domain";
 import { addDays } from "@/modules/events/domain";
 import type { HabitRepository } from "@/modules/habits/application/ports";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
@@ -103,6 +103,6 @@ export async function loadHistory(
         now,
       ),
     ],
-    slotEnd: slotEndMinute(ctx.routine),
+    off: offRanges(ctx.routine),
   };
 }

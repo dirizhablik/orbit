@@ -1,7 +1,6 @@
-import { slotEndMinute } from "@/modules/basics/domain";
+import { offRanges } from "@/modules/basics/domain";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
 import { nameMatches } from "@/modules/insights/domain";
-import { SLOT_WINDOW } from "@/modules/planning/domain";
 import {
   canonicalInstant,
   dayLabel,
@@ -36,14 +35,33 @@ const plus = (at: Instant, minutes: number) =>
   canonicalInstant(Date.parse(at) + minutes * MINUTE_MS);
 
 /**
- * Free stretches of 45 minutes or more over the next 7 local days, between the slot finder's
- * day start (9am) and the routine's slot end, never before now (rounded up to 15 minutes).
+ * Free stretches of 45 minutes or more over the next 7 local days, outside the routine's off
+ * hours (so each day starts at the usual wake), never before now (rounded up to 15 minutes).
  */
 function freeSlots(ctx: AssistantContext): FreeSlot[] {
   const step = 15 * MINUTE_MS;
   const nowMs = Math.ceil(Date.parse(ctx.now) / step) * step;
   const today = localDateAt(Date.parse(ctx.now), ctx.zone) as LocalDate;
-  const endMinute = slotEndMinute(ctx.basics.routine);
+  // A day's awake wall minutes: the gaps between its off ranges.
+  const awakeMinutes: Array<[number, number]> = [];
+  let edge = 0;
+  const ends: Array<[number, number]> = [...offRanges(ctx.basics.routine), [1440, 1440]];
+  for (const [from, to] of ends) {
+    if (from > edge) awakeMinutes.push([edge, from]);
+    edge = to;
+  }
+  // Awake stretches as instants; one running past midnight (a night shift) stays one stretch.
+  const awake: Array<[number, number]> = [];
+  for (let i = 0; i < DAYS_AHEAD; i++) {
+    const date = addDays(today, i);
+    for (const [a, b] of awakeMinutes) {
+      const from = Date.parse(wallTimeToInstant(date, a, ctx.zone));
+      const to = Date.parse(wallTimeToInstant(date, b, ctx.zone));
+      const last = awake.at(-1);
+      if (last && last[1] === from) last[1] = to;
+      else awake.push([from, to]);
+    }
+  }
   const busy = ctx.busy
     .map((r) => ({ start: Date.parse(r.start), end: Date.parse(r.end) }))
     .sort((a, b) => a.start - b.start);
@@ -53,13 +71,8 @@ function freeSlots(ctx: AssistantContext): FreeSlot[] {
       out.push({ start: canonicalInstant(from), end: canonicalInstant(to) });
     }
   };
-  for (let i = 0; i < DAYS_AHEAD; i++) {
-    const date = addDays(today, i);
-    let from = Math.max(
-      nowMs,
-      Date.parse(wallTimeToInstant(date, SLOT_WINDOW.startMinute, ctx.zone)),
-    );
-    const to = Date.parse(wallTimeToInstant(date, endMinute, ctx.zone));
+  for (const [start, to] of awake) {
+    let from = Math.max(nowMs, start);
     for (const b of busy) {
       if (b.start >= to) break;
       if (b.end <= from) continue;

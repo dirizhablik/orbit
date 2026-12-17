@@ -1,4 +1,4 @@
-import { slotEndMinute } from "@/modules/basics/domain";
+import { bedMinute, heavyAfterMinute } from "@/modules/basics/domain";
 import { addDays, wallTimeToInstant, weekStartOf } from "@/modules/events/domain";
 import {
   canonicalInstant,
@@ -19,8 +19,6 @@ import type { AssistantRequest } from "./request";
 
 const MINUTE_MS = 60_000;
 const WEEKS = 6;
-const AFTERNOON = 13 * 60;
-const EVENING = 17 * 60;
 const STEP = 30;
 const TRIES = 3;
 /** By `getUTCDay()`; tried Monday first (ties go to the earlier weekday). */
@@ -31,8 +29,9 @@ const weekdayOf = (date: LocalDate) => new Date(Date.parse(date)).getUTCDay();
 
 /**
  * "Could I start bouldering twice a week?": for each weekday and each start on a 30-minute grid
- * from 1pm to the routine's slot end (evening starts first, so a tie keeps the evening), how many
- * of the last 6 weeks had the asked minutes free there (`pastBusy`). The best weekdays, one per
+ * through the usual awake day (up to the heavy-work cutoff or wind-down, past midnight for a night
+ * shift; a tie keeps the earliest start from its middle on, else the earliest), how many of the
+ * last 6 weeks had the asked minutes free there (`pastBusy`). The best weekdays, one per
  * time a week, become the lines; the best one is tried on its next 3 dates from next week (the
  * user's week start) that are free in `busy`, within its 28 days.
  */
@@ -40,10 +39,17 @@ export function fitNew(request: AssistantRequest, ctx: AssistantContext): Assist
   const minutes = request.minutes ?? 60;
   const times = request.timesPerWeek ?? 1;
   const today = localDateAt(Date.parse(ctx.now), ctx.zone) as LocalDate;
-  const last = slotEndMinute(ctx.basics.routine) - minutes;
-  const starts: number[] = [];
-  for (let m = EVENING; m <= last; m += STEP) starts.push(m);
-  for (let m = AFTERNOON; m < EVENING && m <= last; m += STEP) starts.push(m);
+  const { routine } = ctx.basics;
+  // The awake day in minutes after its midnight: up to the cutoff, which may pass 24:00.
+  const cutoff = Math.min(heavyAfterMinute(routine), bedMinute(routine) - 60);
+  const end = routine.up + ((((cutoff - routine.up) % 1440) + 1440) % 1440);
+  const middle = (routine.up + end) / 2;
+  const awake: number[] = [];
+  for (let m = routine.up; m + minutes <= end; m += STEP) awake.push(m);
+  // Tried in this order, so a tie keeps the first; a start past 24:00 is that wall time.
+  const starts = [...awake.filter((m) => m >= middle), ...awake.filter((m) => m < middle)].map(
+    (m) => m % 1440,
+  );
   const busy = ctx.pastBusy.map((r) => ({ start: Date.parse(r.start), end: Date.parse(r.end) }));
   const past = Array.from({ length: WEEKS * 7 }, (_, i) => addDays(today, -i - 1));
 
@@ -69,9 +75,7 @@ export function fitNew(request: AssistantRequest, ctx: AssistantContext): Assist
   const top = best[0];
   if (!top) {
     return {
-      lines: [
-        `None of the last ${WEEKS} weeks had ${formatDuration(minutes)} free on an afternoon or evening.`,
-      ],
+      lines: [`None of the last ${WEEKS} weeks had ${formatDuration(minutes)} free.`],
       actions: [],
       misfits: [],
       picker: null,

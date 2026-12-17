@@ -195,14 +195,26 @@ describe("planDay", () => {
     expect(answer.misfits.map((m) => m.title)).toEqual(["B"]);
   });
 
-  it("starts tomorrow's plan at the routine's up time", () => {
-    const routine = { ...DEFAULT_ROUTINE, up: 435 }; // 7:15am
+  it("starts tomorrow's plan on the first half hour after the routine's up time", () => {
+    const routine = { ...DEFAULT_ROUTINE, up: 435 }; // 7:15am: off hours end there
     const answer = planDay(tomorrow, context({ tasks: [task("A"), task("B")] }, routine));
     expect(booked(answer.actions).map((b) => b.start)).toEqual([
-      at("2026-12-10", "07:15"),
-      at("2026-12-10", "08:15"),
+      at("2026-12-10", "07:30"),
+      at("2026-12-10", "08:30"),
     ]);
-    expect(answer.lines[0]).toBe("Tomorrow, 2 tasks fit between 7:15am and 9:15am.");
+    expect(answer.lines[0]).toBe("Tomorrow, 2 tasks fit between 7:30am and 9:30am.");
+  });
+
+  it("plans a night shift's early morning and never its sleep", () => {
+    // Up 15:00, bed 07:00, no heavy work after 05:00: off 05:00 to 15:00.
+    const routine = { ...DEFAULT_ROUTINE, up: 900, bed: 420, heavyAfter: 300 };
+    const tasks = ["A", "B", "C"].map((t) => task(t, { estimateMinutes: 120 }));
+    const answer = planDay(tomorrow, context({ tasks }, routine));
+    expect(booked(answer.actions).map((b) => b.start)).toEqual([
+      at("2026-12-10", "00:00"),
+      at("2026-12-10", "02:00"),
+      at("2026-12-10", "15:00"),
+    ]);
   });
 
   it("puts tasks due today first, then later dues, then undated ones oldest first", () => {

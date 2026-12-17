@@ -1,4 +1,4 @@
-import { slotEndMinute } from "@/modules/basics/domain";
+import { offRanges } from "@/modules/basics/domain";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
 import { findSlotOnDay } from "@/modules/planning/domain";
 import {
@@ -44,16 +44,17 @@ const tasksText = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
 /**
  * "Plan my day" / "Plan tomorrow": the Inbox's tasks (undated or due within 7 days; a past-due
  * Canvas task can't be done late), most urgent first, each take the day's first free half hour of
- * their length, from the routine's up time (and the asked time, and now) to its slot end, around
- * `busy` (events, meals, walks) and the blocks placed before them. Each placed task is booked with
+ * their length, outside the routine's off hours (from the asked time, and now), around `busy`
+ * (events, meals, walks, nights) and the blocks placed before them. Each placed task is booked with
  * `schedule_task`; "Add all" books them all, so at most `MAX_TAP_WRITES` are placed.
  */
 export function planDay(request: AssistantRequest, ctx: AssistantContext): AssistantAnswer {
   const today = localDateAt(Date.parse(ctx.now), ctx.zone) as LocalDate;
   const asked = request.when?.day ?? today;
   const day = asked > today ? asked : today;
-  const { routine } = ctx.basics;
-  const endMinute = slotEndMinute(routine);
+  const off = offRanges(ctx.basics.routine);
+  // The day's last awake minute: where the evening's off hours start, else midnight.
+  const endMinute = off.find(([, to]) => to === 1440)?.[0] ?? 1440;
   const horizon = localMidnightInstant(addDays(day, DUE_WITHIN_DAYS + 1), ctx.zone);
 
   const tasks = ctx.tasks
@@ -87,11 +88,10 @@ export function planDay(request: AssistantRequest, ctx: AssistantContext): Assis
       busy,
       minutes,
       date: day,
-      fromMinute: Math.max(routine.up, request.when?.minute ?? 0),
-      startMinute: routine.up,
+      fromMinute: request.when?.minute ?? 0,
       now: ctx.now,
       zone: ctx.zone,
-      endMinute,
+      off,
     });
     if (start === null) {
       misfits.push({

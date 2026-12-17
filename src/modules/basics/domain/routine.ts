@@ -50,9 +50,20 @@ export function heavyAfterMinute(r: Routine): number {
   return r.heavyAfter < 720 ? r.heavyAfter + 1440 : r.heavyAfter;
 }
 
-/** Where the slot finder's day ends: 22:00, the heavy-work cutoff, or wind-down, whichever is first. */
-export function slotEndMinute(r: Routine): number {
-  return Math.min(1320, heavyAfterMinute(r), bedMinute(r) - 60);
+/**
+ * Wall-minute ranges of any date where nothing is suggested: from the heavy-work cutoff (or
+ * wind-down, if first) to the usual wake, cut at midnight. Default: `[[0, 480], [1320, 1440]]`.
+ */
+export function offRanges(r: Routine): Array<[number, number]> {
+  const from = Math.min(heavyAfterMinute(r), bedMinute(r) - 60) % 1440;
+  const length = (((r.up - from) % 1440) + 1440) % 1440;
+  if (length === 0) return [];
+  return from + length <= 1440
+    ? [[from, from + length]]
+    : [
+        [0, from + length - 1440],
+        [from, 1440],
+      ];
 }
 
 /** Minutes of sleep the routine plans, bed to up; 0 means no sleep. */

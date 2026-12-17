@@ -115,6 +115,9 @@ describe("loadHistory", () => {
     expect(h.log).toEqual([{ kind: "snack", weekday: 2, outcome: "dismissed" }]);
     // The event happening now is busy for slots; meals and walks join it.
     expect(h.busy).toContainEqual({ start: "2026-12-10T11:00:00Z", end: "2026-12-10T13:00:00Z" });
-    expect(h.slotEnd).toBeGreaterThan(0);
+    expect(h.off).toEqual([
+      [0, 480],
+      [1320, 1440],
+    ]);
   });
 });

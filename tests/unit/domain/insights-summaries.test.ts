@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
+import { DEFAULT_ROUTINE, offRanges } from "@/modules/basics/domain";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
 import type { Habit } from "@/modules/habits/domain";
 import type { Task } from "@/modules/tasks/domain";
@@ -156,7 +156,7 @@ function history(over: Partial<History> = {}): History {
     log: [],
     hidden: new Set(),
     busy: [],
-    slotEnd: 1320,
+    off: offRanges(DEFAULT_ROUTINE),
     ...over,
   };
 }
