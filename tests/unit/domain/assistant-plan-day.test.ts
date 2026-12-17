@@ -67,7 +67,7 @@ const context = (
   days: [],
   busy: [],
   pastBusy: [],
-  basics: { routine, places: [], walks: [], overrides: [] },
+  basics: { routine, places: [], walks: [], overrides: [], sleepOverrides: [] },
   tasks: [],
   slipping: [],
   people: [],

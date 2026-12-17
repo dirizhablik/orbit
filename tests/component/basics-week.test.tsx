@@ -48,7 +48,13 @@ const event = (title: string, start: string, end: string, date: LocalDate): Cale
   task: null,
 });
 
-const ctx: BasicsContext = { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] };
+const ctx: BasicsContext = {
+  routine: DEFAULT_ROUTINE,
+  places: [],
+  walks: [],
+  overrides: [],
+  sleepOverrides: [],
+};
 
 function fakeActions() {
   const change = (input: unknown) =>

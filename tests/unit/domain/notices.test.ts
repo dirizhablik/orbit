@@ -83,6 +83,8 @@ function run(
     places,
     walks: [],
     overrides: over.overrides ?? [],
+    nearby: [],
+    sleepOverrides: [],
     now,
   });
   return noticesFor({
@@ -236,6 +238,8 @@ describe("noticesFor: moved and skipped meals", () => {
       places: [],
       walks: [],
       overrides: [{ date: DAY, meal: "lunch", skipped: true, movedMinute: null }],
+      nearby: [],
+      sleepOverrides: [],
       now,
     });
     const out = noticesFor({

@@ -132,7 +132,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   days: [],
   busy: [],
   pastBusy: [],
-  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] },
+  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [], sleepOverrides: [] },
   tasks: [],
   slipping: [],
   people: [],
@@ -188,7 +188,13 @@ describe("shouldI", () => {
   const presentation = item("Presentation", "2026-12-13", "09:00", "10:00");
   const partyNight = context({
     days: daysOf([party, presentation]),
-    basics: { routine: DEFAULT_ROUTINE, places: [home, library], walks: [], overrides: [] },
+    basics: {
+      routine: DEFAULT_ROUTINE,
+      places: [home, library],
+      walks: [],
+      overrides: [],
+      sleepOverrides: [],
+    },
     slipping: [slip("Jordan", 19)],
   });
 
@@ -288,7 +294,13 @@ describe("shouldI", () => {
       context({
         now: at("2027-03-10", "14:00"),
         days: daysOf([springParty]),
-        basics: { routine: DEFAULT_ROUTINE, places: [home, library], walks: [], overrides: [] },
+        basics: {
+          routine: DEFAULT_ROUTINE,
+          places: [home, library],
+          walks: [],
+          overrides: [],
+          sleepOverrides: [],
+        },
       }),
       springParty.key,
     );

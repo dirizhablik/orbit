@@ -54,3 +54,14 @@ export function heavyAfterMinute(r: Routine): number {
 export function slotEndMinute(r: Routine): number {
   return Math.min(1320, heavyAfterMinute(r), bedMinute(r) - 60);
 }
+
+/** Minutes of sleep the routine plans, bed to up; 0 means no sleep. */
+export function sleepTarget(r: Routine): number {
+  return (((r.up - bedMinute(r)) % 1440) + 1440) % 1440;
+}
+
+/** The routine's night in minutes after the night date's midnight: 00:00 to 08:00 is 1440-1920. */
+export function usualNight(r: Routine): { bed: number; wake: number } {
+  const bed = bedMinute(r);
+  return { bed, wake: bed + sleepTarget(r) };
+}

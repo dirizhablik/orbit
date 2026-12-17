@@ -88,7 +88,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   days: [],
   busy: [],
   pastBusy: [],
-  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] },
+  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [], sleepOverrides: [] },
   tasks: [],
   slipping: [],
   people: [],

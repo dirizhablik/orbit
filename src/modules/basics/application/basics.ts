@@ -26,7 +26,8 @@ export async function getBasicsContext(
     deps.places.walks(userId),
     deps.basics.overrides.list(userId, range),
   ]);
-  return { routine: routine ?? DEFAULT_ROUTINE, places, walks, overrides };
+  // Sleep overrides load in Task 6 (sleep_overrides table); none until then.
+  return { routine: routine ?? DEFAULT_ROUTINE, places, walks, overrides, sleepOverrides: [] };
 }
 
 const Meal = z.enum(["breakfast", "lunch", "dinner"]);

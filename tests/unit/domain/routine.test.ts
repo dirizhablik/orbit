@@ -71,6 +71,8 @@ describe("routine", () => {
         places: [],
         walks: [],
         overrides: [],
+        nearby: [],
+        sleepOverrides: [],
         now: wallTimeToInstant(date, 0, zone),
       }).find((b) => b.kind === "wind");
     expect(wind(0)).toMatchObject({

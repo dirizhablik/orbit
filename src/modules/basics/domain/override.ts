@@ -31,3 +31,9 @@ export function overrideAfter(previous: Row | null, change: MealChange): Row | n
           : { skipped: previous?.skipped ?? false, movedMinute: null };
   return row && (row.skipped || row.movedMinute !== null) ? row : null;
 }
+
+/**
+ * The student's own night: wall minutes 0-1439 on a 15-minute step. `bed` under 720 is after
+ * midnight, as in the routine; `wake` is its first occurrence after `bed`.
+ */
+export type SleepOverride = { night: LocalDate; bed: number; wake: number };

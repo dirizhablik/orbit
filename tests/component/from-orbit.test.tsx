@@ -61,6 +61,7 @@ const ctx = (over: Partial<BasicsContext> = {}): BasicsContext => ({
   places: [],
   walks: [],
   overrides: [],
+  sleepOverrides: [],
   ...over,
 });
 
