@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { countsTowardDay, offAreas } from "@/modules/events/domain";
+import { countsTowardDay, offAreas, type CalendarItem } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
-import type { LifeAreaId } from "@/modules/shared/domain";
+import type { LifeAreaId, TaskId } from "@/modules/shared/domain";
 import { makeArea } from "../fixtures";
 
 const SLEEP = "11111111-1111-4111-8111-111111111111" as LifeAreaId;
@@ -34,8 +34,13 @@ describe("countsTowardDay", () => {
   });
   it("tasks always count, even in an off area", () => {
     expect(countsTowardDay(item({ kind: "due", lifeAreaId: SLEEP }), off)).toBe(true);
-    const task = { id: "t", done: false, blockStart: null, missed: false };
-    expect(countsTowardDay(item({ lifeAreaId: SLEEP, task } as never), off)).toBe(true);
+    const task: NonNullable<CalendarItem["task"]> = {
+      id: "00000000-0000-4000-8000-000000000001" as TaskId,
+      done: false,
+      blockStart: null,
+      missed: false,
+    };
+    expect(countsTowardDay(item({ lifeAreaId: SLEEP, task }), off)).toBe(true);
   });
 });
 

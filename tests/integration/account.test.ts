@@ -226,6 +226,8 @@ describe("account export and deletion of areas data", () => {
     ]);
     expect(JSON.stringify(result)).not.toContain("six-b");
     expect(JSON.stringify(result.areaExamples)).not.toContain("vector");
+    expect(result.lifeAreas.length).toBeGreaterThan(0);
+    expect(result.lifeAreas.every((l) => l.counts === true)).toBe(true);
 
     await new SupabaseAccountDeleter().deleteUser(a.userId);
     const tables = [
