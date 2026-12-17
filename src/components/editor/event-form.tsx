@@ -116,6 +116,13 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         maxLength={TITLE_MAX}
         autoFocus={isNew}
         onChange={(e) => change({ title: e.target.value })}
+        // Enter saves and closes, as Escape does; not while an input method is still composing.
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            close();
+          }
+        }}
         className="-mx-1 rounded-md px-1 py-0.5 text-[19px] font-semibold tracking-[-0.01em] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
       />
 

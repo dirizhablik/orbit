@@ -296,6 +296,38 @@ describe("EventCard", () => {
     }
   });
 
+  it("Enter in the title creates a new event and closes the card, as Escape does", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-08T15:20:00Z")); // 10:20 in New York
+    try {
+      const { actions, user } = renderToday();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      screen.getByRole("button", { name: "New event" }).focus();
+      await user.keyboard("{Enter}");
+      await user.keyboard("Office hours{Enter}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(actions.create).toHaveBeenCalledTimes(1);
+      expect(actions.create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Office hours" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Enter in an existing event's title saves once and closes", async () => {
+    const { actions, user } = renderToday();
+    await user.click(block("Lecture"));
+    await user.clear(field("Title"));
+    await user.type(field("Title"), "Exam review{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actions.update).toHaveBeenCalledTimes(1);
+    expect(actions.update).toHaveBeenCalledWith({
+      target: lecture.ref,
+      patch: { title: "Exam review" },
+    });
+  });
+
   it('an end before the start marks "Ends" invalid and saves everything but the timing', async () => {
     const { actions, user } = renderToday();
     await user.click(block("Lecture"));
