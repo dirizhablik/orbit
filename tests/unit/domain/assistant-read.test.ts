@@ -43,6 +43,24 @@ describe("readQuestion", () => {
 
   it("reads the week recap", () => {
     expect(read("how is my week going")).toMatchObject({ intent: "week_recap", when: null });
+    for (const q of [
+      "How's my week?",
+      "how was last week",
+      "how did my week go",
+      "week recap",
+      "how am I doing",
+    ]) {
+      expect(read(q), q).toMatchObject({ intent: "week_recap" });
+    }
+  });
+
+  it("a week that's free asks for ideas, not a recap", () => {
+    for (const q of [
+      "what should i do this week since im pretty free",
+      "i have some time this week? What should i spend it on?",
+    ]) {
+      expect(read(q), q).toMatchObject({ intent: "free_time" });
+    }
   });
 
   it("reads should_i with an event reference", () => {

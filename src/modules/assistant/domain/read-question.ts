@@ -17,10 +17,11 @@ const INTENTS: [Intent, RegExp][] = [
     // "What should I do? I want to go out" asks for ideas, not about an event.
     /^(?!.*\bwhat (?:should|can) i do\b).*\b(?:should|can|could|may|do)\s+i\b.*\b(?:go|skip|attend|miss|cancel|make it|come|still)\b/i,
   ],
-  ["week_recap", /\b(?:week|recap)\b|how (?:am i|did i) doing/i],
+  // "Week" alone isn't a recap: "what should I do this week" asks for ideas.
+  ["week_recap", /\brecap\b|\bhow(?:'s| is| was| did)\b.*\bweek\b|how (?:am i|did i) doing/i],
   [
     "free_time",
-    /free time|what (?:should i|to|can i) do|right now|bored|do (?:today|tonight)|not (?:really )?feeling/i,
+    /free time|what (?:should i|to|can i) do|right now|bored|do (?:today|tonight)|not (?:really )?feeling|\bspend (?:it|my time)\b|\bi'?m (?:pretty |kind of |really )?free\b|\bhave (?:some|a lot of) (?:free )?time\b/i,
   ],
 ];
 const MOODS: [Mood, RegExp][] = [
