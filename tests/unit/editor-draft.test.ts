@@ -41,6 +41,8 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
   ...over,
@@ -145,7 +147,7 @@ describe("draft", () => {
       location: "Room 1",
       notes: "",
       meetingLink: "",
-      areaPicked: false,
+      alsoLifeAreaId: null,
     });
   });
 

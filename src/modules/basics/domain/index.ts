@@ -4,3 +4,4 @@ export * from "./walk";
 export * from "./override";
 export * from "./plan-basics";
 export * from "./day";
+export * from "./routine-suggest";

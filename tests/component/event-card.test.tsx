@@ -46,6 +46,8 @@ const lecture: CalendarItem = {
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
 };
@@ -110,6 +112,9 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    batch: vi.fn(),
+    undoBatch: vi.fn(),
+    answerArea: vi.fn(),
   };
 }
 

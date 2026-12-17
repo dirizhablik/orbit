@@ -20,6 +20,10 @@ export interface StoredEvent {
   busy: boolean;
   cancelled: boolean;
   lifeAreaId: LifeAreaId | null;
+  /** A second area the event counts for; never equal to `lifeAreaId`. */
+  alsoLifeAreaId: LifeAreaId | null;
+  /** How sure Orbit's guess was; null when the user set the area. */
+  areaGuess: "confident" | "unsure" | "none" | null;
   areaSetByUser: boolean;
   /** The task this event is the scheduled block of; set only by task scheduling, never by event edits. */
   taskId: TaskId | null;

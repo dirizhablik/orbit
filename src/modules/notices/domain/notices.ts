@@ -1,5 +1,5 @@
 import type { Basic, Place, Routine } from "@/modules/basics/domain";
-import { heavyAfterMinute, MEAL_WINDOWS } from "@/modules/basics/domain";
+import { heavyAfterMinute, MEAL_WINDOWS, type RoutineSuggestion } from "@/modules/basics/domain";
 import { addDays, minuteOfDay, wallTimeToInstant } from "@/modules/events/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
@@ -14,7 +14,9 @@ import {
 
 export type NoticeFix =
   | { kind: "end_event"; itemKey: string; end: Instant; logKind: "meal_fix" | "end_late" }
-  | { kind: "add_snack"; start: Instant; logKind: "snack" | "meal_fix" };
+  | { kind: "add_snack"; start: Instant; logKind: "snack" | "meal_fix" }
+  /** "Make it usual": answered through the routine use case, which logs it. */
+  | { kind: "routine"; meal: RoutineSuggestion["meal"]; minute: number };
 
 export type Notice = {
   /** `<kind>:<basic key or item key>`; never a title. */
@@ -50,6 +52,8 @@ export function noticesFor(input: {
   places: readonly Place[];
   areas: readonly LifeArea[];
   dismissed: readonly string[];
+  /** "Orbit noticed" suggestions not yet answered; shown on today only. */
+  routineSuggestions?: readonly RoutineSuggestion[];
   clock: (at: Instant) => string;
 }): Notice[] {
   const { date, zone, now, routine, clock } = input;
@@ -221,6 +225,21 @@ export function noticesFor(input: {
         : null,
       areaId: item.lifeAreaId,
     });
+  }
+
+  if (date === localDateAt(nowMs, zone)) {
+    for (const s of input.routineSuggestions ?? []) {
+      out.push({
+        id: s.id,
+        title: `You eat ${s.meal} around ${clock(at(s.minute))}. Make that your usual?`,
+        body: "",
+        fix: {
+          label: "Make it usual",
+          action: { kind: "routine", meal: s.meal, minute: s.minute },
+        },
+        areaId: null,
+      });
+    }
   }
 
   return out.filter((n) => !input.dismissed.includes(n.id));

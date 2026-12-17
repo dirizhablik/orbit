@@ -25,6 +25,7 @@ const span = (title: string, date: string, hour = 10): Span => ({
   key: `${title}${date}`,
   title,
   lifeAreaId: null,
+  alsoLifeAreaId: null,
   start: `${date}T${hour}:00:00.000Z` as Instant,
   end: `${date}T${hour + 1}:00:00.000Z` as Instant,
   date: d(date),
@@ -69,11 +70,14 @@ describe("personPlanned", () => {
 describe("personOverdue", () => {
   const today = d("2026-12-10");
   it("is overdue past everyDays", () => {
-    expect(personOverdue(person(), d("2026-11-20"), today, UTC)).toEqual({ days: 20 });
+    expect(personOverdue(person(), d("2026-11-20"), today, UTC)).toEqual({
+      days: 20,
+      never: false,
+    });
     expect(personOverdue(person(), d("2026-11-26"), today, UTC)).toBeNull();
   });
   it("measures from createdAt when never seen", () => {
-    expect(personOverdue(person(), null, today, UTC)).toEqual({ days: 39 });
+    expect(personOverdue(person(), null, today, UTC)).toEqual({ days: 39, never: true });
     expect(
       personOverdue(person({ createdAt: "2026-12-05T00:00:00.000Z" as Instant }), null, today, UTC),
     ).toBeNull();
@@ -83,6 +87,6 @@ describe("personOverdue", () => {
     const p = person({ createdAt: "2026-11-25T20:00:00.000Z" as Instant });
     const t = d("2026-12-10");
     expect(personOverdue(p, null, t, TOKYO)).toBeNull();
-    expect(personOverdue(p, null, t, UTC)).toEqual({ days: 15 });
+    expect(personOverdue(p, null, t, UTC)).toEqual({ days: 15, never: true });
   });
 });

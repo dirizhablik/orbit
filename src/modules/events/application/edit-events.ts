@@ -1,3 +1,4 @@
+import { guessEvents, learnArea } from "@/modules/area-guess/application/use-cases";
 import { requireActor, requireOwned, type Actor } from "@/modules/shared/application";
 import {
   DomainError,
@@ -36,7 +37,7 @@ import {
   type UndoFields,
 } from "../domain";
 import type { NewEvent } from "../domain/stored-event";
-import type { EditDeps, OwnedEvent, StoredFields } from "./ports";
+import type { EditDeps, GuessingEditDeps, OwnedEvent, StoredFields } from "./ports";
 
 const DAY_MS = 86_400_000;
 const invalid = (message: string) => new DomainError("validation_failed", message);
@@ -44,29 +45,38 @@ const invalid = (message: string) => new DomainError("validation_failed", messag
 export async function createEvent(
   actor: Actor | null,
   input: unknown,
-  deps: EditDeps,
+  deps: GuessingEditDeps,
 ): Promise<{ id: EventId; undo: Undo }> {
   const { userId } = requireActor(actor);
   const parsed = NewEventInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event");
-  const { timing: picked, rule: given, ...fields } = parsed.data;
-  await checkArea(userId, fields.lifeAreaId, deps);
+  const { timing: picked, rule: given, areaPicked, ...fields } = parsed.data;
+  await checkAreas(userId, [fields.lifeAreaId, fields.alsoLifeAreaId], deps);
   const id = deps.events.newId();
   const timing: EventTiming =
     picked.kind === "timed" ? { ...picked, timeZone: await profileZone(userId, deps) } : picked;
   const rule = given ? withUntil(given, timing) : null;
   const start = rule ? startOnRule(timing, rule) : timing;
+  // A caller's area (the editor's, a planner's) is kept, never guessed over; only a pick teaches.
+  const areaSetByUser = fields.lifeAreaId !== null;
   await deps.events.insert(userId, {
     ...fields,
     id,
     timing: start,
-    areaSetByUser: fields.lifeAreaId !== null,
+    alsoLifeAreaId: fields.alsoLifeAreaId ?? null,
+    areaGuess: null,
+    areaSetByUser,
     taskId: null,
     cancelled: false,
     rule: rule && endNotBefore(rule, start),
     recurringEventId: null,
     originalStart: null,
+    ...(!areaSetByUser && (await guessed(userId, { id, title: fields.title }, deps))),
   });
+  if (areaSetByUser && areaPicked) {
+    const { title, lifeAreaId, alsoLifeAreaId = null } = fields;
+    await learned(userId, { title, lifeAreaId, alsoLifeAreaId }, deps);
+  }
   // A "delete" Undo refuses a series row; a new series is undone by a series Undo.
   const undo: Undo = rule
     ? { kind: "series", writes: [{ op: "delete", id }] }
@@ -77,7 +87,7 @@ export async function createEvent(
 export async function updateEvent(
   actor: Actor | null,
   input: unknown,
-  deps: EditDeps,
+  deps: GuessingEditDeps,
 ): Promise<{ undo: Undo }> {
   const owner = requireActor(actor);
   const parsed = UpdateInputSchema.safeParse(input);
@@ -86,24 +96,55 @@ export async function updateEvent(
   const { rule, ...rest } = parsed.data.patch;
   // "Does not repeat" (null) is the stop below, or nothing to do on a one-off.
   const patch: EventPatch = rule ? { ...rest, rule } : rest;
+  // A hand-set area teaches Orbit the title the event has after the save.
+  const done = async (result: { undo: Undo }, title: string) => {
+    if (patch.lifeAreaId !== undefined) {
+      const sorted = { lifeAreaId: patch.lifeAreaId, alsoLifeAreaId: patch.alsoLifeAreaId ?? null };
+      await learned(owner.userId, { title: patch.title ?? title, ...sorted }, deps);
+    }
+    return result;
+  };
   const wide = scope === "following" || scope === "all";
   const found = (wide || rule !== undefined) && (await seriesOf(owner, target, deps));
   if (found) {
-    await checkArea(owner.userId, patch.lifeAreaId, deps);
+    const { series } = found;
+    await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps, series);
     const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
+    // A renamed series is guessed again, but never over areas the user set.
+    const renamed =
+      fields.title !== undefined && fields.title !== series.title && !fields.areaSetByUser;
+    const guessFor = (row: OwnedEvent) =>
+      renamed && !row.areaSetByUser
+        ? guessed(owner.userId, { id: series.id, title: fields.title! }, deps)
+        : null;
     if (rule === null && !wide) {
-      return editSeries(
+      // The stop's fields land only on the one-off it leaves (exceptions go, the series just ends),
+      // which takes the chosen occurrence's exception's values, else the series'.
+      const exceptions = await deps.events.seriesExceptions(owner.userId, series.id);
+      const key = Date.parse(found.chosen.originalStart);
+      const own = exceptions.find((e) => Date.parse(e.originalStart!) === key);
+      const stopFields = { ...fields, ...(await guessFor(own ?? series)) };
+      const stop = await editSeries(
         owner,
         found,
-        (s) => planStopSeries({ ...s, fields, newId: deps.events.newId() }),
+        (s) => planStopSeries({ ...s, fields: stopFields, newId: deps.events.newId() }),
         deps,
       );
+      return done(stop, (own ?? series).title);
     }
     if (!wide) throw invalid("A new rule applies to following or all events");
     if (rule === null) throw invalid("Does not repeat applies to this event only");
     const change = { kind: "update", fields } as const;
     const newId = () => deps.events.newId();
-    return editSeries(owner, found, (s) => planSeriesEdit({ ...s, change, scope, newId }), deps);
+    // Exceptions keep their areas; a split's new series takes the guess unless it is user-set.
+    const guess = await guessFor(series);
+    const edited = await editSeries(
+      owner,
+      found,
+      (s) => withSeriesGuess(planSeriesEdit({ ...s, change, scope, newId }), series.id, guess),
+      deps,
+    );
+    return done(edited, series.title);
   }
   const resolved = await resolveTarget(owner, target, deps);
   const { row } = resolved;
@@ -115,26 +156,38 @@ export async function updateEvent(
   if (row.taskId !== null && patch.timing && patch.timing.kind !== "timed") {
     throw invalid("A task's block stays timed");
   }
-  await checkArea(owner.userId, patch.lifeAreaId, deps);
+  await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps, row);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
   if (Object.keys(fields).length === 0) throw invalid("Nothing to change");
+  // A new title is guessed again unless the user set the area. An exception goes by its series' calendar.
+  if (
+    fields.title !== undefined &&
+    fields.title !== row.title &&
+    !fields.areaSetByUser &&
+    !row.areaSetByUser
+  ) {
+    const id = row.recurringEventId ?? row.id;
+    const guess = await guessed(owner.userId, { id, title: fields.title }, deps);
+    Object.assign(fields, guess);
+  }
 
   // Only a stored one-off gets here with a rule: occurrences and exceptions were found above.
   if (fields.rule && resolved.stored) {
     const timing = startOnRule(fields.timing ?? row.timing, fields.rule);
     if (timing !== row.timing) fields.timing = timing;
     fields.rule = endNotBefore(fields.rule, timing);
-    return applyWrites(owner, [resolved.row], [{ op: "update", id: row.id, fields }], deps);
+    const writes: SeriesWrite[] = [{ op: "update", id: row.id, fields }];
+    return done(await applyWrites(owner, [resolved.row], writes, deps), row.title);
   }
   if (!resolved.stored) {
     await deps.events.insert(owner.userId, { ...row, ...fields });
-    return { undo: { kind: "delete", eventId: row.id } };
+    return done({ undo: { kind: "delete", eventId: row.id } }, row.title);
   }
   const previous = Object.fromEntries(
     Object.keys(fields).map((key) => [key, row[key as keyof StoredFields]]),
   ) as UndoFields;
   await deps.events.update(owner.userId, row.id, fields);
-  return { undo: { kind: "patch", eventId: row.id, fields: previous } };
+  return done({ undo: { kind: "patch", eventId: row.id, fields: previous } }, row.title);
 }
 
 export async function deleteEvent(
@@ -269,6 +322,7 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
   const existing = await deps.events.findException(actor.userId, series.id, originalStart);
   if (existing) return { stored: true, row: existing };
   const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = series;
+  const { alsoLifeAreaId, areaGuess } = series;
   return {
     stored: false,
     row: {
@@ -279,6 +333,8 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
       meetingLink,
       busy,
       lifeAreaId,
+      alsoLifeAreaId,
+      areaGuess,
       areaSetByUser,
       taskId: null,
       timing: match.timing,
@@ -334,7 +390,11 @@ async function toFields(
   const fields = Object.fromEntries(
     Object.entries(rest).filter(([, value]) => value !== undefined),
   ) as StoredFields & Pick<SeriesFields, "rule">;
-  if (patch.lifeAreaId !== undefined) fields.areaSetByUser = true;
+  // The user's areas replace the guess; an also area left out goes (it could equal the new primary).
+  if (patch.lifeAreaId !== undefined) {
+    const alsoLifeAreaId = patch.alsoLifeAreaId ?? null;
+    Object.assign(fields, { areaSetByUser: true, areaGuess: null, alsoLifeAreaId });
+  }
   if (timing?.kind === "all_day") fields.timing = timing;
   else if (timing) {
     // A timed event keeps its zone; all-day turning timed takes the profile's.
@@ -358,16 +418,80 @@ function withUntil(rule: RepeatRule, timing: EventTiming): RepeatRule {
   return { ...rule, end: { kind: "until", until: endOfDay(date.data, timing.timeZone) } };
 }
 
-/** An area must be one of the owner's that isn't archived (`list` returns archived ones too; filter here). */
-async function checkArea(
+/**
+ * Each area must be one of the owner's that isn't archived (`list` returns archived ones too;
+ * filter here), unless the event already has it: the editor sends both areas when one changes.
+ */
+async function checkAreas(
   userId: UserId,
-  lifeAreaId: LifeAreaId | null | undefined,
+  ids: readonly (LifeAreaId | null | undefined)[],
   deps: EditDeps,
+  current?: { lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null },
 ) {
-  if (lifeAreaId === null || lifeAreaId === undefined) return;
+  const kept = [current?.lifeAreaId, current?.alsoLifeAreaId];
+  const given = ids.filter((id) => id !== null && id !== undefined && !kept.includes(id));
+  if (given.length === 0) return;
   const areas = await deps.areas.list(userId);
-  if (!areas.some((a) => a.id === lifeAreaId && a.archivedAt === null))
+  if (!given.every((id) => areas.some((a) => a.id === id && a.archivedAt === null)))
     throw invalid("Unknown area");
+}
+
+/** A hand-set area teaches Orbit the title (`learnArea`). Learning never fails a save. */
+async function learned(
+  userId: UserId,
+  sorted: Parameters<typeof learnArea>[1],
+  deps: GuessingEditDeps,
+): Promise<void> {
+  try {
+    await learnArea(userId, sorted, deps);
+  } catch (error) {
+    deps.warn("area_guess.learn_failed", {
+      code: error instanceof DomainError ? error.code : "unexpected",
+    });
+  }
+}
+
+/**
+ * Puts a renamed series' guess on its series rows only: the stored series when the edit renames it
+ * (a "following" cut only ends the old one, which keeps its title), and a new series a cut inserts.
+ */
+function withSeriesGuess(
+  writes: SeriesWrite[],
+  seriesId: EventId,
+  guess: StoredFields | null,
+): SeriesWrite[] {
+  if (guess === null) return writes;
+  return writes.map((w) => {
+    if (w.op === "update" && w.id === seriesId && w.fields.title !== undefined) {
+      return { ...w, fields: { ...w.fields, ...guess } };
+    }
+    if (w.op === "insert" && w.row.rule !== null && !w.row.areaSetByUser) {
+      return { ...w, row: { ...w.row, ...guess } };
+    }
+    return w;
+  });
+}
+
+/**
+ * Orbit's areas for an event the user hasn't sorted (`id` names the event whose calendar counts).
+ * Guessing never fails a save: on failure the guess is left empty, so a backfill tries again.
+ */
+async function guessed(
+  userId: UserId,
+  event: { id: EventId; title: string },
+  deps: GuessingEditDeps,
+): Promise<StoredFields> {
+  try {
+    const [guess] = await guessEvents(userId, [event], deps);
+    if (!guess) return {}; // a Canvas item keeps its calendar's area
+    const { lifeAreaId, alsoLifeAreaId } = guess;
+    return { lifeAreaId, alsoLifeAreaId, areaGuess: guess.guess };
+  } catch (error) {
+    deps.warn("area_guess.failed", {
+      code: error instanceof DomainError ? error.code : "unexpected",
+    });
+    return { areaGuess: null };
+  }
 }
 
 async function profileZone(userId: UserId, deps: EditDeps): Promise<TimeZoneId> {
@@ -378,7 +502,7 @@ async function profileZone(userId: UserId, deps: EditDeps): Promise<TimeZoneId> 
 
 function restorable(row: OwnedEvent): RestorableEvent {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, areaSetByUser, taskId, createdAt } = row;
+  const { lifeAreaId, alsoLifeAreaId, areaGuess, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -389,6 +513,8 @@ function restorable(row: OwnedEvent): RestorableEvent {
     busy,
     cancelled,
     lifeAreaId,
+    alsoLifeAreaId,
+    areaGuess,
     areaSetByUser,
     taskId,
     createdAt,

@@ -106,7 +106,9 @@ applications tracker for Career (company, role, stage, next step) and a People l
 when Ask Orbit is on, the LLM may reword it. No per-area stats pages. (Amended by the Stage 6a
 spec §7: the per-area lists are People (any area) and Checklists; the applications tracker is
 dropped, since applications are tasks with due dates; Courses aren't a separate table, since Coming
-up shows Canvas due items.)
+up shows Canvas due items. Amended by the Stage 6b spec §7: an event can have one "also" area; areas
+are guessed from the user's own sorted events, People and a local embedding model, and unsure
+guesses ask on Today. Hours count fully on Areas pages and half per area in Me.)
 
 **Inbox** — things added without a time; Orbit suggests a slot for each; drag or one-tap to
 schedule.
@@ -123,7 +125,8 @@ Canvas: what Orbit can and can't do, connect/disconnect, last sync), Data and pr
 on/off, export, delete account). (Amended by the Stage 5 spec §7: "Orbit noticed" suggestions move
 to Stage 6; Places' walking minutes come from a map service, OpenRouteService, when a key is set
 and Home is set, otherwise an estimate, and the student can fix any. Amended by the Stage 6a spec
-§7: "Orbit noticed" routine suggestions move to Stage 6b.)
+§7: "Orbit noticed" routine suggestions move to Stage 6b. Amended by the Stage 6b spec §7: they cover
+meal times.)
 
 **Add bar + Ask Orbit**
 - Add bar parses "gym sunday 10am 1h", "reply to dance captain", questions ("what should I do with
@@ -133,7 +136,8 @@ and Home is set, otherwise an estimate, and the student can fix any. Amended by 
 - Ask Orbit answers with actions the student can apply in one tap (free-time picker: 3 options for a
   slot and mood, each with a reason, plus what doesn't fit and why).
 - With an API key and Ask Orbit on: LLM understands free-form text. Without: rules-based parser and
-  canned planners (as in the prototype).
+  canned planners (as in the prototype). (Amended by the Stage 6b spec §7: Ask Orbit answers
+  `free_time`, `should_i`, `fit_new`, `plan_day` and `week_recap`; AI only turns text into a request.)
 
 **Autopilot (basics)** — meals (3 a day, within allowed windows, nearest free half hour to usual
 time), snack before practice, late dinner after practice, walks/leave times between places,
@@ -272,6 +276,11 @@ preview the student confirms. Context sent to the model is minimal (the text, th
 busy slots, area names). Requires `ANTHROPIC_API_KEY` (server-only) **and** the user's Ask Orbit
 switch. With either missing, the rules-based path runs and nothing is sent anywhere. Model ids live
 in config, not code.
+(Amended by the Stage 6b spec §7: the `LanguageModel` port is provider-neutral and its adapter speaks
+the OpenAI-compatible format (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_PROVIDER_NAME`,
+`AI_NO_TRAINING`), with Gemini the first provider configured. The context sent is the question,
+local date and time, zone and area names only: no busy slots or titles. LLM rewording of status text
+is dropped from v1.)
 
 7.5 **Scheduler.** Pure TypeScript functions: free-gap finding, first-fit placement, nearest-slot
 for basics, lane layout for overlaps, scoring for free-time ideas. Deterministic, unit-tested,
@@ -314,7 +323,8 @@ after the developer approves it. Each stage gets its own plan (superpowers:writi
 6. **Ask Orbit, Areas, Me.** Free-time picker, LLM adapter behind the switch (lights up when a key
    is added), Areas, Me (recap, goals, patterns). *Usable:* the whole prototype, real.
    (Amended by the Stage 6a spec §7: Stage 6 is split into 6a (Areas, habits, Slipping, Me) and
-   6b (Ask Orbit, LLM adapter, routine suggestions).)
+   6b (Ask Orbit, LLM adapter, routine suggestions). Amended by the Stage 6b spec §7: 6b is Ask Orbit,
+the AI adapter, smarter areas, routine suggestions and 6a's leftovers.)
 7. **Ship.** Vercel deploy (staging + production), Sentry with redaction, Playwright E2E for the
    main flows, CI on GitHub Actions, CSP with nonces. *Usable:* Orbit at a real URL on your phone.
 

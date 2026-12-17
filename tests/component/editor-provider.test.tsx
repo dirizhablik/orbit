@@ -55,6 +55,8 @@ const lecture: CalendarItem = {
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
 };
@@ -278,6 +280,9 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    batch: vi.fn(),
+    undoBatch: vi.fn(),
+    answerArea: vi.fn(),
   };
 }
 
@@ -641,6 +646,7 @@ describe("EditorProvider", () => {
         end: "2026-12-08T16:00:00Z",
       },
       lifeAreaId: null,
+      alsoLifeAreaId: null,
       location: null,
       meetingLink: null,
       notes: null,

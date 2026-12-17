@@ -1,10 +1,16 @@
 import { z } from "zod";
+import type { AreaUpdate } from "@/modules/area-guess/application/ports";
+import { guessForTitles } from "@/modules/area-guess/application/use-cases";
+import type { LifeArea } from "@/modules/life-areas/domain";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import {
   CalendarSourceIdSchema,
   DomainError,
   LifeAreaIdSchema,
+  type EventId,
   type Instant,
+  type LifeAreaId,
+  type UserId,
 } from "@/modules/shared/domain";
 import {
   parseCanvasFeedUrl,
@@ -98,7 +104,7 @@ const SourceChoicesSchema = z.array(
 
 /**
  * The calendar picker's save. Unticking stops imports (events stay; Canvas due items go); a new
- * default area re-applies to the calendar's events whose area the developer hasn't set.
+ * default area re-applies to the calendar's events whose area the user hasn't set.
  */
 export async function setCalendarSources(
   actor: Actor | null,
@@ -110,7 +116,11 @@ export async function setCalendarSources(
   const parsed = SourceChoicesSchema.safeParse(choices);
   if (!parsed.success) throw new DomainError("validation_failed", "Invalid calendar choices");
 
-  const [sources, areas] = await Promise.all([deps.sources.list(userId), deps.areas.list(userId)]);
+  const [sources, areas, google] = await Promise.all([
+    deps.sources.list(userId),
+    deps.areas.list(userId),
+    deps.connections.get(userId, "google"),
+  ]);
   const owned = new Map(sources.map((s) => [s.id as string, s]));
   const areaIds = new Set(areas.filter((a) => a.archivedAt === null).map((a) => a.id as string));
   // Check every choice before writing any, so a bad one changes nothing.
@@ -127,12 +137,10 @@ export async function setCalendarSources(
     if (toggled && !included) await deps.items.deleteBySource(userId, sourceId);
     if (before.defaultLifeAreaId !== defaultLifeAreaId) {
       const events = await deps.events.listAutoArea(userId, before.id);
+      const guessed = before.connectionId === google?.id;
       await deps.events.setAreas(
         userId,
-        events.map((e) => ({
-          id: e.id,
-          lifeAreaId: resolveAreaId(e.title, { defaultLifeAreaId }, areas),
-        })),
+        await areasFor(userId, guessed, events, defaultLifeAreaId, areas, deps),
       );
     }
     // Any toggle drops the sync cursors, so a re-ticked calendar pulls everything again.
@@ -143,6 +151,35 @@ export async function setCalendarSources(
     });
   }
 
-  const google = await deps.connections.get(userId, "google");
   if (google) await syncConnection(userId, google.id, deps, now);
+}
+
+/** A Google calendar's events are guessed again with the new default; Canvas items take it as is. */
+async function areasFor(
+  userId: UserId,
+  guessed: boolean,
+  events: { id: EventId; title: string }[],
+  defaultLifeAreaId: LifeAreaId | null,
+  areas: LifeArea[],
+  deps: SyncDeps,
+): Promise<AreaUpdate[]> {
+  if (!guessed) {
+    return events.map((e) => ({
+      id: e.id,
+      lifeAreaId: resolveAreaId(e.title, { defaultLifeAreaId }, areas),
+      alsoLifeAreaId: null,
+      guess: null,
+    }));
+  }
+  const guesses = await guessForTitles(
+    userId,
+    events.map((e) => ({ ...e, defaultLifeAreaId })),
+    deps,
+  );
+  return [...guesses].map(([id, g]) => ({
+    id,
+    lifeAreaId: g.lifeAreaId,
+    alsoLifeAreaId: g.alsoLifeAreaId,
+    guess: g.guess,
+  }));
 }

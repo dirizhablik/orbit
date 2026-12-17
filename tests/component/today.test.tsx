@@ -44,6 +44,8 @@ const base = (over: Partial<CalendarItem>): CalendarItem => ({
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   meetingLink: null,
   ...over,
 });

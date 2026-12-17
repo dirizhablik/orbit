@@ -53,7 +53,7 @@ function event(
       from + take === 1440
         ? wallTimeToInstant(addDays(day, 1), 0, zone)
         : wallTimeToInstant(day, from + take, zone);
-    out.push({ key, title, lifeAreaId: area, start, end, date: day });
+    out.push({ key, title, lifeAreaId: area, alsoLifeAreaId: null, start, end, date: day });
     left -= take;
     day = addDays(day, 1);
     from = 0;
@@ -222,6 +222,12 @@ describe("when", () => {
       source: "From 8 weeks of your calendar",
       strength: 0.8,
     });
+  });
+  it("counts a two-area event half under each, so the also-area's share drops", () => {
+    // Beta: 4 morning events shared with Alpha (30m each) + the 30m gate + 90m evening = 150 vs 90.
+    const shared = mornings(4).map((s) => ({ ...s, lifeAreaId: ALPHA, alsoLifeAreaId: BETA }));
+    const spans = [...GATE, ...shared, ...event(weekDay(6, 3), 1080, 90, BETA)];
+    expect(find(run({ spans }), `when:${BETA}`)).toBeUndefined();
   });
   it("needs 5 events", () => {
     expect(find(run({ spans: [...GATE, ...mornings(4)] }), `when:${ALPHA}`)).toBeUndefined();

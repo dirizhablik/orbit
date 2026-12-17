@@ -34,13 +34,14 @@ describe("supabase adapters", () => {
     const updated = await profiles.update(user.id, {
       timeZone: TimeZoneIdSchema.parse("America/New_York"),
       onboardingStatus: "in_progress",
-      preferences: { timeFormat: "24h" },
+      preferences: { timeFormat: "24h", askOrbitAi: true },
     });
 
+    expect(before?.preferences.askOrbitAi).toBe(false);
     expect(updated).toMatchObject({
       timeZone: "America/New_York",
       onboardingStatus: "in_progress",
-      preferences: { weekStartsOn: "monday", timeFormat: "24h" },
+      preferences: { weekStartsOn: "monday", timeFormat: "24h", askOrbitAi: true },
     });
     expect(await profiles.get(user.id)).toEqual(updated);
     // Proves the set_updated_at trigger fires on update.

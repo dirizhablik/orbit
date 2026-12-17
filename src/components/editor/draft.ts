@@ -1,4 +1,3 @@
-import { resolveAreaId } from "@/modules/integrations/domain/areas";
 import {
   LOCATION_MAX,
   MeetingLinkSchema,
@@ -15,7 +14,6 @@ import {
   type RepeatRule,
   type TimingInput,
 } from "@/modules/events/domain";
-import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   canonicalInstant,
   localDateAt,
@@ -37,8 +35,8 @@ export interface Draft {
   /** The stored start, kept so an edit that leaves the start alone can't shift it (fall-back's repeated hour). */
   startAt: Instant | null;
   lifeAreaId: LifeAreaId | null;
-  /** The user chose the area, so the title rules no longer set it. */
-  areaPicked: boolean;
+  /** A second area; only beside a primary, never equal to it. */
+  alsoLifeAreaId: LifeAreaId | null;
   location: string;
   meetingLink: string;
   notes: string;
@@ -66,7 +64,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
   const fields = {
     title: item.title,
     lifeAreaId: item.lifeAreaId,
-    areaPicked: false,
+    alsoLifeAreaId: item.alsoLifeAreaId,
     location: item.location ?? "",
     meetingLink: item.meetingLink ?? "",
     notes: item.notes ?? "",
@@ -108,7 +106,7 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
     endMinute: 60,
     startAt: null,
     lifeAreaId: null,
-    areaPicked: false,
+    alsoLifeAreaId: null,
     location: "",
     meetingLink: "",
     notes: "",
@@ -258,7 +256,11 @@ export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPat
   if (!invalid.end && JSON.stringify(timing) !== JSON.stringify(timingOf(before, zone))) {
     patch.timing = timing;
   }
-  if (after.lifeAreaId !== before.lifeAreaId) patch.lifeAreaId = after.lifeAreaId;
+  // The areas go together: the server takes an also area only beside its primary.
+  if (after.lifeAreaId !== before.lifeAreaId || after.alsoLifeAreaId !== before.alsoLifeAreaId) {
+    patch.lifeAreaId = after.lifeAreaId;
+    patch.alsoLifeAreaId = after.alsoLifeAreaId;
+  }
   for (const key of ["location", "notes", "meetingLink"] as const) {
     if (text(after[key]) === text(before[key])) continue;
     if (invalid[key]) continue;
@@ -283,17 +285,14 @@ export function newEventOf(draft: Draft, zone: TimeZoneId) {
       : timing.kind === "timed"
         ? { ...timing, end: canonicalInstant(Date.parse(timing.start) + HOUR_MS) }
         : { ...timing, endDate: addDays(timing.startDate, 1) },
+    // A new draft starts with no area, so one here was picked: Orbit learns it. None: Orbit guesses.
     lifeAreaId: draft.lifeAreaId,
+    alsoLifeAreaId: draft.alsoLifeAreaId,
+    ...(draft.lifeAreaId !== null && { areaPicked: true as const }),
     location: text(draft.location),
     meetingLink: invalid.meetingLink ? null : text(draft.meetingLink),
     notes: text(draft.notes),
     busy: draft.busy,
     ...(draft.rule && { rule: draft.rule }),
   };
-}
-
-/** A new event's area follows the title rules until the user picks one. */
-export function withTitleArea(draft: Draft, areas: readonly LifeArea[]): Draft {
-  if (draft.areaPicked) return draft;
-  return { ...draft, lifeAreaId: resolveAreaId(draft.title, { defaultLifeAreaId: null }, areas) };
 }

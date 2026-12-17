@@ -20,6 +20,8 @@ import type {
 import type { ChecklistItem, LifeArea, Person } from "@/modules/life-areas/domain";
 import type { HabitRepository } from "@/modules/habits/application/ports";
 import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
+import type { AreaExampleRepository } from "@/modules/area-guess/application/ports";
+import type { AreaExample } from "@/modules/area-guess/domain";
 import type { HiddenSuggestionRepository } from "@/modules/insights/application/ports";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
@@ -54,6 +56,8 @@ export interface AccountExport {
   checklistItems: ChecklistItem[];
   /** Keys of suggestions hidden for good; a key holds the normalized title: personal content. */
   hiddenSuggestions: Array<{ key: string; createdAt: Instant }>;
+  /** Titles the student sorted by hand: personal content. The local embedding vectors stay out. */
+  areaExamples: Omit<AreaExample, "vector">[];
 }
 
 export async function exportAccountData(
@@ -67,6 +71,7 @@ export async function exportAccountData(
     people: PeopleRepository;
     checklist: ChecklistRepository;
     hidden: HiddenSuggestionRepository;
+    examples: AreaExampleRepository;
   } & Pick<IntegrationDeps, "connections" | "sources" | "items" | "events" | "imports">,
   now: Instant,
 ): Promise<AccountExport> {
@@ -90,6 +95,7 @@ export async function exportAccountData(
     people,
     checklistItems,
     hiddenSuggestions,
+    areaExamples,
   ] = await Promise.all([
     deps.areas.list(userId),
     deps.connections.list(userId),
@@ -108,6 +114,7 @@ export async function exportAccountData(
     deps.people.list(userId),
     deps.checklist.list(userId),
     deps.hidden.listAll(userId),
+    deps.examples.listAll(userId),
   ]);
   return {
     exportedAt: now,
@@ -133,6 +140,7 @@ export async function exportAccountData(
     people,
     checklistItems,
     hiddenSuggestions,
+    areaExamples,
   };
 }
 

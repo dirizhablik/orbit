@@ -34,3 +34,6 @@ npm-debug.log*
 
 # scratch
 .superpowers/
+
+# local embedder model, fetched by scripts/fetch-embedder-model.mjs on install
+/models/

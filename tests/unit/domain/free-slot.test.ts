@@ -95,6 +95,7 @@ describe("findSlotOnDay", () => {
       now?: string;
       minutes?: number;
       from?: number;
+      start?: number;
       busy?: InstantRange[];
       zone?: TimeZoneId;
     } = {},
@@ -104,6 +105,7 @@ describe("findSlotOnDay", () => {
       minutes: o.minutes ?? 30,
       date: date as LocalDate,
       fromMinute: o.from ?? 0,
+      startMinute: o.start,
       now: at(o.now ?? "2026-12-09T20:00:00Z"),
       zone: o.zone ?? NY,
     });
@@ -121,6 +123,16 @@ describe("findSlotOnDay", () => {
 
   it("starts at fromMinute (6pm)", () => {
     expect(on("2026-12-12", { from: 1080 })).toBe("2026-12-12T23:00:00Z");
+  });
+
+  it("starts at startMinute (7:15am) instead of 9am, on its 30-minute grid", () => {
+    expect(on("2026-12-12", { start: 435 })).toBe("2026-12-12T12:15:00Z");
+    expect(
+      on("2026-12-12", {
+        start: 435,
+        busy: [range("2026-12-12T12:00:00Z", "2026-12-12T12:30:00Z")],
+      }),
+    ).toBe("2026-12-12T12:45:00Z");
   });
 
   it("never ends after 22:00", () => {

@@ -60,6 +60,9 @@ function setup(rows: SlippingRow[], checkoffResult: { ok: boolean } = { ok: true
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    batch: vi.fn(),
+    undoBatch: vi.fn(),
+    answerArea: vi.fn(),
   };
   const ok = async () => ({ ok: true as const, savedAt: 0 });
   const actions = {

@@ -120,7 +120,7 @@ export function patternsFor(input: PatternInput): Pattern[] {
   const c: Context = {
     ...input,
     first,
-    full: weeklyMinutes(input.spans, input.weeks, input.now).slice(0, -1),
+    full: weeklyMinutes(input.spans, input.weeks, input.now, "half").slice(0, -1),
   };
   return [
     ...input.areas.flatMap((a) => [crowded(c, a), trend(c, a), when(c, a)]),
@@ -179,9 +179,12 @@ function trend(c: Context, area: Area): Pattern | null {
 function when(c: Context, area: Area): Pattern | null {
   const from = c.weeks[0]!.start;
   const to = c.weeks.at(-1)!.start;
-  const spans = c.spans.filter((s) => s.lifeAreaId === area.id && s.date >= from && s.date < to);
+  const spans = c.spans.filter(
+    (s) =>
+      (s.lifeAreaId === area.id || s.alsoLifeAreaId === area.id) && s.date >= from && s.date < to,
+  );
   if (new Set(spans.map((s) => s.key)).size < 5) return null;
-  const row = bucketMinutes(spans, c.zone).get(area.id)!;
+  const row = bucketMinutes(spans, c.zone, "half").get(area.id)!;
   const [bucket, minutes] = (Object.entries(row) as [Bucket, number][]).reduce((a, b) =>
     b[1] > a[1] ? b : a,
   );

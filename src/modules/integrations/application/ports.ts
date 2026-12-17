@@ -1,3 +1,4 @@
+import type { GuessDeps, GuessEventRepository } from "@/modules/area-guess/application/ports";
 import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type { LifeAreaRepository } from "@/modules/life-areas/application/life-area-repository";
 import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
@@ -125,7 +126,8 @@ export interface SyncedItemRepository {
 
 type EventWithOrigin = StoredEvent & { origin: EventOrigin | null };
 
-export interface EventRepository {
+/** With the guessing reads and `setAreas`, the guessing pass can run on the sync's wiring. */
+export interface EventRepository extends GuessEventRepository {
   /**
    * One-offs and exceptions whose own timing overlaps `range`; series whose own start is before
    * `range.end` (the rule decides later); and every exception key (series id + original start) of
@@ -140,15 +142,11 @@ export interface EventRepository {
     exceptionKeys: { recurringEventId: EventId; originalStart: Instant | LocalDate }[];
   }>;
   listAll(ownerId: UserId): Promise<StoredEvent[]>;
-  /** Imported events of a calendar whose area the developer hasn't set. */
+  /** Imported events of a calendar whose area the user hasn't set. */
   listAutoArea(
     ownerId: UserId,
     calendarSourceId: CalendarSourceId,
   ): Promise<Pick<StoredEvent, "id" | "title" | "lifeAreaId">[]>;
-  setAreas(
-    ownerId: UserId,
-    updates: { id: EventId; lifeAreaId: LifeAreaId | null }[],
-  ): Promise<void>;
   /** crypto.randomUUID, so exceptions can reference a series in one batch. */
   newId(): EventId;
 }
@@ -234,7 +232,8 @@ export interface CanvasFeedClient {
   >;
 }
 
-export interface IntegrationDeps {
+/** With the guessing ports: imported Google events get their areas guessed. */
+export interface IntegrationDeps extends GuessDeps {
   connections: ConnectionRepository;
   secrets: SecretStore;
   sources: CalendarSourceRepository;

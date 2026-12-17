@@ -32,6 +32,11 @@ vi.mock("@/modules/integrations/application/sync", () => ({
   syncConnection: (...args: unknown[]) => syncConnection(...args),
 }));
 
+const backfillGuesses = vi.fn();
+vi.mock("@/modules/area-guess/application/use-cases", () => ({
+  backfillGuesses: (...args: unknown[]) => backfillGuesses(...args),
+}));
+
 const logError = vi.fn();
 vi.mock("@/infrastructure/logging/server-logger", () => ({
   logger: () => ({ error: (...args: unknown[]) => logError(...args) }),
@@ -54,6 +59,7 @@ beforeEach(() => {
   env.CRON_SECRET = "cron-secret-1";
   integrationDepsFor.mockReturnValue(fakeDeps);
   syncConnection.mockResolvedValue({ changed: true, failure: null });
+  backfillGuesses.mockResolvedValue({ guessed: 0 });
 });
 
 afterEach(() => {
@@ -143,6 +149,30 @@ describe("GET /api/cron/sync", () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith("integrations.cron_sync_failed", {
       connectionId: CONN_1,
       code: "google_reauth",
+    });
+  });
+
+  it("then guesses each owner's unguessed events once; a failure is logged with the owner id and code", async () => {
+    listing.rows = [
+      { owner_id: OWNER_A, id: CONN_1 },
+      { owner_id: OWNER_A, id: CONN_2 },
+      { owner_id: OWNER_B, id: CONN_3 },
+    ];
+    backfillGuesses.mockImplementation(async (owner: string) => {
+      if (owner === OWNER_A) throw new DomainError("storage_failed", "events read failed: 08006");
+      return { guessed: 2 };
+    });
+
+    const res = await GET(request("Bearer cron-secret-1"));
+
+    expect(await res.json()).toEqual({ synced: 3, failed: 0 });
+    expect(backfillGuesses.mock.calls).toEqual([
+      [OWNER_A, fakeDeps],
+      [OWNER_B, fakeDeps],
+    ]);
+    expect(logError).toHaveBeenCalledExactlyOnceWith("area_guess.cron_backfill_failed", {
+      userId: OWNER_A,
+      code: "storage_failed",
     });
   });
 });

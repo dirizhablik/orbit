@@ -9,6 +9,8 @@ export const WeekStartSchema = z.enum(["monday", "sunday"]);
 export const UserPreferencesSchema = z.object({
   weekStartsOn: WeekStartSchema.default("monday"),
   timeFormat: z.enum(["12h", "24h"]).default("12h"),
+  /** The user's switch for Ask Orbit's AI; it only counts when AI is configured on the server. */
+  askOrbitAi: z.boolean().default(false),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 

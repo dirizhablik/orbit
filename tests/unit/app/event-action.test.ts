@@ -29,7 +29,13 @@ vi.mock("@/modules/events/application/edit-events", () => ({
   undoEdit: (...args: unknown[]) => undoEdit(...args),
 }));
 
+const answerArea = vi.fn();
+vi.mock("@/modules/area-guess/application/use-cases", () => ({
+  answerArea: (...args: unknown[]) => answerArea(...args),
+}));
+
 import {
+  answerAreaAction,
   createEventAction,
   deleteEventAction,
   undoEventAction,
@@ -135,6 +141,26 @@ describe("event actions", () => {
       userId: undefined,
       eventId: EVENT_ID,
       code: "unauthenticated",
+    });
+  });
+
+  it("answer area: passes the input through, refreshes, and logs only the event id and code", async () => {
+    const answer = { eventId: EVENT_ID, lifeAreaId: null, alsoLifeAreaId: null };
+    answerArea.mockResolvedValue({ updated: 3 });
+    expect(await answerAreaAction(answer)).toEqual({
+      ok: true,
+      savedAt: expect.any(Number),
+      updated: 3,
+    });
+    expect(answerArea).toHaveBeenCalledWith(ACTOR, answer, fakeDeps);
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+
+    answerArea.mockRejectedValue(new DomainError("not_found", "x"));
+    expect(await answerAreaAction(answer)).toEqual({ ok: false });
+    expect(warn).toHaveBeenLastCalledWith("events.answer_area_failed", {
+      userId: ACTOR.userId,
+      eventId: EVENT_ID,
+      code: "not_found",
     });
   });
 });

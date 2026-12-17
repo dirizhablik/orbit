@@ -28,6 +28,18 @@ export async function saveAccount(formData: FormData): Promise<{ ok: boolean }> 
   return { ok: true };
 }
 
+/** The Ask Orbit AI switch. Only a boolean is accepted; updateProfile parses it strictly. */
+export async function saveAskOrbitAi(on: boolean): Promise<{ ok: boolean }> {
+  try {
+    await updateProfile(await getActor(), { askOrbitAi: on }, await deps());
+  } catch (error) {
+    if (error instanceof DomainError && error.code === "validation_failed") return { ok: false };
+    throw error;
+  }
+  revalidatePath("/settings/privacy");
+  return { ok: true };
+}
+
 export async function confirmDeleteAccount(formData: FormData): Promise<void> {
   const actor = await getActor();
   await deleteAccount(

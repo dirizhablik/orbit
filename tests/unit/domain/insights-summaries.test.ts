@@ -26,6 +26,7 @@ import type {
 
 const UTC = "UTC" as TimeZoneId;
 const GYM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as LifeAreaId;
+const FRIENDS = "cccccccc-cccc-4ccc-8ccc-cccccccccccc" as LifeAreaId;
 const OLD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" as LifeAreaId;
 const d = (s: string) => s as LocalDate;
 const at = (s: string) => s as Instant;
@@ -80,6 +81,7 @@ const span = (
   key: `event:${++n}`,
   title,
   lifeAreaId: areaId,
+  alsoLifeAreaId: null,
   start: at(`${date}T08:00:00.000Z`),
   end: new Date(Date.parse(`${date}T08:00:00.000Z`) + minutes * 60_000).toISOString() as Instant,
   date: d(date),
@@ -104,6 +106,8 @@ const item = (start: string, title: string, areaId: LifeAreaId = GYM): CalendarI
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
 });
@@ -292,6 +296,24 @@ describe("areaDetail", () => {
     expect(areaList(h)[0]!.note).toEqual(note);
     expect(areaDetail(h, GYM)?.status).toBe("No Read in 20 days.");
   });
+  it("a person never seen: measured from creation, said as never, in status and tile", () => {
+    const ana = person("Ana", { createdAt: at("2026-11-20T12:00:00.000Z") });
+    const h = history({ people: [ana] });
+    expect(areaDetail(h, GYM)?.third).toEqual({
+      kind: "slipping",
+      title: "Ana",
+      days: 20,
+      never: true,
+    });
+    expect(areaDetail(h, GYM)?.status).toBe("No Ana in 20 days.");
+  });
+  it("comingUp drops due tasks after today + 15 days", () => {
+    const on = (date: string) => ({ kind: "date" as const, date: d(date), timeZone: UTC });
+    const h = history({
+      open: [task("In", { due: on("2026-12-25") }), task("Out", { due: on("2026-12-26") })],
+    });
+    expect(areaDetail(h, GYM)!.comingUp.map((i) => i.title)).toEqual(["In"]);
+  });
   it("comingUp holds the area's open Orbit tasks with a due date, once each", () => {
     const due = task("Apply to internship");
     const elsewhere = task("Elsewhere", { lifeAreaId: null });
@@ -333,6 +355,11 @@ describe("areaDetail", () => {
     expect(detail.comingUp.map((i) => i.title)).toEqual(["At 11", "At 12", "At 13", "At 14"]);
     expect(detail.third).toMatchObject({ kind: "next", title: "At 11" });
   });
+  it("comingUp shows an event under its also-area", () => {
+    const shared = { ...item("2026-12-11T11:00:00.000Z", "Climb", OLD), alsoLifeAreaId: GYM };
+    const h = history({ days: [day("2026-12-11", [shared])] });
+    expect(areaDetail(h, GYM)!.comingUp.map((i) => i.title)).toEqual(["Climb"]);
+  });
   it("lists habits with last days, today's check-off and squares; people with meta", () => {
     const gym = habit("Gym", { counting: "both" });
     const ana = person("Ana", { lastSeenOn: d("2026-12-07"), everyDays: 14 });
@@ -358,6 +385,21 @@ describe("areaDetail", () => {
   });
   it("is null for an unknown area", () => {
     expect(areaDetail(history(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" as LifeAreaId)).toBeNull();
+  });
+});
+
+describe("a Gym + Friends event", () => {
+  const past = [{ ...span("2026-12-08", "Climb", GYM, 60), alsoLifeAreaId: FRIENDS }];
+  const areas = [area(GYM, "Gym", 0), area(FRIENDS, "Friends", 1)];
+  it("shows its hour on the Friends page", () => {
+    expect(areaDetail(history({ past, areas }), FRIENDS)?.thisWeek).toBe(60);
+  });
+  it("gives each area 30m in Me, the week staying 60m", () => {
+    const bars = meSummary(history({ past, areas })).bars;
+    expect(bars.map((b) => [b.areaId, b.thisWeek])).toEqual([
+      [GYM, 30],
+      [FRIENDS, 30],
+    ]);
   });
 });
 

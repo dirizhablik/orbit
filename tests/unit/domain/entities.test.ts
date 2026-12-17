@@ -23,6 +23,7 @@ describe("user profile", () => {
     expect(profile.preferences).toEqual({
       weekStartsOn: "monday",
       timeFormat: "12h",
+      askOrbitAi: false,
     });
   });
 });

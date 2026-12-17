@@ -3,7 +3,8 @@
 import { useId, useMemo, useState } from "react";
 import type { dismissNoticeAction, logSuggestionAction } from "@/app/(app)/notice-action";
 import { useEditor } from "@/components/editor/editor-provider";
-import type { Basic, BasicsContext } from "@/modules/basics/domain";
+import type { answerRoutineSuggestionAction } from "@/app/(app)/settings/routine-action";
+import type { Basic, BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
 import type { CalendarItem } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { noticesFor, type Notice } from "@/modules/notices/domain";
@@ -15,6 +16,7 @@ import { useNow } from "./use-now";
 export interface NoticeActions {
   dismiss: typeof dismissNoticeAction;
   log: typeof logSuggestionAction;
+  answerRoutine: typeof answerRoutineSuggestionAction;
 }
 
 const SNACK_MS = 15 * 60_000;
@@ -34,6 +36,7 @@ export function FromOrbit({
   context,
   areas,
   dismissed,
+  routineSuggestions = [],
   actions,
 }: {
   date: LocalDate;
@@ -46,6 +49,7 @@ export function FromOrbit({
   areas: readonly LifeArea[];
   /** Dismissed on the server for `date`. */
   dismissed: readonly string[];
+  routineSuggestions?: readonly RoutineSuggestion[];
   actions: NoticeActions;
 }) {
   const editor = useEditor();
@@ -65,9 +69,10 @@ export function FromOrbit({
         places: context.places,
         areas,
         dismissed,
+        routineSuggestions,
         clock: (at) => formatClock(at, zone, timeFormat),
       }),
-    [date, zone, nowMs, items, basics, context, areas, dismissed, timeFormat],
+    [date, zone, nowMs, items, basics, context, areas, dismissed, routineSuggestions, timeFormat],
   );
   const notices = all.filter((n) => !hidden.has(n.id));
   // Back to the first notice whenever the set changes.
@@ -87,7 +92,7 @@ export function FromOrbit({
   // Never blocks a fix or a dismissal: a failure is logged on the server, by code only.
   const log = (n: Notice, outcome: "accepted" | "dismissed") => {
     const fix = n.fix?.action;
-    if (!fix) return;
+    if (!fix || fix.kind === "routine") return; // the routine answer logs itself
     const at = fix.kind === "end_event" ? fix.end : fix.start;
     void actions.log({ kind: fix.logKind, areaId: n.areaId, at, outcome }).catch(() => {});
   };
@@ -95,6 +100,14 @@ export function FromOrbit({
   function runFix(n: Notice) {
     const fix = n.fix?.action;
     if (!fix) return;
+    if (fix.kind === "routine") {
+      // Hidden at once; it stays hidden for good, whether or not the save works.
+      hide(n.id, true);
+      void actions
+        .answerRoutine({ meal: fix.meal, minute: fix.minute, accept: true })
+        .catch(() => {});
+      return;
+    }
     if (fix.kind === "end_event") {
       const item = items.find((i) => i.key === fix.itemKey);
       if (!item || item.timing.kind !== "timed") return;
@@ -137,6 +150,17 @@ export function FromOrbit({
 
   function dismiss(n: Notice) {
     hide(n.id, true);
+    const fix = n.fix?.action;
+    if (fix?.kind === "routine") {
+      void actions
+        .answerRoutine({ meal: fix.meal, minute: fix.minute, accept: false })
+        .then((result) => result.ok)
+        .catch(() => false)
+        .then((ok) => {
+          if (!ok) hide(n.id, false);
+        });
+      return;
+    }
     log(n, "dismissed");
     void actions
       .dismiss({ id: n.id, date })

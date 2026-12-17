@@ -334,7 +334,7 @@ describe("setCalendarSources", () => {
     expect(deps.events.rows).toHaveLength(1); // seen, so re-ticking doesn't duplicate it
   });
 
-  it("changing a calendar's default area re-applies it to its events whose area wasn't set by the developer", async () => {
+  it("changing a calendar's default area re-applies it to its events whose area wasn't set by the user", async () => {
     await completeGoogleConnect(actor, INPUT, deps, NOW);
     const gym = source("gym-cal");
     const academics = await areaId("academics");
@@ -358,10 +358,11 @@ describe("setCalendarSources", () => {
       deps,
       NOW,
     );
+    // A Google calendar's events are guessed again: the new default is their primary.
     expect(deps.events.setAreasCalls).toEqual([
       expect.arrayContaining([
-        { id: auto, lifeAreaId: academics },
-        { id: keyword, lifeAreaId: academics },
+        { id: auto, lifeAreaId: academics, alsoLifeAreaId: null, guess: "confident" },
+        { id: keyword, lifeAreaId: academics, alsoLifeAreaId: null, guess: "confident" },
       ]),
     ]);
     expect([area(auto), area(keyword), area(mine), area(other)]).toEqual([

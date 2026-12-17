@@ -4,6 +4,7 @@ import { requireActor, requireOwned } from "@/modules/shared/application";
 import type { Actor } from "@/modules/shared/application";
 import {
   DomainError,
+  LifeAreaIdSchema,
   TaskIdSchema,
   type Instant,
   type TaskId,
@@ -20,7 +21,11 @@ import {
 import type { TaskDeps } from "./task-repository";
 
 const invalid = (message: string) => new DomainError("validation_failed", message);
-const AddSchema = z.object({ text: z.string().trim().min(1).max(500) });
+/** `lifeAreaId`: a given area (an Ask Orbit follow-up's event's), else the text's guess. */
+const AddSchema = z.object({
+  text: z.string().trim().min(1).max(500),
+  lifeAreaId: LifeAreaIdSchema.nullable().optional(),
+});
 const IdSchema = z.object({ taskId: TaskIdSchema });
 const UpdateSchema = z.object({ taskId: TaskIdSchema, patch: TaskPatchSchema });
 const DoneSchema = z.object({ taskId: TaskIdSchema, done: z.boolean() });
@@ -76,11 +81,16 @@ export async function addTask(
   now: Instant,
 ): Promise<{ id: TaskId; title: string; undo: TaskUndo }> {
   const { userId } = requireActor(actor);
-  const { text } = parse(AddSchema, input, "task");
-  const defaults = taskFromText(text, await deps.areas.list(userId));
+  const { text, lifeAreaId } = parse(AddSchema, input, "task");
+  const areas = await deps.areas.list(userId);
+  const given = lifeAreaId ? areas.find((a) => a.id === lifeAreaId) : undefined;
+  if (lifeAreaId && !given) throw invalid("Unknown area");
+  const defaults = taskFromText(text, areas);
   const id = deps.tasks.newId();
   await deps.tasks.insert(userId, {
     ...defaults,
+    // An archived area (an old event kept it) falls back to the guess, like no area.
+    ...(given?.archivedAt === null && { lifeAreaId: given.id }),
     id,
     due: null,
     status: "todo",

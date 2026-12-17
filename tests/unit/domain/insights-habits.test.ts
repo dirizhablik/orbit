@@ -35,6 +35,7 @@ const span = (key: string, date: string, title = "Gym", minutes = 60, area = ARE
   key,
   title,
   lifeAreaId: area,
+  alsoLifeAreaId: null,
   start: `${date}T10:00:00.000Z` as Instant,
   end: new Date(Date.parse(`${date}T10:00:00.000Z`) + minutes * 60_000).toISOString() as Instant,
   date: d(date),
@@ -47,6 +48,10 @@ describe("habitMatches", () => {
     expect(habitMatches(run, span("a", "2026-12-07", "Morning Run"))).toBe(true);
     expect(habitMatches(run, span("b", "2026-12-07", "Gym"))).toBe(false);
     expect(habitMatches(run, span("c", "2026-12-07", "Run", 60, OTHER))).toBe(false);
+  });
+  it("matches through the also-area", () => {
+    const s = { ...span("a", "2026-12-07", "Run", 60, OTHER), alsoLifeAreaId: AREA };
+    expect(habitMatches(habit({ keyword: "run" }), s)).toBe(true);
   });
   it("never matches a check-off habit", () => {
     expect(habitMatches(habit({ counting: "checkoff" }), span("a", "2026-12-07"))).toBe(false);

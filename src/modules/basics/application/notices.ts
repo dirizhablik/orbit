@@ -17,7 +17,7 @@ import { SuggestionKindSchema, type BasicsRepository } from "./ports";
 const DismissInput = z.object({ id: z.string().min(1).max(200), date: LocalDateSchema }).strict();
 const LogInput = z
   .object({
-    kind: SuggestionKindSchema,
+    kind: SuggestionKindSchema.exclude(["ask"]),
     areaId: LifeAreaIdSchema.nullable(),
     at: InstantSchema,
     outcome: z.enum(["accepted", "dismissed"]),

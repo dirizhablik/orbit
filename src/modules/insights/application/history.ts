@@ -88,7 +88,10 @@ export async function loadHistory(
     open,
     routine: ctx.routine,
     overrides: ctx.overrides,
-    log: log.map(({ kind, weekday, outcome }) => ({ kind, weekday, outcome })),
+    // Ask Orbit's rows ("ai", "rules") answer no suggestion.
+    log: log.flatMap(({ kind, weekday, outcome }) =>
+      outcome === "ai" || outcome === "rules" ? [] : [{ kind, weekday, outcome }],
+    ),
     hidden: new Set(hidden),
     // As the Inbox builds them; meals and walks only where the overrides were read.
     busy: [

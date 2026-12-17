@@ -88,7 +88,7 @@ describe("connections", () => {
 describe("user preferences", () => {
   it("parses preferences without a theme", () => {
     const result = UserPreferencesSchema.parse({});
-    expect(result).toEqual({ weekStartsOn: "monday", timeFormat: "12h" });
+    expect(result).toEqual({ weekStartsOn: "monday", timeFormat: "12h", askOrbitAi: false });
     expect("theme" in result).toBe(false);
   });
 });

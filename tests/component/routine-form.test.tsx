@@ -4,8 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 
 const saveRoutineAction = vi.fn(async (_: unknown) => ({ ok: true as const, savedAt: 1 }));
+const answerRoutineSuggestionAction = vi.fn(async (_: unknown) => ({
+  ok: true as const,
+  savedAt: 1,
+}));
 vi.mock("@/app/(app)/settings/routine-action", () => ({
   saveRoutineAction: (input: unknown) => saveRoutineAction(input),
+  answerRoutineSuggestionAction: (input: unknown) => answerRoutineSuggestionAction(input),
 }));
 
 import { RoutineForm } from "@/components/settings/routine-form";
@@ -76,5 +81,44 @@ describe("RoutineForm", () => {
         meals: { ...DEFAULT_ROUTINE.meals, dinner: 1140 },
       }),
     );
+  });
+
+  describe("Orbit noticed", () => {
+    const suggestions = [{ id: "routine:lunch:810", meal: "lunch" as const, minute: 810 }];
+
+    it("Make it usual updates the field and answers accepted", async () => {
+      render(<RoutineForm routine={DEFAULT_ROUTINE} suggestions={suggestions} />);
+      expect(screen.getByRole("heading", { name: "Orbit noticed" })).toBeInTheDocument();
+      expect(
+        screen.getByText("You eat lunch around 1:30pm. Make that your usual?"),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Make it usual" }));
+      expect(answerRoutineSuggestionAction).toHaveBeenLastCalledWith({
+        meal: "lunch",
+        minute: 810,
+        accept: true,
+      });
+      await waitFor(() => expect(screen.getByLabelText("Lunch")).toHaveValue("13:30"));
+      expect(screen.queryByRole("heading", { name: "Orbit noticed" })).toBeNull();
+    });
+
+    it("Not now answers dismissed and leaves the time", async () => {
+      render(<RoutineForm routine={DEFAULT_ROUTINE} suggestions={suggestions} />);
+      await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+      expect(answerRoutineSuggestionAction).toHaveBeenLastCalledWith({
+        meal: "lunch",
+        minute: 810,
+        accept: false,
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "Orbit noticed" })).toBeNull(),
+      );
+      expect(screen.getByLabelText("Lunch")).toHaveValue("12:30");
+    });
+
+    it("shows no heading without suggestions", () => {
+      render(<RoutineForm routine={DEFAULT_ROUTINE} />);
+      expect(screen.queryByText("Orbit noticed")).toBeNull();
+    });
   });
 });

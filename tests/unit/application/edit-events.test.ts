@@ -4,7 +4,7 @@ import {
   deleteEvent,
   undoEdit,
   updateEvent,
-  type EditDeps,
+  type GuessingEditDeps,
 } from "@/modules/events/application";
 import { occurrences } from "@/modules/events/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
@@ -47,6 +47,8 @@ const base = {
   busy: true,
   cancelled: false,
   lifeAreaId: null,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   areaSetByUser: false,
   taskId: null,
   rule: null,
@@ -66,6 +68,8 @@ const series = (overrides: Partial<Row> = {}): Row => ({
   meetingLink: "https://meet.example.com/standup",
   busy: false,
   lifeAreaId: AREA,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   areaSetByUser: true,
   taskId: null,
   timing: {
@@ -105,16 +109,22 @@ const stored = (rows: Row[]) =>
 
 let integration: ReturnType<typeof makeIntegrationDeps>;
 let events: FakeEventRepository;
-let deps: EditDeps;
+let deps: GuessingEditDeps;
 beforeEach(() => {
   integration = makeIntegrationDeps();
   events = integration.events;
   const areas = new FakeLifeAreaRepository();
   areas.rows = [makeArea(), ARCHIVED, BOBS_AREA];
+  const { embedder, examples, people, sources, warn } = integration;
   deps = {
     events,
     profiles: new FakeProfileRepository(newProfile({ timeZone: CHICAGO })),
     areas,
+    embedder,
+    examples,
+    people,
+    sources,
+    warn,
   };
 });
 
@@ -157,15 +167,19 @@ describe("authorization", () => {
 });
 
 describe("updateEvent", () => {
-  it("updates a one-off's title; undo restores only the old title", async () => {
+  it("updates a one-off's title (its areas guessed again); undo restores the title and areas", async () => {
     events.rows = [oneOff({ notes: "keep" })];
     const { undo } = await updateEvent(
       actor,
       { target: byId(ONE_OFF), patch: { title: " Dinner " } },
       deps,
     );
-    expect(events.rows[0]).toMatchObject({ title: "Dinner", notes: "keep" });
-    expect(undo).toEqual({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
+    expect(events.rows[0]).toMatchObject({ title: "Dinner", notes: "keep", areaGuess: "none" });
+    expect(undo).toEqual({
+      kind: "patch",
+      eventId: ONE_OFF,
+      fields: { title: "Lunch", lifeAreaId: null, alsoLifeAreaId: null, areaGuess: null },
+    });
 
     await undoEdit(actor, undo, deps);
     expect(events.rows[0]).toMatchObject({ title: "Lunch", notes: "keep" });
@@ -227,18 +241,28 @@ describe("updateEvent", () => {
     expect(events.rows[0]!.timing).toEqual({ ...timed, timeZone: CHICAGO });
   });
 
-  it("sets areaSetByUser with an area edit, and undo puts both back", async () => {
-    events.rows = [oneOff()];
+  it("an area edit is the user's: it drops the guess and the also area, and undo puts them back", async () => {
+    events.rows = [oneOff({ lifeAreaId: ARCHIVED.id, alsoLifeAreaId: AREA, areaGuess: "unsure" })];
     const { undo } = await updateEvent(
       actor,
       { target: byId(ONE_OFF), patch: { lifeAreaId: AREA } },
       deps,
     );
-    expect(events.rows[0]).toMatchObject({ lifeAreaId: AREA, areaSetByUser: true });
+    expect(events.rows[0]).toMatchObject({
+      lifeAreaId: AREA,
+      alsoLifeAreaId: null,
+      areaGuess: null,
+      areaSetByUser: true,
+    });
     expect(undo).toEqual({
       kind: "patch",
       eventId: ONE_OFF,
-      fields: { lifeAreaId: null, areaSetByUser: false },
+      fields: {
+        lifeAreaId: ARCHIVED.id,
+        alsoLifeAreaId: AREA,
+        areaGuess: "unsure",
+        areaSetByUser: false,
+      },
     });
   });
 
@@ -634,6 +658,54 @@ describe("scopes", () => {
     expect(stored(events.rows)).toEqual(before);
   });
 
+  describe("renaming a series Orbit sorted", () => {
+    const unsorted = { lifeAreaId: null, areaGuess: "none" as const, areaSetByUser: false };
+    const areasOf = (id: EventId | undefined) => {
+      const e = events.rows.find((r) => r.id === id)!;
+      return [e.title, e.lifeAreaId, e.areaGuess];
+    };
+    beforeEach(async () => {
+      const example = { title: "sync", lifeAreaId: AREA, alsoLifeAreaId: null, vector: [] };
+      await integration.examples.upsert(USER_ID, example);
+      events.rows = [series(unsorted), { ...retro(), ...unsorted }];
+    });
+
+    it("all: the series is guessed again, exceptions keep their areas, undo restores both", async () => {
+      const before = stored(events.rows);
+      const { undo } = await updateEvent(
+        actor,
+        { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "all" },
+        deps,
+      );
+      expect(areasOf(SERIES)).toEqual(["Sync", AREA, "confident"]);
+      expect(areasOf(EXCEPTION)).toEqual(["Sync", null, "none"]);
+
+      await undoEdit(actor, undo, deps);
+      expect(stored(events.rows)).toEqual(before);
+    });
+
+    it("following: the new series is guessed; the old one keeps its title and guess", async () => {
+      await updateEvent(
+        actor,
+        { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "following" },
+        deps,
+      );
+      const next = events.rows.find((e) => e.rule !== null && e.id !== SERIES);
+      expect(areasOf(next?.id)).toEqual(["Sync", AREA, "confident"]);
+      expect(areasOf(SERIES)).toEqual(["Standup", null, "none"]);
+    });
+
+    it("a series whose area the user set keeps it", async () => {
+      events.rows = [series(), retro()];
+      await updateEvent(
+        actor,
+        { target: occurrence(OCT_12), patch: { title: "Sync" }, scope: "all" },
+        deps,
+      );
+      expect(areasOf(SERIES)).toEqual(["Sync", AREA, null]);
+    });
+  });
+
   it("a timing kind change with scope this is refused; with all it saves", async () => {
     const allDay = { kind: "all_day", startDate: "2026-11-02", endDate: "2026-11-03" };
     events.rows = [series(), retro()];
@@ -658,7 +730,7 @@ describe("scopes", () => {
       { target: byId(ONE_OFF), patch: { title: "Dinner" }, scope: "all" },
       deps,
     );
-    expect(undo).toEqual({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
+    expect(undo).toMatchObject({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
     const deleted = await deleteEvent(actor, { target: byId(ONE_OFF), scope: "following" }, deps);
     expect(deleted.undo.kind).toBe("restore");
   });
@@ -971,6 +1043,43 @@ describe("repeats", () => {
     expect(stored(events.rows)).toEqual(before);
   });
 
+  const stale = { lifeAreaId: null, areaGuess: "unsure" as const, areaSetByUser: false };
+  const handSorted = { lifeAreaId: null, areaGuess: null, areaSetByUser: true };
+  it.each([
+    [
+      "past the first occurrence, a new one-off is guessed",
+      () => OCT_12,
+      () => retro(),
+      [AREA, "confident", false],
+    ],
+    [
+      "on the first occurrence, the series row is guessed",
+      () => OCT_5,
+      () => retro(),
+      [AREA, "confident", false],
+    ],
+    [
+      "on a hand-sorted exception, its areas stay",
+      () => NOV_2,
+      () => ({ ...retro(), ...handSorted }),
+      [null, null, true],
+    ],
+  ])("Does not repeat with a new title: %s", async (_l, at, exception, expected) => {
+    const example = { title: "last", lifeAreaId: AREA, alsoLifeAreaId: null, vector: [] };
+    await integration.examples.upsert(USER_ID, example);
+    events.rows = [series(stale), exception()];
+    const before = stored(events.rows);
+    const { undo } = await updateEvent(
+      actor,
+      { target: occurrence(at()), patch: { title: "Last", rule: null } },
+      deps,
+    );
+    const oneOffRow = events.rows.find((e) => e.title === "Last" && e.rule === null)!;
+    expect([oneOffRow.lifeAreaId, oneOffRow.areaGuess, oneOffRow.areaSetByUser]).toEqual(expected);
+    await undoEdit(actor, undo, deps);
+    expect(stored(events.rows)).toEqual(before);
+  });
+
   it("a rule change on an occurrence needs following or all", async () => {
     events.rows = [series(), retro()];
     const before = stored(events.rows);
@@ -1010,7 +1119,7 @@ describe("repeats", () => {
       { target: byId(ONE_OFF), patch: { title: "Dinner", rule: null } },
       deps,
     );
-    expect(undo).toEqual({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
+    expect(undo).toMatchObject({ kind: "patch", eventId: ONE_OFF, fields: { title: "Lunch" } });
     await expectCode(
       updateEvent(actor, { target: byId(ONE_OFF), patch: { rule: null } }, deps),
       "validation_failed",
@@ -1029,5 +1138,148 @@ describe("repeats", () => {
     expect(undo).toEqual({ kind: "series", writes: [{ op: "delete", id }] });
     await undoEdit(actor, undo, deps);
     expect(events.rows).toEqual([]);
+  });
+});
+
+describe("hand-set areas teach Orbit", () => {
+  const GYM = makeArea({ id: "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b" as typeof AREA, name: "Gym" });
+  const input = {
+    title: "Deadlift",
+    timing: { kind: "timed", start: "2026-12-08T15:00:00Z", end: "2026-12-08T16:00:00Z" },
+    lifeAreaId: AREA,
+    location: null,
+    meetingLink: null,
+    notes: null,
+    busy: true,
+  };
+  const example = () => integration.examples.rows.map(({ vector: _v, ...e }) => e);
+  const areasOf = (id: EventId) => {
+    const e = events.rows.find((r) => r.id === id)!;
+    return [e.lifeAreaId, e.alsoLifeAreaId, e.areaGuess, e.areaSetByUser];
+  };
+  beforeEach(() => {
+    (deps.areas as FakeLifeAreaRepository).rows.push(GYM);
+  });
+
+  it("a create with both areas stores them, saves the example and re-sorts the same title", async () => {
+    events.rows = [oneOff({ title: "deadlift!", areaGuess: "none" })];
+    const picked = { ...input, alsoLifeAreaId: GYM.id, areaPicked: true };
+    const { id } = await createEvent(actor, picked, deps);
+    expect(areasOf(id)).toEqual([AREA, GYM.id, null, true]);
+    expect(example()).toEqual([
+      { ownerId: USER_ID, title: "deadlift", lifeAreaId: AREA, alsoLifeAreaId: GYM.id },
+    ]);
+    expect(areasOf(ONE_OFF)).toEqual([AREA, GYM.id, "confident", false]);
+  });
+
+  it("a create whose area the user didn't pick (a planner's) keeps it but teaches nothing", async () => {
+    events.rows = [oneOff({ title: "Deadlift", areaGuess: "none" })];
+    const { id } = await createEvent(actor, input, deps);
+    expect(areasOf(id)).toEqual([AREA, null, null, true]);
+    expect(example()).toEqual([]);
+    expect(areasOf(ONE_OFF)).toEqual([null, null, "none", false]);
+  });
+
+  it("an edit may keep the event's archived area while changing the other", async () => {
+    events.rows = [oneOff({ lifeAreaId: ARCHIVED.id, areaSetByUser: true })];
+    await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { lifeAreaId: ARCHIVED.id, alsoLifeAreaId: GYM.id } },
+      deps,
+    );
+    expect(areasOf(ONE_OFF)).toEqual([ARCHIVED.id, GYM.id, null, true]);
+    // An archived area the event doesn't have is still refused.
+    events.rows = [oneOff()];
+    await expectCode(
+      updateEvent(
+        actor,
+        { target: byId(ONE_OFF), patch: { lifeAreaId: AREA, alsoLifeAreaId: ARCHIVED.id } },
+        deps,
+      ),
+      "validation_failed",
+    );
+  });
+
+  it("a create without an area is guessed and teaches nothing", async () => {
+    const { id } = await createEvent(actor, { ...input, lifeAreaId: null }, deps);
+    expect(areasOf(id)[3]).toBe(false);
+    expect(example()).toEqual([]);
+  });
+
+  it.each([
+    ["the also area equal to the primary", { alsoLifeAreaId: AREA }],
+    ["an also area without a primary", { lifeAreaId: null, alsoLifeAreaId: GYM.id }],
+    ["an archived also area", { alsoLifeAreaId: ARCHIVED.id }],
+  ])("a create refuses %s", async (_label, extra) => {
+    await expectCode(createEvent(actor, { ...input, ...extra }, deps), "validation_failed");
+    expect(events.rows).toEqual([]);
+  });
+
+  it("an edit sets both areas, saves the example under the event's title, and undo restores", async () => {
+    const same = "3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a" as EventId;
+    events.rows = [
+      oneOff({ areaGuess: "unsure", lifeAreaId: GYM.id }),
+      oneOff({ id: same, title: "LUNCH", areaGuess: "none" }),
+    ];
+    const { undo } = await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { lifeAreaId: AREA, alsoLifeAreaId: GYM.id } },
+      deps,
+    );
+    expect(areasOf(ONE_OFF)).toEqual([AREA, GYM.id, null, true]);
+    expect(example()).toEqual([
+      { ownerId: USER_ID, title: "lunch", lifeAreaId: AREA, alsoLifeAreaId: GYM.id },
+    ]);
+    expect(areasOf(same)).toEqual([AREA, GYM.id, "confident", false]);
+    expect(undo).toMatchObject({ fields: { lifeAreaId: GYM.id, alsoLifeAreaId: null } });
+  });
+
+  it("an edit renaming and sorting learns the new title", async () => {
+    events.rows = [oneOff()];
+    await updateEvent(
+      actor,
+      { target: byId(ONE_OFF), patch: { title: "Brunch", lifeAreaId: null } },
+      deps,
+    );
+    expect(example()).toEqual([
+      { ownerId: USER_ID, title: "brunch", lifeAreaId: null, alsoLifeAreaId: null },
+    ]);
+  });
+
+  it("a series edit with scope all learns the series' title", async () => {
+    events.rows = [series({ areaSetByUser: false, areaGuess: "unsure" })];
+    await updateEvent(
+      actor,
+      { target: occurrence(), patch: { lifeAreaId: GYM.id }, scope: "all" },
+      deps,
+    );
+    expect(areasOf(SERIES)).toEqual([GYM.id, null, null, true]);
+    expect(example()).toEqual([
+      { ownerId: USER_ID, title: "standup", lifeAreaId: GYM.id, alsoLifeAreaId: null },
+    ]);
+  });
+
+  it.each([
+    ["the also area equal to the primary", { lifeAreaId: AREA, alsoLifeAreaId: AREA }],
+    ["an also area without a primary", { lifeAreaId: null, alsoLifeAreaId: GYM.id }],
+    ["an also area alone", { alsoLifeAreaId: GYM.id }],
+    ["another user's also area", { lifeAreaId: AREA, alsoLifeAreaId: BOBS_AREA.id }],
+  ])("an edit refuses %s", async (_label, patch) => {
+    events.rows = [oneOff()];
+    await expectCode(
+      updateEvent(actor, { target: byId(ONE_OFF), patch }, deps),
+      "validation_failed",
+    );
+    expect(events.rows).toEqual([oneOff()]);
+  });
+
+  it("a failure to learn never fails the save; the log has only a code", async () => {
+    events.rows = [oneOff()];
+    integration.examples.upsert = async () => {
+      throw new DomainError("unavailable", "down");
+    };
+    await updateEvent(actor, { target: byId(ONE_OFF), patch: { lifeAreaId: AREA } }, deps);
+    expect(areasOf(ONE_OFF)).toEqual([AREA, null, null, true]);
+    expect(deps.warn).toHaveBeenCalledWith("area_guess.learn_failed", { code: "unavailable" });
   });
 });

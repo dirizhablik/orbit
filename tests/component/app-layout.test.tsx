@@ -26,6 +26,7 @@ vi.mock("@/app/(app)/event-action", () => ({
   updateEventAction: vi.fn(),
   deleteEventAction: vi.fn(),
   undoEventAction: vi.fn(),
+  answerAreaAction: vi.fn(),
 }));
 vi.mock("@/app/(app)/task-action", () => ({
   addTaskAction: vi.fn(),
@@ -36,6 +37,12 @@ vi.mock("@/app/(app)/task-action", () => ({
   scheduleTaskAction: vi.fn(),
   addFromBarAction: vi.fn(),
   previewAddAction: vi.fn(),
+}));
+vi.mock("@/app/(app)/ask-action", () => ({
+  applyBatchAction: vi.fn(),
+  undoBatchAction: vi.fn(),
+  askAction: vi.fn(),
+  askChipsAction: vi.fn(),
 }));
 vi.mock("@/app/(app)/basics-action", () => ({
   skipMealAction: vi.fn(),

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { logger } from "@/infrastructure/logging/server-logger";
+import { answerArea } from "@/modules/area-guess/application/use-cases";
 import type { Actor } from "@/modules/shared/application";
 import {
   createEvent,
@@ -39,6 +40,14 @@ export async function undoEventAction(input: unknown): Promise<ActionResult<obje
     await undoEdit(actor, input, d);
     return {};
   });
+}
+
+/**
+ * The user sorts an event: `{ eventId, lifeAreaId, alsoLifeAreaId }`, `lifeAreaId: null` for "no
+ * area". Teaches Orbit the title and re-sorts the user's other unsorted events with it.
+ */
+export async function answerAreaAction(input: unknown): Promise<ActionResult<{ updated: number }>> {
+  return run("answer_area", input, (actor, d) => answerArea(actor, input, d));
 }
 
 /** Every error becomes `{ ok: false }`; the log carries ids and the code, never the input. */

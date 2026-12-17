@@ -3,14 +3,17 @@ process.env.TZ = "Asia/Tokyo"; // nothing here may depend on the machine's zone
 import { describe, expect, it } from "vitest";
 import {
   applyPending,
+  batchKeys,
+  itemQueueKey,
   keyOf,
   pendingOf,
   savesReducer,
+  withPatch,
   type Save,
   type Saves,
 } from "@/components/editor/pending";
 import type { CalendarDay, CalendarItem, EventPatch } from "@/modules/events/domain";
-import type { Instant, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
+import type { Instant, LifeAreaId, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
 
 const NY = "America/New_York" as TimeZoneId;
 const d = (s: string) => s as LocalDate;
@@ -33,6 +36,8 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   repeat: null,
   rule: null,
   firstOfSeries: false,
+  alsoLifeAreaId: null,
+  areaGuess: null,
   overdue: false,
   task: null,
   ...over,
@@ -280,6 +285,77 @@ describe("saves", () => {
     expect(savesReducer(saved, { type: "start", save: update(3, { title: "Y" }) }).done).toBeNull();
   });
 
+  it("an Ask Orbit batch's Undo goes stale when any item it wrote is saved again", () => {
+    const done = {
+      id: 1,
+      text: "Skipped",
+      key: "batch:1",
+      keys: [a.key, "task:t1"],
+      undo: { kind: "batch", steps: [{ event: { kind: "delete", eventId: ID } }] } as const,
+    } as NonNullable<Saves["done"]>;
+    const saved = run(
+      { type: "start", save: update(1, { title: "X" }, b) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(savesReducer(saved, { type: "start", save: update(2, { title: "Z" }, b) }).done).toEqual(
+      done,
+    );
+    expect(savesReducer(saved, { type: "start", save: update(3, { title: "Y" }) }).done).toBeNull();
+    // A later save that started first and is still in flight also stales it.
+    const racing = run(
+      { type: "start", save: update(1, { title: "X" }, b) },
+      { type: "start", save: update(2, { title: "Y" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(racing.done).toBeNull();
+  });
+
+  it("a batch writing an item makes that item's older Undo stale, started or in flight", () => {
+    const batch = (id: number): Save => ({
+      id,
+      failed: false,
+      op: "batch",
+      input: { steps: [] },
+      item: null,
+      text: "Now from 9pm",
+      keys: [a.key],
+    });
+    const done = {
+      id: 1,
+      text: "Event updated",
+      key: a.key,
+      undo: { kind: "patch", eventId: ID, fields: { title: "Old" } } as const,
+    };
+    const saved = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(saved.done).toEqual(done);
+    expect(savesReducer(saved, { type: "start", save: batch(2) }).done).toBeNull();
+    // The edit's success arrives while the batch of its item is in flight: no Undo.
+    const racing = run(
+      { type: "start", save: update(1, { title: "X" }) },
+      { type: "start", save: batch(2) },
+      { type: "succeed", id: 1, done, savedAt: 100 },
+    );
+    expect(racing.done).toBeNull();
+  });
+
+  it("a batch's keys: the items named before, and what its Undo deletes", () => {
+    expect(itemQueueKey("event:abc")).toBe("event:abc");
+    expect(itemQueueKey("event:abc:2026-12-12T02:00:00.000Z")).toBe("series:abc");
+    expect(
+      batchKeys(["series:abc"], {
+        kind: "batch",
+        steps: [
+          { event: { kind: "delete", eventId: ID } },
+          { task: { kind: "task_delete", taskId: "t9" as TaskId } },
+          { habit: ID },
+        ],
+      }),
+    ).toEqual(["series:abc", `event:${ID}`, "task:t9"]);
+  });
+
   it("an older save that succeeds after a newer save of its item started brings no Undo", () => {
     const done = {
       id: 1,
@@ -408,5 +484,22 @@ describe("saves", () => {
     expect(keyOf(first)).toBe(`series:${SERIES}`);
     expect(keyOf(second)).toBe(keyOf(first));
     expect(keyOf(update(3, { title: "Z" }))).toBe(a.key); // a one-off keeps its own key
+  });
+});
+
+describe("withPatch", () => {
+  const area = (n: number) => `00000000-0000-4000-8000-00000000000${n}` as LifeAreaId;
+
+  it("an area the user sets is no guess, and an also area left out goes", () => {
+    const guessed = item({ lifeAreaId: area(1), alsoLifeAreaId: area(2), areaGuess: "unsure" });
+    expect(withPatch(guessed, { lifeAreaId: area(3) })).toMatchObject({
+      lifeAreaId: area(3),
+      alsoLifeAreaId: null,
+      areaGuess: null,
+    });
+    expect(withPatch(guessed, { lifeAreaId: area(3), alsoLifeAreaId: area(1) })).toMatchObject({
+      alsoLifeAreaId: area(1),
+    });
+    expect(withPatch(guessed, { title: "X" })).toMatchObject({ areaGuess: "unsure" });
   });
 });

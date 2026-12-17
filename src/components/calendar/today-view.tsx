@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useRef } from "react";
-import type { SlippingRow } from "@/modules/insights/domain";
-import type { BasicsContext } from "@/modules/basics/domain";
+import { useMemo, useRef, type ReactNode } from "react";
+import type { BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
 import { dayStats, minuteOfDay, timelineStart, type CalendarDay } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
@@ -27,7 +26,6 @@ import { formatDayTitle, formatDuration, type TimeFormat } from "./format";
 import { FromOrbit, type NoticeActions } from "./from-orbit";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
-import { SlippingList, type SlippingActions } from "./slipping-list";
 import { SelectedEventPanel } from "./selected-event-panel";
 import { useBasics } from "./use-basics";
 import { WindowNotes } from "./window-notes";
@@ -52,7 +50,7 @@ export function TodayView({
   windowNotes,
   basics: basicsContext,
   notices,
-  slipping,
+  side,
 }: {
   date: LocalDate;
   today: LocalDate;
@@ -80,9 +78,13 @@ export function TodayView({
   /** loadBasicsContext for the shown day; without it, no basics are drawn. */
   basics?: BasicsContext;
   /** The day's dismissed notice ids and the actions a notice tap calls; without it, no From Orbit. */
-  notices?: { dismissed: readonly string[]; actions: NoticeActions };
-  /** loadSlipping's rows, only when showing today; without it, no Slipping. */
-  slipping?: { rows: readonly SlippingRow[]; actions: SlippingActions };
+  notices?: {
+    dismissed: readonly string[];
+    routineSuggestions?: readonly RoutineSuggestion[];
+    actions: NoticeActions;
+  };
+  /** Sections streamed in after the timeline (Slipping, Which area?), last in the side column. */
+  side?: ReactNode;
 }) {
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
@@ -158,6 +160,7 @@ export function TodayView({
                 context={basicsContext}
                 areas={areas}
                 dismissed={notices.dismissed}
+                routineSuggestions={notices.routineSuggestions}
                 actions={notices.actions}
               />
             )}
@@ -182,17 +185,7 @@ export function TodayView({
                 timeFormat={timeFormat}
               />
             )}
-            {slipping && (
-              <SlippingList
-                rows={slipping.rows}
-                date={date}
-                now={nowAt}
-                zone={zone}
-                timeFormat={timeFormat}
-                areas={areas}
-                actions={slipping.actions}
-              />
-            )}
+            {side}
           </DropTargetContext.Provider>
         </aside>
       </div>

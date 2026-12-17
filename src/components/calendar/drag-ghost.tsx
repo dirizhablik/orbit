@@ -96,7 +96,10 @@ export function DragGhost({
   );
 }
 
-/** Where the add bar's typed task would go: a dashed block in `date`'s column, above the others. */
+/**
+ * Where the add bar's typed task would go, and an open Ask Orbit answer's proposed blocks: dashed
+ * blocks in `date`'s column, above the others.
+ */
 export function AddGhost({
   date,
   timelineStart,
@@ -112,10 +115,11 @@ export function AddGhost({
   areaColors: ReadonlyMap<string, string>;
   compact?: boolean;
 }) {
-  const { proposal } = useEditor();
-  if (proposal?.date !== date) return null;
-  return (
+  const { proposal, previews } = useEditor();
+  const shown = [...(proposal ? [proposal] : []), ...previews].filter((p) => p.date === date);
+  return shown.map((ghost, i) => (
     <div
+      key={i}
       data-add-ghost=""
       aria-hidden="true"
       className={cn(
@@ -124,16 +128,16 @@ export function AddGhost({
       )}
       style={
         {
-          "--c": (proposal.lifeAreaId && areaColors.get(proposal.lifeAreaId)) || NO_AREA_COLOR,
+          "--c": (ghost.lifeAreaId && areaColors.get(ghost.lifeAreaId)) || NO_AREA_COLOR,
           borderColor: "var(--c)",
           background: "color-mix(in srgb, var(--c) 12%, transparent)",
           color: "color-mix(in srgb, var(--c) 35%, #111)",
-          ...boxOf(proposal.start, proposal.end, timelineStart, pxPerMinute),
+          ...boxOf(ghost.start, ghost.end, timelineStart, pxPerMinute),
         } as CSSProperties
       }
     >
-      <span className="mr-1.5 font-medium">{proposal.title}</span>
-      {clockOfMinute(proposal.start, timeFormat)} to {clockOfMinute(proposal.end, timeFormat)}
+      <span className="mr-1.5 font-medium">{ghost.title}</span>
+      {clockOfMinute(ghost.start, timeFormat)} to {clockOfMinute(ghost.end, timeFormat)}
     </div>
-  );
+  ));
 }

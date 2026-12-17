@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fromText } from "@/components/calendar/event-panel";
 import {
@@ -13,6 +14,7 @@ import {
   repeatPresets,
 } from "@/modules/events/domain";
 import { LocalDateSchema, type LifeAreaId } from "@/modules/shared/domain";
+import { answerNames } from "./area-answer";
 import { invalidFields, isMeetingLink, timingOf, withStart } from "./draft";
 import { useEditor } from "./editor-provider";
 import { RepeatDialog } from "./repeat-dialog";
@@ -40,25 +42,43 @@ function FieldError({ id, children }: { id: string; children: ReactNode }) {
 
 /** Every field of the open event, edited in place; the card and the side panel share it. */
 export function EventForm({ variant }: { variant: "card" | "panel" }) {
+  const editor = useEditor();
   const { open, draft, change, showDetails, remove, taskOp, close, zone, areas, weekStart } =
-    useEditor();
+    editor;
   const id = useId();
   const [customOpen, setCustomOpen] = useState(false);
   // Custom… reached with the arrow keys waits for Enter or Space; the select shows it meanwhile.
   const [customPending, setCustomPending] = useState(false);
   const stepping = useRef(false);
+  const areaField = useRef<HTMLSelectElement>(null);
   if (!open || !draft) return null;
   const { item, isNew } = open;
   const invalid = invalidFields(draft, zone);
   const link = draft.meetingLink.trim();
   const from = variant === "panel" ? fromText(item.origin) : null;
   const areaOptions = areas.filter((a) => a.archivedAt === null || a.id === draft.lifeAreaId);
+  const alsoOptions = areas.filter(
+    (a) => a.id !== draft.lifeAreaId && (a.archivedAt === null || a.id === draft.alsoLifeAreaId),
+  );
+  // Only active areas can be an answer.
+  const activeName = (areaId: LifeAreaId | null) =>
+    areas.find((a) => a.id === areaId && a.archivedAt === null)?.name;
+  // Orbit's unsure guess, asked once the event is saved; a confident or user-set one isn't.
+  const guessed =
+    !isNew && item.ref && item.areaGuess === "unsure" && activeName(item.lifeAreaId)
+      ? {
+          lifeAreaId: item.lifeAreaId,
+          alsoLifeAreaId: activeName(item.alsoLifeAreaId) ? item.alsoLifeAreaId : null,
+        }
+      : null;
+  const guess = guessed && answerNames(areas, [guessed.lifeAreaId, guessed.alsoLifeAreaId]);
   const ids = {
     title: `${id}title`,
     starts: `${id}starts`,
     ends: `${id}ends`,
     endError: `${id}end-error`,
     area: `${id}area`,
+    also: `${id}also`,
     repeats: `${id}repeats`,
     location: `${id}location`,
     locationError: `${id}location-error`,
@@ -248,15 +268,47 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           </>
         )}
 
+        {guessed && (
+          <div className="col-span-2 flex flex-wrap items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm">
+            <span className="mr-auto">Orbit isn&apos;t sure.</span>
+            <button
+              type="button"
+              onClick={() => editor.answerArea(guessed)}
+              className="rounded-md bg-card px-2 py-0.5 font-medium hover:bg-background"
+            >
+              {guess}?
+            </button>
+            <button
+              type="button"
+              onClick={() => areaField.current?.focus()}
+              className="rounded-md px-2 py-0.5 font-medium hover:bg-card"
+            >
+              Other
+            </button>
+            <button
+              type="button"
+              aria-label={`Leave ${item.title} unsorted`}
+              onClick={() => editor.answerArea({ lifeAreaId: null, alsoLifeAreaId: null })}
+              className="rounded-md p-1 text-muted-foreground hover:bg-card"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         <label htmlFor={ids.area} className={LABEL}>
           Area
         </label>
         <select
           id={ids.area}
+          ref={areaField}
           value={draft.lifeAreaId ?? ""}
-          onChange={(e) =>
-            change({ lifeAreaId: (e.target.value || null) as LifeAreaId | null, areaPicked: true })
-          }
+          onChange={(e) => {
+            const lifeAreaId = (e.target.value || null) as LifeAreaId | null;
+            // An also area needs a primary and can't be it.
+            const keep = lifeAreaId !== null && lifeAreaId !== draft.alsoLifeAreaId;
+            change({ lifeAreaId, alsoLifeAreaId: keep ? draft.alsoLifeAreaId : null });
+          }}
           className={INPUT}
         >
           <option value="">No area</option>
@@ -266,6 +318,29 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
             </option>
           ))}
         </select>
+
+        {draft.lifeAreaId !== null && (
+          <>
+            <label htmlFor={ids.also} className={LABEL}>
+              Also counts for
+            </label>
+            <select
+              id={ids.also}
+              value={draft.alsoLifeAreaId ?? ""}
+              onChange={(e) =>
+                change({ alsoLifeAreaId: (e.target.value || null) as LifeAreaId | null })
+              }
+              className={INPUT}
+            >
+              <option value="">Nothing else</option>
+              {alsoOptions.map((area) => (
+                <option key={area.id} value={area.id}>
+                  {area.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
 
         <label htmlFor={ids.location} className={LABEL}>
           Location

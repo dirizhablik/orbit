@@ -4,6 +4,7 @@ import { integrationDepsFor } from "@/app/(app)/data";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { logger } from "@/infrastructure/logging/server-logger";
 import { createAdminSupabase } from "@/infrastructure/supabase/admin";
+import { backfillGuesses } from "@/modules/area-guess/application/use-cases";
 import { syncConnection } from "@/modules/integrations/application/sync";
 import {
   CalendarConnectionIdSchema,
@@ -56,6 +57,15 @@ export async function GET(request: Request): Promise<Response> {
       const code =
         e instanceof DomainError || e instanceof IntegrationError ? e.code : "sync_failed";
       logger().error("integrations.cron_sync_failed", { connectionId: row.id, code });
+    }
+  }
+  // Then each owner's events with no area guess yet (Orbit's own, or a guess that failed).
+  for (const ownerId of new Set(data.map((row) => row.owner_id))) {
+    try {
+      await backfillGuesses(UserIdSchema.parse(ownerId), deps);
+    } catch (e) {
+      const code = e instanceof DomainError ? e.code : "unexpected";
+      logger().error("area_guess.cron_backfill_failed", { userId: ownerId, code });
     }
   }
   return Response.json({ synced, failed }, { headers: NO_STORE });

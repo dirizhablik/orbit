@@ -19,6 +19,7 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import type {
   ActionResult,
+  answerAreaAction,
   createEventAction,
   deleteEventAction,
   undoEventAction,
@@ -34,6 +35,12 @@ import type {
   undoTaskAction,
   updateTaskAction,
 } from "@/app/(app)/task-action";
+import type {
+  applyBatchAction,
+  BatchStep,
+  BatchUndo,
+  undoBatchAction,
+} from "@/app/(app)/ask-action";
 import type {
   eatMealAction,
   moveMealAction,
@@ -63,6 +70,7 @@ import {
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import { readAddText, type TaskUndo } from "@/modules/tasks/domain";
+import { answerNames, sortedText } from "./area-answer";
 import {
   draftFrom,
   followStart,
@@ -71,11 +79,11 @@ import {
   newEventOf,
   patchOf,
   timingOf,
-  withTitleArea,
   type Draft,
 } from "./draft";
 import {
   applyPending,
+  batchKeys,
   hiddenTasksOf,
   keyOf,
   pendingOf,
@@ -96,6 +104,7 @@ export interface EditorActions {
   update: typeof updateEventAction;
   delete: typeof deleteEventAction;
   undo: typeof undoEventAction;
+  answerArea: typeof answerAreaAction;
   addTask: typeof addTaskAction;
   updateTask: typeof updateTaskAction;
   setTaskDone: typeof setTaskDoneAction;
@@ -109,6 +118,8 @@ export interface EditorActions {
   moveMeal: typeof moveMealAction;
   resetMeal: typeof resetMealAction;
   undoMeal: typeof undoMealAction;
+  batch: typeof applyBatchAction;
+  undoBatch: typeof undoBatchAction;
 }
 
 /** Where the add bar's draft would go, drawn as a ghost: minutes of `date`, in the profile zone. */
@@ -146,6 +157,11 @@ export interface Editor {
   closeForDrag(): boolean;
   remove(): void;
   /**
+   * Answers "Which area?" for the open event (its series, for an occurrence): shown at once,
+   * saved as the user's areas, toasted.
+   */
+  answerArea(areas: { lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null }): void;
+  /**
    * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats, unless
    * `scope` is given); `text(scope)` is the success toast. True when a save started: false when
    * something blocked it, or while it waits for the scope answer.
@@ -157,7 +173,7 @@ export interface Editor {
     scope?: Scope,
   ): boolean;
   /** Creates a one-off event without opening it: drawn at once, toasted with `text` and Undo. */
-  addEvent(input: Required<Omit<EventPatch, "rule">>, text: string): void;
+  addEvent(input: Required<Omit<EventPatch, "rule" | "alsoLifeAreaId">>, text: string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
@@ -189,11 +205,21 @@ export interface Editor {
   meal(action: MealChange["action"], input: MealInput, text: string): void;
   /** Unsaved meal changes, for `withMealSaves`. */
   mealSaves: Pending["meals"];
+  /**
+   * Saves an Ask Orbit tap's writes in order (`steps`, as the existing actions take them): toasted
+   * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes. `keys` are
+   * the items it writes (`itemQueueKey`): their saves wait for it, and a later one stales its Undo.
+   * A failure has no Retry (the answer's button is the retry): "partial" when some writes stayed.
+   */
+  batch(steps: BatchStep[], text: string, keys: string[]): Promise<BatchOutcome>;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
   proposal: AddProposal | null;
   propose(proposal: AddProposal | null): void;
+  /** An open Ask Orbit answer's proposed blocks, shown as ghosts like the proposal. */
+  previews: readonly AddProposal[];
+  showPreviews(previews: readonly AddProposal[]): void;
   /** Where Enter would put the add bar's draft; it writes nothing. */
   previewAdd: EditorActions["previewAdd"];
   /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
@@ -203,6 +229,8 @@ export interface Editor {
   /** New weekly rules' week start, from the profile. */
   weekStart: Weekday;
 }
+
+export type BatchOutcome = "saved" | "failed" | "partial";
 
 interface ViewContext {
   zone: TimeZoneId;
@@ -269,6 +297,7 @@ export function EditorProvider({
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [proposal, propose] = useState<AddProposal | null>(null);
+  const [previews, showPreviews] = useState<readonly AddProposal[]>([]);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
@@ -330,42 +359,59 @@ export function EditorProvider({
     });
   }
 
-  async function run(save: Save) {
+  async function run(save: Save): Promise<{ ok: boolean; partial?: true }> {
     setNotice(null); // a newer save's toast covers it: it mustn't come back once that one goes
     dispatch({ type: "start", save });
     const send = (
       save.op === "undo"
         ? "meal" in save.input
           ? actions.undoMeal
-          : save.input.kind.startsWith("task_")
-            ? actions.undoTask
-            : actions.undo
+          : save.input.kind === "batch"
+            ? actions.undoBatch
+            : save.input.kind.startsWith("task_")
+              ? actions.undoTask
+              : actions.undo
         : save.op === "task"
           ? actions[save.action]
           : save.op === "meal"
             ? actions[`${save.action}Meal`]
             : actions[save.op]
     ) as (input: unknown) => Promise<
-      ActionResult<{
-        id?: string;
-        title?: string;
-        start?: Instant | null;
-        eventId?: string | null;
-        undo?: Undo | TaskUndo | MealUndo;
-      }>
+      | ActionResult<{
+          id?: string;
+          title?: string;
+          start?: Instant | null;
+          eventId?: string | null;
+          undo?: Undo | TaskUndo | MealUndo | BatchUndo;
+        }>
+      | { ok: false; partial: true }
     >;
     // One save of an item at a time: they reach the server in order, and two can't race to
     // make the same exception of a repeating event.
+    // A batch (and its Undo) waits in the queue of every item it writes.
     const key = keyOf(save);
-    const before = queue.current.get(key);
+    const keys = [...new Set([key, ...("keys" in save ? (save.keys ?? []) : [])])];
+    const before = keys.flatMap((k) => queue.current.get(k) ?? []);
     const sent: Promise<Awaited<ReturnType<typeof send>> | { ok: false }> = (
-      before ? before.then(() => send(save.input)) : send(save.input)
+      before.length > 0 ? Promise.all(before).then(() => send(save.input)) : send(save.input)
     ).catch(() => ({ ok: false as const }));
-    queue.current.set(key, sent);
+    for (const k of keys) queue.current.set(k, sent);
     const result = await sent;
-    if (queue.current.get(key) === sent) queue.current.delete(key);
-    if (!result.ok)
-      return dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
+    for (const k of keys) if (queue.current.get(k) === sent) queue.current.delete(k);
+    if (!result.ok && save.op === "batch") {
+      // No Retry: the answer offers its button again, and a partial one must not be sent twice.
+      dispatch({ type: "drop", id: save.id });
+      const partial = "partial" in result;
+      setNotice({
+        id: ++ids.current,
+        text: partial ? "Couldn't save all of it. Check your calendar." : "Couldn't save",
+      });
+      return result;
+    }
+    if (!result.ok) {
+      dispatch({ type: save.op === "undo" ? "undoFailed" : "fail", id: save.id });
+      return result;
+    }
     const given: TaskText | undefined = "text" in save ? save.text : undefined;
     const toastText =
       typeof given === "function"
@@ -390,6 +436,8 @@ export function EditorProvider({
             undo: result.undo,
             key: savedKey,
             ...(taskKey && { taskKey }),
+            // The batch action always answers with a BatchUndo.
+            ...(save.op === "batch" && { keys: batchKeys(save.keys, result.undo as BatchUndo) }),
           }
         : null;
     // Filed in the Inbox, or re-planned to another slot: the block drawn at the sent start is wrong.
@@ -398,6 +446,7 @@ export function EditorProvider({
       save.item !== null &&
       result.start !== (save.input as TaskInputs["addFromBar"]).start;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt, unplaced });
+    return result;
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
 
@@ -496,7 +545,7 @@ export function EditorProvider({
         ...moved,
         rule: followStart(moved.rule, e.before?.rule ?? null, e.draft.startDate, moved.startDate),
       };
-      setEditor({ ...e, draft: e.open.isNew ? withTitleArea(draft, areas) : draft });
+      setEditor({ ...e, draft });
     },
     showDetails() {
       const e = current.current;
@@ -524,6 +573,27 @@ export function EditorProvider({
             : item.task && { text: item.task.done ? "Unscheduled" : "Back in your Inbox" }),
         });
       });
+    },
+    answerArea(answer) {
+      const e = current.current;
+      const ref = e.open?.item.ref;
+      if (!e.open || !e.draft || !e.before || !ref) return;
+      const { item } = e.open;
+      // Before and draft both: the answer is saved here, so closing doesn't save it again.
+      setEditor({
+        open: { ...e.open, item: { ...item, ...answer, areaGuess: null } },
+        draft: { ...e.draft, ...answer },
+        before: { ...e.before, ...answer },
+      });
+      const eventId = ref.kind === "event" ? ref.id : ref.seriesId;
+      const named = answerNames(areas, [answer.lifeAreaId, answer.alsoLifeAreaId]);
+      void actions
+        .answerArea({ eventId, ...answer })
+        .catch(() => ({ ok: false as const }))
+        .then((result) => {
+          if (!result.ok) editorValue.notify("Couldn't save");
+          else if (named) editorValue.notify(sortedText(item.title, named));
+        });
     },
     reschedule(item, timing, text, forced) {
       if (asking.current) return false;
@@ -606,6 +676,11 @@ export function EditorProvider({
     meal(action, input, text) {
       start({ op: "meal", action, input, item: null, text });
     },
+    async batch(steps, text, keys) {
+      const save = { op: "batch", input: { steps }, item: null, text, keys } as const;
+      const result = await run({ ...save, id: ++ids.current, failed: false });
+      return result.ok ? "saved" : result.partial ? "partial" : "failed";
+    },
     mealSaves: pending.meals,
     notify(text) {
       dispatch({ type: "hide" }); // the older success's Undo goes with its toast
@@ -613,6 +688,8 @@ export function EditorProvider({
     },
     proposal,
     propose,
+    previews,
+    showPreviews,
     previewAdd: actions.previewAdd,
     hiddenTasks,
     zone,
@@ -662,7 +739,7 @@ export function EditorProvider({
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
-          start({ op: "undo", input: done.undo, item: null, key: done.key });
+          start({ op: "undo", input: done.undo, item: null, key: done.key, keys: done.keys });
         }}
         onHide={() => {
           setNotice(null);
@@ -702,6 +779,8 @@ function blankItem(key: string, timing: CalendarItem["timing"]): CalendarItem {
     repeat: null,
     rule: null,
     firstOfSeries: false,
+    alsoLifeAreaId: null,
+    areaGuess: null,
     overdue: false,
   };
 }

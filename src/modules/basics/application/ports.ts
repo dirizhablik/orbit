@@ -3,13 +3,18 @@ import type { LifeAreaId, LocalDate, PlaceId, UserId } from "@/modules/shared/do
 import type { BasicOverride, Place, PlaceWalk, Routine } from "../domain";
 import type { MealName } from "../domain";
 
-/** What a log row records: a basics fix, a habit's Slipping slot, or a "Track it?" answer. */
+/**
+ * What a log row records: a basics fix, a habit's Slipping slot, a "Track it?" answer, or an Ask
+ * Orbit question (how it was read, never its text).
+ */
 export const SuggestionKindSchema = z.enum([
   "meal_fix",
   "snack",
   "end_late",
   "habit_slot",
   "habit_track",
+  "ask",
+  "routine",
 ]);
 
 /** One `suggestion_log` row: no title, place or notice text, ever. */
@@ -20,7 +25,8 @@ export interface SuggestionLogRow {
   weekday: number;
   hour: number;
   date: LocalDate;
-  outcome: "accepted" | "dismissed";
+  /** An answer to a suggestion; for `ask`, whether the AI or the rules read the question. */
+  outcome: "accepted" | "dismissed" | "ai" | "rules";
 }
 
 export interface BasicsRepository {

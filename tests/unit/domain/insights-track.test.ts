@@ -18,6 +18,7 @@ const spanIn = (weekIdx: number, title = "Practice", n = 0): Span => {
     key: `${weekIdx}-${n}-${title}`,
     title,
     lifeAreaId: AREA,
+    alsoLifeAreaId: null,
     start: `${date}T10:00:00.000Z` as Instant,
     end: `${date}T11:00:00.000Z` as Instant,
     date,
@@ -45,6 +46,14 @@ describe("normalizeTitle", () => {
 });
 
 describe("trackSuggestion", () => {
+  it("counts a span through its also-area", () => {
+    const spans = inWeeks([2, 3, 4, 5, 6]).map((s) => ({
+      ...s,
+      lifeAreaId: null,
+      alsoLifeAreaId: AREA,
+    }));
+    expect(run(spans)?.weeks).toBe(5);
+  });
   it("suggests a title seen in 5 of the last 6 full weeks", () => {
     expect(run(inWeeks([2, 3, 4, 5, 6]))).toEqual({
       key: `track:${AREA}:practice`,

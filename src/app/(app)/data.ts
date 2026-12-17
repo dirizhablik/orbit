@@ -2,10 +2,13 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
+import { createLocalEmbedder } from "@/infrastructure/ai/local-embedder";
 import { getActor } from "@/infrastructure/auth/get-actor";
 import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-client";
+import { aiConfig } from "@/infrastructure/config/env-schema";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
+import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
@@ -27,6 +30,7 @@ import { FetchGoogleCalendarClient } from "@/infrastructure/google/google-calend
 import { OpenRouteServiceClient } from "@/infrastructure/maps/openrouteservice-client";
 import { logger } from "@/infrastructure/logging/server-logger";
 import { createServerSupabase } from "@/infrastructure/supabase/server";
+import { assistantContext } from "@/modules/assistant/application";
 import { IntegrationError, type IntegrationDeps } from "@/modules/integrations/application/ports";
 import { countInbox, getTaskList } from "@/modules/tasks/application/schedule";
 import { getCalendar, getConnectionsView } from "@/modules/integrations/application/views";
@@ -35,6 +39,7 @@ import {
   getBasicsContext,
   getPlaces,
   getRoutine,
+  routineSuggestions,
   notePlaces,
   runLookups,
 } from "@/modules/basics/application";
@@ -65,7 +70,6 @@ export async function deps() {
     profiles: new SupabaseProfileRepository(db),
     areas: new SupabaseLifeAreaRepository(db),
     habits: new SupabaseHabitRepository(db),
-    people: new SupabasePeopleRepository(db),
     checklist: new SupabaseChecklistRepository(db),
     hidden: new SupabaseHiddenSuggestionRepository(db),
     deleter: new SupabaseAccountDeleter(),
@@ -77,6 +81,17 @@ export async function deps() {
     tasks: new SupabaseTaskRepository(db),
     basics: new SupabaseBasicsRepository(db),
     places: new SupabasePlaceRepository(db),
+    ...guessing(db),
+  };
+}
+
+/** The area-guessing ports; the model loads on first use, once per server process. */
+function guessing(db: SupabaseClient<Database>) {
+  return {
+    embedder: createLocalEmbedder(),
+    examples: new SupabaseAreaExampleRepository(db),
+    people: new SupabasePeopleRepository(db),
+    warn: (event: string, fields: { code: string }) => logger().warn(event, fields),
   };
 }
 
@@ -128,6 +143,7 @@ export function integrationDepsFor(db: SupabaseClient<Database>): IntegrationDep
     }),
     areas: new SupabaseLifeAreaRepository(db),
     profiles: new SupabaseProfileRepository(db),
+    ...guessing(db),
   };
 }
 
@@ -137,6 +153,15 @@ export async function loadRoutine() {
 
 export async function loadProfile() {
   return getProfile(await getActor(), await deps());
+}
+
+/** The AI switch's state. Only the provider's name and training promise leave the server, never the key. */
+export async function loadAskOrbitAi() {
+  const config = aiConfig(serverEnv());
+  return {
+    ai: config && { providerName: config.providerName, noTraining: config.noTraining },
+    askOrbitAi: (await loadProfileOrSignIn()).preferences.askOrbitAi,
+  };
 }
 
 /**
@@ -209,6 +234,12 @@ export async function loadPlaces() {
   return { places, walks, pairs: pairsInUse(view.days, places) };
 }
 
+/** "Orbit noticed": the meal times the student keeps moving to, for Settings and Today. */
+export async function loadRoutineSuggestions() {
+  const [actor, d] = [await getActor(), await deps()];
+  return routineSuggestions(actor, InstantSchema.parse(new Date().toISOString()), d);
+}
+
 /** Routine, places, walks and the overrides on `[from, to)`, for Today and Week's live basics. */
 export async function loadBasicsContext(range: { from: LocalDate; to: LocalDate }) {
   return getBasicsContext(await getActor(), range, await deps());
@@ -273,6 +304,11 @@ export async function loadSlipping() {
     today: h.today,
     timeFormat,
   };
+}
+
+/** Everything Ask Orbit's planners read at `now` (the one place it's built); it stays on the server. */
+export async function loadAssistantContext(now: Instant) {
+  return assistantContext(await getActor(), now, await deps());
 }
 
 export async function loadLifeAreas() {

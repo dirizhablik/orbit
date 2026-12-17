@@ -30,6 +30,7 @@ import {
   daysBetween,
   weeklyMinutes,
   type Bucket,
+  type Share,
   type Span,
   type Week,
 } from "./time";
@@ -76,7 +77,7 @@ export type AreaNote =
 
 type Slip =
   | { kind: "habit"; habit: Habit; days: number; never: boolean }
-  | { kind: "person"; person: Person; days: number };
+  | { kind: "person"; person: Person; days: number; never: boolean };
 type Minutes = Map<LifeAreaId | null, number>[];
 
 const bySortOrder = (a: { sortOrder: number }, b: { sortOrder: number }) =>
@@ -91,13 +92,13 @@ const soonest = (spans: Span[]) =>
   spans.length ? spans.reduce((a, b) => (b.start < a.start ? b : a)) : null;
 
 /** Habits and people of unarchived areas, and minutes per area for each history week. */
-function live(h: History) {
+function live(h: History, share: Share = "full") {
   const ids = new Set(h.areas.filter((a) => a.archivedAt === null).map((a) => a.id));
   return {
     ids,
     habits: h.habits.filter((x) => ids.has(x.lifeAreaId)),
     people: h.people.filter((p) => ids.has(p.lifeAreaId)),
-    weekly: weeklyMinutes(h.past, h.weeks, h.now),
+    weekly: weeklyMinutes(h.past, h.weeks, h.now, share),
   };
 }
 
@@ -121,7 +122,7 @@ function slips(h: History, habits: readonly Habit[], people: readonly Person[]):
   const fromPeople = people.flatMap((person): Slip[] => {
     if (personPlanned(person, h.upcoming)) return [];
     const s = personOverdue(person, personLastSeen(person, h.past), h.today, h.zone);
-    return s ? [{ kind: "person", person, days: s.days }] : [];
+    return s ? [{ kind: "person", person, ...s }] : [];
   });
   return [...fromHabits, ...fromPeople].sort((a, b) => b.days - a.days);
 }
@@ -140,10 +141,11 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
     if (t.at !== null) return Date.parse(t.at) >= nowMs ? Date.parse(t.at) : null;
     return t.date >= h.today ? midnight(addDays(t.date, 1)) - 1 : null;
   };
+  const horizon = addDays(h.today, 15);
   const found = new Map<string, { at: number; item: CalendarItem }>();
   for (const day of h.days) {
     for (const item of [...day.allDay, ...day.timed, ...day.due]) {
-      if (item.lifeAreaId !== areaId || found.has(item.key)) continue;
+      if (found.has(item.key) || ![item.lifeAreaId, item.alsoLifeAreaId].includes(areaId)) continue;
       const at = startOf(item);
       if (at !== null) found.set(item.key, { at, item });
     }
@@ -157,6 +159,7 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
     const date = (
       due.kind === "instant" ? localDateAt(Date.parse(due.at), h.zone) : due.date
     ) as LocalDate;
+    if (date > horizon) continue;
     const item: CalendarItem = {
       key: `task:${task.id}`,
       kind: "due",
@@ -173,6 +176,8 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
       repeat: null,
       rule: null,
       firstOfSeries: false,
+      alsoLifeAreaId: null,
+      areaGuess: null,
       overdue: false,
       task: { id: task.id, done: false, blockStart: task.block?.start ?? null, missed: false },
     };
@@ -191,7 +196,7 @@ function noteFor(h: History, all: readonly Slip[], areaId: LifeAreaId): AreaNote
   if (slip) {
     return slip.kind === "habit"
       ? { kind: "slipping", title: slip.habit.title, days: slip.days, never: slip.never }
-      : { kind: "slipping", title: slip.person.name, days: slip.days, never: false };
+      : { kind: "slipping", title: slip.person.name, days: slip.days, never: slip.never };
   }
   const [next] = comingUp(h, areaId, 1);
   return next ? { kind: "next", title: next.title, item: next } : null;
@@ -242,9 +247,13 @@ export function areaDetail(h: History, areaId: LifeAreaId) {
       };
     });
 
-  const slipping = all.find(
-    (s): s is Extract<Slip, { kind: "habit" }> => s.kind === "habit" && areaOf(s) === areaId,
-  );
+  // A person reaches the status only when never seen ("No Ana in 20 days."); otherwise just the tile.
+  const slip = all.find((s) => areaOf(s) === areaId && (s.kind === "habit" || s.never));
+  const slipping = slip && {
+    title: slip.kind === "habit" ? slip.habit.title : slip.person.name,
+    days: slip.days,
+    never: slip.never,
+  };
   const steady = habitRows
     .filter((r) => r.habit.active)
     .map((r) => ({ title: r.habit.title, weeks: habitStreak(r.squares) }))
@@ -260,9 +269,7 @@ export function areaDetail(h: History, areaId: LifeAreaId) {
       thisWeek,
       average,
       fullWeeks: weekly.slice(0, -1).map((w) => w.get(areaId) ?? 0),
-      slipping: slipping
-        ? { title: slipping.habit.title, days: slipping.days, never: slipping.never }
-        : null,
+      slipping: slipping ?? null,
       steady,
     }),
     thisWeek,
@@ -358,7 +365,7 @@ export function slippingRows(
 
 /** Me: the week's recap, 8-week trends, goals, when things happen and patterns. */
 export function meSummary(h: History) {
-  const { ids, habits, people, weekly } = live(h);
+  const { ids, habits, people, weekly } = live(h, "half");
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -405,7 +412,7 @@ export function meSummary(h: History) {
       };
     });
 
-  const byArea = bucketMinutes(h.past, h.zone);
+  const byArea = bucketMinutes(h.past, h.zone, "half");
   const heat: Array<{
     /** Null for the "Tasks checked off" row. */
     areaId: LifeAreaId | null;

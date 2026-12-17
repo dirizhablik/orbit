@@ -74,6 +74,8 @@ export async function scheduleTask(
     title: task.title,
     timing,
     lifeAreaId: taskAreaId(task, source, areas),
+    alsoLifeAreaId: null,
+    areaGuess: null,
     areaSetByUser: false,
     busy: true,
     cancelled: false,

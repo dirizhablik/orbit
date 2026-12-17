@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { confirmDeleteAccount } from "@/app/(app)/settings/actions";
+import { confirmDeleteAccount, saveAskOrbitAi } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
 
 function Row({
@@ -34,8 +34,44 @@ function DeleteButton({ confirmed }: { confirmed: boolean }) {
   );
 }
 
-export function PrivacyPanel() {
+/** What the switch's hint says; the provider name and training promise come from server config. */
+function aiHint(ai: { providerName: string; noTraining: boolean } | null, on: boolean): string {
+  if (!ai) return "AI isn't set up.";
+  if (!on) return "Ask Orbit still answers the questions it knows, without AI.";
+  return `To understand your question, Orbit sends it to ${ai.providerName} with today's date and your area names. Nothing else from your calendar is sent.${ai.noTraining ? " It isn't used to train models." : ""}`;
+}
+
+export function PrivacyPanel({
+  ai,
+  askOrbitAi,
+}: {
+  ai: { providerName: string; noTraining: boolean } | null;
+  askOrbitAi: boolean;
+}) {
   const [typed, setTyped] = useState("");
+  const [aiOn, setAiOn] = useState(askOrbitAi);
+  const [notice, setNotice] = useState("");
+  const on = ai !== null && aiOn;
+  // The last choice the server took, and the newest save: only its answer sets the switch.
+  const saved = useRef(askOrbitAi);
+  const latest = useRef(0);
+
+  async function toggle(next: boolean) {
+    setAiOn(next);
+    const id = ++latest.current;
+    let ok = false;
+    try {
+      ok = (await saveAskOrbitAi(next)).ok;
+    } catch {
+      // A thrown save (storage, sign-in, network) is a failed save, not a silent success.
+    }
+    if (ok) saved.current = next;
+    if (id !== latest.current) return;
+    // Never show a choice the server didn't take: "off" on screen must mean off.
+    if (!ok) setAiOn(saved.current);
+    setNotice(ok ? "Saved" : "Couldn't save. Try again.");
+  }
+
   return (
     <section>
       <h2 className="mb-4 text-xl font-semibold tracking-tight">Data and privacy</h2>
@@ -56,6 +92,17 @@ export function PrivacyPanel() {
           hint="If this server has a maps key, Orbit sends only your Home address and the place text from your events (never titles) to openrouteservice.org to look up walking times."
         >
           <span />
+        </Row>
+        <Row title="Use AI for Ask Orbit" hint={aiHint(ai, on)}>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Use AI for Ask Orbit"
+            checked={on}
+            disabled={ai === null}
+            onChange={(e) => void toggle(e.target.checked)}
+            className="size-4"
+          />
         </Row>
         <Row
           title="Delete your account"
@@ -78,6 +125,9 @@ export function PrivacyPanel() {
           </form>
         </Row>
       </div>
+      <p role="status" className="mt-2 text-sm text-muted-foreground">
+        {notice}
+      </p>
     </section>
   );
 }

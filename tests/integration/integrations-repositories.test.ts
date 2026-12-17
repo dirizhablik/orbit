@@ -5,6 +5,7 @@ import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository"
 import { SupabasePlaceRepository } from "@/infrastructure/db/place-repository";
 import { SupabaseChecklistRepository } from "@/infrastructure/db/checklist-repository";
 import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
+import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
 import { SupabaseHiddenSuggestionRepository } from "@/infrastructure/db/hidden-suggestion-repository";
 import { SupabasePeopleRepository } from "@/infrastructure/db/people-repository";
 import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
@@ -28,7 +29,7 @@ import {
   TimeZoneIdSchema,
   type UserId,
 } from "@/modules/shared/domain";
-import { adminClient, createTestUser } from "./helpers";
+import { adminClient, createTestUser, guessingDeps } from "./helpers";
 
 const at = (value: string) => InstantSchema.parse(value);
 const day = (value: string) => LocalDateSchema.parse(value);
@@ -387,6 +388,8 @@ describe("integration repositories", () => {
           busy: true,
           cancelled: false,
           lifeAreaId: null,
+          alsoLifeAreaId: null,
+          areaGuess: null,
           areaSetByUser: false,
           taskId: null,
           rule: {
@@ -432,6 +435,7 @@ describe("integration repositories", () => {
         people: new SupabasePeopleRepository(ctx.user.client),
         checklist: new SupabaseChecklistRepository(ctx.user.client),
         hidden: new SupabaseHiddenSuggestionRepository(ctx.user.client),
+        examples: new SupabaseAreaExampleRepository(ctx.user.client),
         connections: ctx.connections,
         sources: ctx.sources,
         items: ctx.items,
@@ -561,6 +565,7 @@ describe("integration repositories", () => {
         imports: new SupabaseImportRepository(db),
         areas: new SupabaseLifeAreaRepository(db),
         google: {} as GoogleCalendarClient, // no unsupported rules here, so never called
+        ...guessingDeps(db),
       },
       window: { timeMin: at("2026-11-01T00:00:00Z"), timeMax: at("2027-03-01T00:00:00Z") },
       viewerZone: NY,

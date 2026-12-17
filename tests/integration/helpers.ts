@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
+import { SupabaseCalendarSourceRepository } from "@/infrastructure/db/calendar-source-repository";
 import type { Database } from "@/infrastructure/db/database.types";
+import { SupabasePeopleRepository } from "@/infrastructure/db/people-repository";
+import { DomainError } from "@/modules/shared/domain";
 
 // Env comes from `pnpm supabase status -o env` (see global-setup.ts).
 function env(name: string): string {
@@ -34,4 +38,22 @@ export async function createTestUser(
   const signIn = await client.auth.signInWithPassword({ email, password });
   if (signIn.error) throw signIn.error;
   return { id: data.user.id, client };
+}
+
+/**
+ * The area-guessing ports on a client, with an embedder that is down (as without the model), so
+ * guesses come from examples, defaults, People and keywords only, and no model loads.
+ */
+export function guessingDeps(db: SupabaseClient<Database>) {
+  return {
+    embedder: {
+      embed: async () => {
+        throw new DomainError("unavailable", "no model in this test");
+      },
+    },
+    examples: new SupabaseAreaExampleRepository(db),
+    people: new SupabasePeopleRepository(db),
+    sources: new SupabaseCalendarSourceRepository(db),
+    warn: () => {},
+  };
 }

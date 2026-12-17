@@ -548,6 +548,8 @@ describe("event and import repositories", () => {
           busy: false,
           cancelled: false,
           lifeAreaId: null,
+          alsoLifeAreaId: null,
+          areaGuess: null,
           areaSetByUser: false,
           taskId: null,
           rule: null,
@@ -576,6 +578,64 @@ describe("event and import repositories", () => {
     const after = await imports.seen(a.id as never, cal, ["e1"]);
     expect(after.get("e1")?.eventId).toBeNull();
     expect(await imports.listAll(a.id as never)).toHaveLength(1);
+  });
+
+  it("commit keeps the guessed also area and guess state", async () => {
+    const a = await newUser("a");
+    const { events, imports } = await repos(a);
+    const area = async (name: string) =>
+      (
+        await a.client
+          .from("life_areas")
+          .insert({
+            owner_id: a.id,
+            name,
+            kind: "custom",
+            color: "#112233",
+            weight: 5,
+            sort_order: 0,
+          })
+          .select("id")
+          .single()
+      ).data!.id;
+    const [work, friends] = [await area("Work"), await area("Friends")];
+    const id = events.newId();
+    await imports.commit(a.id as never, {
+      events: [
+        {
+          id,
+          timing: { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" } as never,
+          title: "Study group",
+          notes: null,
+          location: null,
+          meetingLink: null,
+          busy: true,
+          cancelled: false,
+          lifeAreaId: work as never,
+          alsoLifeAreaId: friends as never,
+          areaGuess: "unsure",
+          areaSetByUser: false,
+          taskId: null,
+          rule: null,
+          recurringEventId: null,
+          originalStart: null,
+        },
+      ],
+      imports: [
+        {
+          provider: "google",
+          calendarExternalId: "cal-1",
+          externalId: "e1",
+          icalUid: "uid-1",
+          calendarSourceId: null as never,
+          calendarName: "Main",
+          eventId: id,
+        },
+      ],
+      replace: [],
+    });
+    const [saved] = await events.listAll(a.id as never);
+    expect(saved).toMatchObject({ lifeAreaId: work, alsoLifeAreaId: friends, areaGuess: "unsure" });
   });
 
   it("relinkSource links only the owner's unlinked rows of that provider and calendar", async () => {
@@ -645,6 +705,8 @@ describe("event and import repositories", () => {
           busy: false,
           cancelled: false,
           lifeAreaId: null,
+          alsoLifeAreaId: null,
+          areaGuess: null,
           areaSetByUser: false,
           taskId: null,
           rule: null,
@@ -725,7 +787,12 @@ describe("event and import repositories", () => {
       expect(area.error).toBeNull();
       const ev = await importedUnedited(a);
       await events.setAreas(a.id as never, [
-        { id: ev.id as never, lifeAreaId: area.data!.id as never },
+        {
+          id: ev.id as never,
+          lifeAreaId: area.data!.id as never,
+          alsoLifeAreaId: null,
+          guess: "confident",
+        },
       ]);
       const row = await a.client.from("events").select("life_area_id").eq("id", ev.id).single();
       expect(row.data!.life_area_id).toBe(area.data!.id);
@@ -745,12 +812,12 @@ describe("event and import repositories", () => {
       expect(t.updated_at > t.created_at).toBe(true);
     });
 
-    it("an update that sets area_set_by_user = true bumps updated_at", async () => {
+    it("an update that sets area_set_by_user = true is not an edit either", async () => {
       const a = await newUser("a");
       const ev = await importedUnedited(a);
       await a.client.from("events").update({ area_set_by_user: true }).eq("id", ev.id);
       const t = await stamps(a, ev.id);
-      expect(t.updated_at > t.created_at).toBe(true);
+      expect(t.updated_at).toBe(t.created_at);
     });
 
     it("setAreas never overwrites an area the user set", async () => {
@@ -771,7 +838,12 @@ describe("event and import repositories", () => {
         .select()
         .single();
       await events.setAreas(a.id as never, [
-        { id: ev.id as never, lifeAreaId: area.data!.id as never },
+        {
+          id: ev.id as never,
+          lifeAreaId: area.data!.id as never,
+          alsoLifeAreaId: null,
+          guess: "confident",
+        },
       ]);
       const row = await a.client.from("events").select("life_area_id").eq("id", ev.id).single();
       expect(row.data!.life_area_id).toBeNull();

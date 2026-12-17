@@ -127,14 +127,19 @@ test.describe("add bar", () => {
     );
   });
 
-  test("a question: Enter asks Orbit, says it's later, and keeps the text", async ({ page }) => {
+  test("a question: Enter opens Ask Orbit, which answers it", async ({ page }) => {
     await signInInNewYork(page);
     await page.goto("/");
     await type(page, "what should I do tonight?");
     await expect(page.getByText("Enter asks Orbit")).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(toast(page, "Ask Orbit arrives in a later stage.")).toBeVisible();
-    await expect(bar(page)).toHaveValue("what should I do tonight?");
+    const sheet = page.getByRole("dialog", { name: "Ask Orbit" });
+    await expect(sheet.getByText("what should I do tonight?")).toBeVisible();
+    // Free time, read by the rules (no AI in tests): the picker's moods.
+    await expect(sheet.getByRole("group", { name: "How you feel" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(bar(page)).toHaveValue("");
   });
 
   test("an overlap warns, and Enter schedules it anyway next to the event", async ({
