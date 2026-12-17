@@ -19,11 +19,13 @@ import {
 import {
   TaskIdSchema,
   type Instant,
+  type LifeAreaId,
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import type { Task } from "@/modules/tasks/domain";
-import { makeTask } from "../unit/fixtures";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import { makeArea, makeTask } from "../unit/fixtures";
 
 const NY = "America/New_York" as TimeZoneId;
 const TODAY = "2026-12-07" as LocalDate; // a Monday
@@ -62,6 +64,7 @@ function renderWeek(
   start: LocalDate,
   edit: (days: CalendarDay[]) => void = () => {},
   needsTime: Task[] = [],
+  areas: LifeArea[] = [],
 ) {
   const days = emptyDays(start, 7);
   edit(days);
@@ -73,7 +76,7 @@ function renderWeek(
         now={Date.now()}
         days={days}
         tasks={{ needsTime, asOf: 0 }}
-        areas={[]}
+        areas={areas}
         asOf={0}
         zone={NY}
         timeFormat="12h"
@@ -90,6 +93,35 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("WeekView", () => {
+  it("draws events lighter when their only area is switched off", () => {
+    const SLEEP = "00000000-0000-4000-8000-0000000000b1" as LifeAreaId;
+    const off = [makeArea({ id: SLEEP, name: "Sleep", counts: false })];
+    renderWeek(
+      TODAY,
+      (days) => {
+        days[0]!.allDay.push(item({ title: "Retreat", lifeAreaId: SLEEP }));
+        days[0]!.timed.push(
+          item({
+            title: "Nap",
+            lifeAreaId: SLEEP,
+            timing: {
+              kind: "timed",
+              start: "2026-12-07T15:00:00.000Z" as Instant,
+              end: "2026-12-07T16:00:00.000Z" as Instant,
+            },
+          }),
+        );
+      },
+      [],
+      off,
+    );
+    for (const name of [/Retreat/, /Nap/])
+      expect(screen.getByRole("button", { name }).closest("[data-counts]")).toHaveAttribute(
+        "data-counts",
+        "false",
+      );
+  });
+
   it('"New event" on this week starts today at the next half hour', () => {
     renderWeek(TODAY);
     fireEvent.click(screen.getByRole("button", { name: "New event" }));

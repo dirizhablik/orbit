@@ -25,6 +25,7 @@ import { makeArea, makeTask } from "../unit/fixtures";
 const NY = "America/New_York" as TimeZoneId;
 const DATE = "2026-12-07" as LocalDate;
 const SCHOOL = "00000000-0000-4000-8000-000000000001" as LifeAreaId;
+const SLEEP = "00000000-0000-4000-8000-0000000000b1" as LifeAreaId;
 const AREAS = [makeArea({ id: SCHOOL, name: "School", color: "#3563d9" })];
 
 const base = (over: Partial<CalendarItem>): CalendarItem => ({
@@ -110,17 +111,17 @@ afterEach(() => vi.useRealTimers());
 
 describe("TodayView", () => {
   it("draws events lighter when their only area is switched off", () => {
-    const off = [makeArea({ id: SCHOOL, name: "Sleep", color: "#3563d9", counts: false })];
+    const off = [makeArea({ id: SLEEP, name: "Sleep", color: "#3563d9", counts: false })];
     const timed = base({
       title: "Nap",
-      lifeAreaId: SCHOOL,
+      lifeAreaId: SLEEP,
       timing: {
         kind: "timed",
         start: "2026-12-07T15:00:00.000Z" as Instant,
         end: "2026-12-07T16:00:00.000Z" as Instant,
       },
     });
-    const allDay = base({ title: "Retreat", lifeAreaId: SCHOOL });
+    const allDay = base({ title: "Retreat", lifeAreaId: SLEEP });
     renderToday(
       { ...empty(), timed: [timed], allDay: [allDay] },
       [],
