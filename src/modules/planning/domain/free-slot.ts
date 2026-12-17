@@ -1,3 +1,4 @@
+import type { OffRanges } from "@/modules/basics/domain";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
 import {
   canonicalInstant,
@@ -15,9 +16,6 @@ export const SLOT_WINDOW = {
   stepMinutes: 30,
   days: 14,
 } as const;
-
-/** Wall-minute ranges `[from, to)` of a date where no slot may go (the routine's `offRanges`). */
-export type OffRanges = readonly (readonly [number, number])[];
 
 const MINUTE_MS = 60_000;
 

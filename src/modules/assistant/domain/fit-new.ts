@@ -1,4 +1,4 @@
-import { bedMinute, heavyAfterMinute } from "@/modules/basics/domain";
+import { awakeEndMinute } from "@/modules/basics/domain";
 import { addDays, wallTimeToInstant, weekStartOf } from "@/modules/events/domain";
 import {
   canonicalInstant,
@@ -40,9 +40,8 @@ export function fitNew(request: AssistantRequest, ctx: AssistantContext): Assist
   const times = request.timesPerWeek ?? 1;
   const today = localDateAt(Date.parse(ctx.now), ctx.zone) as LocalDate;
   const { routine } = ctx.basics;
-  // The awake day in minutes after its midnight: up to the cutoff, which may pass 24:00.
-  const cutoff = Math.min(heavyAfterMinute(routine), bedMinute(routine) - 60);
-  const end = routine.up + ((((cutoff - routine.up) % 1440) + 1440) % 1440);
+  // The awake day in minutes after its midnight; its end may pass 24:00.
+  const end = awakeEndMinute(routine);
   const middle = (routine.up + end) / 2;
   const awake: number[] = [];
   for (let m = routine.up; m + minutes <= end; m += STEP) awake.push(m);

@@ -31,6 +31,21 @@ describe("findFreeSlot", () => {
     expect(find("2026-12-10T09:20:00Z", 60, [], NY, NIGHT_SHIFT)).toBe("2026-12-10T20:00:00Z");
   });
 
+  it("honours the heavy-work cutoff for an afternoon sleeper and an early riser", () => {
+    // 10:30 EST: an hour would run past the 11:00 cutoff.
+    const sleeper = offRanges({ ...DEFAULT_ROUTINE, up: 1260, heavyAfter: 660, bed: 780 });
+    expect(find("2026-12-10T15:30:00Z", 60, [], NY, sleeper)).toBe("2026-12-11T02:00:00Z"); // 21:00
+    const riser = offRanges({ ...DEFAULT_ROUTINE, up: 240, heavyAfter: 660, bed: 1200 });
+    expect(find("2026-12-10T15:30:00Z", 60, [], NY, riser)).toBe("2026-12-11T09:00:00Z"); // 04:00
+  });
+
+  it("skips a night shift's 02:00 spring-forward gap and resumes at 03:00", () => {
+    // 2027-03-14 New York: 00:00 EST is 05:00Z, 03:00 EDT is 07:00Z; busy until then.
+    const busy = [range("2027-03-14T05:00:00Z", "2027-03-14T07:00:00Z")];
+    expect(find("2027-03-14T05:00:00Z", 60, busy, NY, NIGHT_SHIFT)).toBe("2027-03-14T07:00:00Z");
+    expect(find("2027-03-14T05:00:00Z", 60, [], NY, NIGHT_SHIFT)).toBe("2027-03-14T05:00:00Z");
+  });
+
   it("keeps off hours on day 10 of the search, where no basics were passed (no 03:00)", () => {
     const today = "2026-12-10" as LocalDate;
     // Days 0-9 fully busy; day 10 (2026-12-20) has nothing busy at all.

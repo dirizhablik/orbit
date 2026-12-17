@@ -435,6 +435,23 @@ describe("fitNew", () => {
     );
   });
 
+  it("stops an early riser's day at the heavy-work cutoff (11:00), not at bed", () => {
+    // Up 04:00, heavy work until 11:00, bed 20:00: awake 04:00-11:00, middle 07:30.
+    const riser = { ...DEFAULT_ROUTINE, up: 240, heavyAfter: 660, bed: 1200 };
+    const basics = { ...context().basics, routine: riser };
+    expect(firstLine(fitNew(bouldering, context({ basics })))).toBe(
+      "Mondays at 7:30am: free 6 of the last 6 weeks.",
+    );
+    // 09:30 ends right at 11:00; from 10:00 on, an hour and a half would pass it.
+    const until = (to: string) => context({ basics, pastBusy: everyDay("00:00", to) });
+    expect(firstLine(fitNew(bouldering, until("09:30")))).toBe(
+      "Mondays at 9:30am: free 6 of the last 6 weeks.",
+    );
+    expect(firstLine(fitNew(bouldering, until("10:00")))).toBe(
+      "None of the last 6 weeks had 1h 30m free.",
+    );
+  });
+
   it("follows a night shift's awake day across midnight", () => {
     // Up 15:00, no heavy work after 05:00: awake 15:00-05:00, middle 22:00.
     const shift = { ...DEFAULT_ROUTINE, up: 900, bed: 420, heavyAfter: 300 };

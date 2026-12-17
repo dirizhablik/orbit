@@ -1,4 +1,4 @@
-import type { BasicOverride, Routine } from "@/modules/basics/domain";
+import type { BasicOverride, OffRanges, Routine } from "@/modules/basics/domain";
 import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
 import { cadenceText, type Habit, type HabitCheckoff } from "@/modules/habits/domain";
 import type { ChecklistItem, LifeArea, Person } from "@/modules/life-areas/domain";
@@ -67,7 +67,7 @@ export type History = {
   /** What a slot must not land on: busy events, meals and walks. */
   busy: InstantRange[];
   /** Where no slot goes: the routine's off hours (`offRanges`). */
-  off: Array<[number, number]>;
+  off: OffRanges;
 };
 
 export type AreaNote =

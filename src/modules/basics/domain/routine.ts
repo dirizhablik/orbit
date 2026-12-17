@@ -50,14 +50,27 @@ export function heavyAfterMinute(r: Routine): number {
   return r.heavyAfter < 720 ? r.heavyAfter + 1440 : r.heavyAfter;
 }
 
+const mod1440 = (m: number) => ((m % 1440) + 1440) % 1440;
+
 /**
- * Wall-minute ranges of any date where nothing is suggested: from the heavy-work cutoff (or
- * wind-down, if first) to the usual wake, cut at midnight. Default: `[[0, 480], [1320, 1440]]`.
+ * Where the usual awake day ends: the heavy-work cutoff or wind-down (bed less an hour), whichever
+ * comes first after waking. Minutes after the wake day's midnight, so past 1440 for a night shift.
  */
-export function offRanges(r: Routine): Array<[number, number]> {
-  const from = Math.min(heavyAfterMinute(r), bedMinute(r) - 60) % 1440;
-  const length = (((r.up - from) % 1440) + 1440) % 1440;
-  if (length === 0) return [];
+export function awakeEndMinute(r: Routine): number {
+  return r.up + Math.min(mod1440(r.heavyAfter - r.up), mod1440(r.bed - 60 - r.up));
+}
+
+/** Wall-minute ranges `[from, to)` of a date where nothing is suggested, sorted. */
+export type OffRanges = Array<[number, number]>;
+
+/**
+ * Off hours: from `awakeEndMinute` to the next wake, cut at midnight into wall-minute ranges of
+ * any date. Default: `[[0, 480], [1320, 1440]]`.
+ */
+export function offRanges(r: Routine): OffRanges {
+  const end = awakeEndMinute(r);
+  const from = end % 1440;
+  const length = r.up + 1440 - end;
   return from + length <= 1440
     ? [[from, from + length]]
     : [

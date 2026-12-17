@@ -67,6 +67,22 @@ describe("routine", () => {
       [0, 480],
       [1200, 1440],
     ]);
+    // Bed at noon: wind-down from 11:00.
+    expect(offRanges(r({ bed: 720 }))).toEqual([
+      [0, 480],
+      [660, 1440],
+    ]);
+  });
+
+  it("measures the awake day from wake when the cutoff and bed sit on opposite sides of noon", () => {
+    const r = (over: Partial<typeof DEFAULT_ROUTINE>) => ({ ...DEFAULT_ROUTINE, ...over });
+    // Afternoon sleeper: up 21:00, heavy work until 11:00, bed 13:00. Off 11:00 to 21:00.
+    expect(offRanges(r({ up: 1260, heavyAfter: 660, bed: 780 }))).toEqual([[660, 1260]]);
+    // Early riser: up 04:00, heavy work until 11:00, bed 20:00. Off 11:00 to 04:00.
+    expect(offRanges(r({ up: 240, heavyAfter: 660, bed: 1200 }))).toEqual([
+      [0, 240],
+      [660, 1440],
+    ]);
   });
 
   it("winds down the hour before bed at bed 0 (midnight) and bed 720 (noon)", () => {
