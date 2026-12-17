@@ -1,6 +1,7 @@
 # Stage 7a: your day, sleep, and time that doesn't count
 
-Status: written 2026-12-17; builder-checked; awaiting the developer's approval.
+Status: written 2026-12-17; builder-checked; sleep reworked as a planned basic the same day; awaiting
+the developer's approval.
 
 ## Why
 
@@ -28,8 +29,10 @@ Sleep takes up time but doesn't count. A Google event marked "free" does neither
 
 1. **Your day comes from your routine.** Wake and bed times set when Orbit suggests things, where the
    timeline starts, and where sleep is. No fixed 9:00, 13:00, 22:00 or 08:00 left in the code.
-2. **Sleep is something Orbit knows**, from the routine's bed and wake times: it shows as a quiet band,
-   never counts, and Orbit never suggests anything in it.
+2. **Sleep is a planned basic, like meals** (developer's call, 2026-12-17: "you cannot possibly maintain
+   sleep every day"). Each night Orbit places sleep from the usual bed and wake times, moves it around
+   what's on the calendar, says when a night will be short, and lets the user change a night. Sleep never
+   counts, and Orbit never suggests anything on top of a night's sleep.
 3. **Each area has a "Count toward my day" switch** (on by default). Off: its events still show and still
    take up time, but don't count.
 4. **Free/busy is respected everywhere.** An event marked free (imported from Google's "Show as free" or
@@ -42,12 +45,15 @@ Sleep takes up time but doesn't count. A Google event marked "free" does neither
 - Defaults for people who aren't students: seeded areas, Canvas-only school, keyword lists (project 4).
 - Changing how many meals there are or how long they last. Still 3 meals of 30 minutes; only their windows
   move (see Meals).
-- Orbit guessing on its own that an event is sleep. The user decides through the area switch.
+- Orbit guessing from titles that an event is sleep. (A busy event covering most of a night is used as
+  that night's sleep; see §1. That's about time, not titles.)
+- Tracking how long the user really slept. Orbit plans sleep from the calendar; it has no sleep data.
 
 ## Anti-goals
 
-- **No built-in "Sleep" area or kind.** That's one more hardcoded thing. Sleep comes from the routine; a
-  user who keeps sleep events on their calendar puts them in any area and switches it off.
+- **No built-in "Sleep" area or area kind.** That's one more hardcoded thing. Sleep is a basic, planned
+  from the routine; a user who keeps sleep events on their calendar may put them in any area and switch
+  it off.
 - **Never hide data.** An area that doesn't count still shows its events everywhere and still has its own
   hours on its Area page. It is only left out of totals.
 - **No data migration that rewrites events.** Only a new column with a default. Never `db:reset`; apply
@@ -59,27 +65,63 @@ Sleep takes up time but doesn't count. A Google event marked "free" does neither
 | --- | --- | --- |
 | **A. Sleep only, from the routine** | Smallest. Fixes the developer's case, not the next person's commute or reminders. | Rejected: still tailored. |
 | **B. Routine-driven day + per-area switch + free/busy everywhere** | General, and built on things Orbit already has (routine, `busy`, areas). One new column. | **Chosen** (developer agreed 2026-12-17). |
+| **B1. Sleep as a fixed band from the routine** | Simple, but nights move: late events, early classes. Another rigid rule. | Rejected by the developer in favour of B2. |
+| **B2. Sleep as a planned basic, like meals** | Reuses Stage 5's meal machinery (placing around events, moved, pinned, notices). A bit bigger: a third kind of basic and a nights table. | **Chosen** (developer, 2026-12-17). |
 | **C. A fixed built-in Sleep area** | Easy to explain, but another hardcoded concept, and doesn't cover commutes. | Rejected: the anti-goal above. |
 | (B variant) **Reuse `life_areas.weight = 0`** ("0 means track only", never read) for the switch | No migration, but mixes "how important" with "does it count", and the editor has no weight control. | Rejected; my call. Weight stays as it is (unused) for now. |
 
 ## The design
 
-### 1. Awake time and sleep (domain, `basics/domain/routine.ts`)
+### 1. Sleep: one night at a time (domain, `basics/domain/`)
 
-Sleep is the routine's `[bed, up)`, which may cross midnight (`bedMinute` already handles bed after
-midnight). Add pure functions, all in wall-clock minutes of one local date:
+**The usual night** comes from the routine: bed `bedMinute(routine)` to `up` the next morning; its length
+is the **target** (default 00:00–08:00, 8h). A night belongs to the date it starts on ("Thursday night"
+starts Thursday evening, even if bed is after midnight); it spans two calendar days, so placing it needs
+the items of that date and the next.
 
-- `sleepRanges(routine)`: the parts of a calendar day that are sleep. Usually two:
-  `[0, up)` and `[bed, 1440)`. A night-shift routine (up 15:00, bed 07:00) gives `[07:00, 15:00)`.
-- `awakeRanges(routine)`: the complement.
-- `suggestRanges(routine)`: awake time minus the wind-down hour before bed, and nothing after
-  `heavyAfter`. Every suggestion uses it, as every caller stops at `heavyAfter` today (my call: no new
-  "heavy or not" parameter on the slot finder; the default `heavyAfter` is 22:00, so the default
-  routine behaves as today). This **replaces** `SLOT_WINDOW.startMinute`/`endMinute` and
-  `slotEndMinute`'s fixed 22:00 cap.
+**Placing a night** (pure function, e.g. `planNight({date, zone, items, walks, routine, override, now})`):
 
-Tests must cover: the default routine, bed after midnight, a night-shift routine whose sleep is mid-day,
-`up == bed` edge, and DST days (spring-forward, fall-back) in a zone different from the server's.
+1. **Already on the calendar?** A busy event overlapping at least half of the usual night is that
+   night's sleep: Orbit places nothing and uses the event's span (this covers a Google "Sleep" event,
+   by time not title; my call). Otherwise:
+2. **Evening edge** `E`: the latest end of busy items (and walks home) that start before the middle of
+   the usual night. **Morning edge** `M`: the earliest start of busy items (and the walk to them) that
+   start at or after the middle. No item → the edge doesn't constrain.
+3. Place the target length as close to the usual night as `[E, M)` allows: bed = usual bed, moved
+   later than `E` if needed, and moved earlier (at most 2h before usual; my call) when the morning edge
+   forces an early wake. If `M − E` is shorter than the target, sleep is `[E, M)` and the night is
+   **short**.
+4. A **pinned** night (the user changed it) is placed as pinned, whatever the calendar says.
+
+The result: `{ kind: "sleep", night: date, start, end, usual: {bed, wake}, moved, short, pinned, past,
+after: title | null, before: title | null }`, where `after`/`before` name what pushed it (local only;
+titles never go to the AI). `moved` uses the meals' 45-minute rule. Wind-down (the existing hour) moves
+with the placed bed.
+
+**Changing a night:** the sleep block opens a card like a meal's: bed and wake time pickers and "Back to
+Orbit's time"; dragging the block moves the whole night, keeping its length. Stored in a new table (my
+call, rather than widening `basic_overrides`, whose key is a meal):
+`sleep_overrides (owner_id, night date, bed_minute, wake_minute)`, RLS like `basic_overrides`, deleted
+with the account, in the export.
+
+**Notices** (in `notices.ts`, beside the meal ones, dismissable per day as today):
+
+- Short night, shown that day and the evening before:
+  *"Thursday night: about 5h of sleep. The party ends at 1:00 and Class starts at 8:00."*
+- Early start, when bed moved 45+ minutes earlier: *"Early start Friday: aim for bed at 22:00."*
+
+**The `late()` pattern** changes meaning: "N nights in the last 4 weeks were planned under 6h of sleep"
+(6h, or the target minus 2h if the target is shorter; my call), from placed past nights.
+
+**Where suggestions may go** (replaces `SLOT_WINDOW.startMinute`/`endMinute` and `slotEndMinute`'s
+fixed 22:00): awake time, i.e. outside each night's placed sleep and its wind-down, and nothing after
+`heavyAfter`. Every suggestion uses it, as every caller stops at `heavyAfter` today (my call: no new
+"heavy or not" parameter; the default `heavyAfter` is 22:00, so the default routine behaves as today).
+
+Tests must cover: the default routine; bed after midnight; a night-shift routine (up 15:00, bed 07:00)
+whose sleep is mid-day; a late event pushing bed; an early class pulling bed earlier (and the 2h cap);
+a short night; a calendar Sleep event taking over the night; a pinned night; DST nights (spring-forward,
+fall-back) in a zone different from the server's; the last night of the month and of the year.
 
 ### 2. Who uses the day window
 
@@ -87,12 +129,12 @@ Every place that hardcodes the day reads the routine instead:
 
 | Today | After |
 | --- | --- |
-| `free-slot.ts` `SLOT_WINDOW` 540–1320 | slots only inside `suggestRanges(routine)` (keep the 30-min step and 14-day reach) |
+| `free-slot.ts` `SLOT_WINDOW` 540–1320 | slots only in awake time (§1) (keep the 30-min step and 14-day reach) |
 | `routine.ts` `slotEndMinute` `min(1320, …)` | no 1320 |
-| `fit-new.ts` `AFTERNOON = 13*60` | the suggest ranges; no afternoon rule |
-| `free-time.ts` starts at `SLOT_WINDOW.startMinute` | starts at the day's first suggest range |
-| `layout.ts` `DEFAULT_START_MINUTE = 480` | timeline starts at the hour (floor) of the day's first awake minute: the wake hour for most people, 00:00 when the early morning is awake (night shift); earlier if an event or meal starts earlier, as today (`today-view.tsx`, `week-view.tsx`). My call. |
-| `layout.ts` `HEAVY_MINUTES = 600` | heavy when counted minutes ≥ 60% of the day's awake minutes (600 of the default 16h ≈ 60%). `OPEN_MINUTES` stays 120. |
+| `fit-new.ts` `AFTERNOON = 13*60` | awake time; no afternoon rule |
+| `free-time.ts` starts at `SLOT_WINDOW.startMinute` | starts when the day's sleep ends |
+| `layout.ts` `DEFAULT_START_MINUTE = 480` | timeline starts at the hour (floor) of the day's first awake minute, from that day's placed sleep: the wake hour for most people, 00:00 when the early morning is awake (night shift); earlier if an event or meal starts earlier, as today (`today-view.tsx`, `week-view.tsx`). My call. |
+| `layout.ts` `HEAVY_MINUTES = 600` | heavy when counted minutes ≥ 60% of the day's awake minutes (usual night) (600 of the default 16h ≈ 60%). `OPEN_MINUTES` stays 120. |
 
 `plan-day.ts` already starts at `routine.up`; check it ends at bed − 60 and not 22:00.
 
@@ -138,27 +180,31 @@ Use it in:
   (the "49h so far vs 129h usual" bug). `average` in `summaries.ts` gains a cut-off; Me's tests change.
 
 Takes-up-time stays `busy`: the slot finder, `should_i`, `plan_day`, `fit_new` and `free_time` already skip
-busy events whatever their area, so a sleep event in a non-counting area still blocks suggestions.
+busy events whatever their area. Orbit's own sleep is a basic, not an event, so it never counts.
 
 ### 6. Showing sleep
 
-Today and Week timelines shade the sleep ranges, labelled "Sleep" once, quietly (muted fill, no border,
-not clickable, `aria-hidden`; screen readers get the routine through Settings). Events in a non-counting
-area render as today but lighter (reduced opacity), so the user can see they don't count. Follow
-`docs/design/prototype.html` for tones.
+Today and Week show each night's sleep as a basic block, like meals: quiet (muted fill, no border),
+labelled "Sleep", with "moved: after Party" or "short: about 5h" when it applies, and a clickable card
+(§1). A night crossing midnight shows as two pieces, one on each day. The space before the timeline's start is
+not drawn, as today. Events in a non-counting area render as today but lighter (reduced opacity), so the
+user can see they don't count. Follow `docs/design/prototype.html` and the meal cards for tones.
 
 ## Left to the builder
 
 - Function names and file splits, within the architecture rules (domain pure; presentation never imports
   infrastructure).
-- Exact shading style, as long as it's quieter than any event.
+- Exact sleep-block style, as long as it's quieter than any event.
+- How the sleep card's time pickers look, following the meal card.
 - How to thread the routine into `layout.ts` callers (it's already loaded on Today and Week).
 - Test layout, following existing suites; time tests per `.claude/rules/time.md`.
 
 ## How we'll know it worked
 
-- The developer's recurring Sleep event, in an area switched off, no longer shows up in planned time,
-  heavy days, Me or the week recap, and never triggers "ran past your bedtime".
+- The developer's recurring Sleep event is used as each night's sleep and, in an area switched off, no
+  longer shows up in planned time, heavy days, Me or the week recap.
+- A party until 1:00 the night before an 8:00 class gives a short night, moved bed, and the short-night
+  notice; dragging that night's sleep sticks.
 - With the routine set to up 15:00 / bed 07:00, Orbit suggests times in the early morning hours and
   nothing between 07:00 and 15:00.
 - `grep` finds no `540`, `1320`, `13 * 60` or `480` day-window constants left in domain code.
