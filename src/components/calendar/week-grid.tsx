@@ -10,9 +10,14 @@ import {
   useState,
 } from "react";
 import type { Basic } from "@/modules/basics/domain";
-import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
-import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
+import {
+  InstantSchema,
+  localDateAt,
+  type LifeAreaId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { BasicBlocks } from "./basic-blocks";
 import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
@@ -34,6 +39,7 @@ export function WeekGrid({
   timeFormat,
   areaColors,
   areaNames,
+  off,
   dropTarget,
   basics,
 }: {
@@ -45,6 +51,8 @@ export function WeekGrid({
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
+  /** Areas switched off (offAreas): their events draw lighter. */
+  off: ReadonlySet<LifeAreaId>;
   /** Filled in for drags from the view's task list. */
   dropTarget?: RefObject<DropTarget | null>;
 }) {
@@ -149,6 +157,7 @@ export function WeekGrid({
                     day={day.date}
                     drag={drag}
                     dragStore={dragStore}
+                    counts={countsTowardDay(block.item, off)}
                     compact
                   />
                 );

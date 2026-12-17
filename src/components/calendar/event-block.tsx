@@ -69,6 +69,7 @@ export function EventBlock({
   dragStore,
   leave,
   compact = false,
+  counts = true,
 }: {
   block: PlacedBlock;
   start: number;
@@ -86,6 +87,8 @@ export function EventBlock({
   leave?: Extract<Basic, { kind: "walk" }>;
   /** Week columns: smaller type, time above the title. */
   compact?: boolean;
+  /** False when every area it has is switched off: drawn lighter, same place and time. */
+  counts?: boolean;
 }) {
   const { select } = useEditor();
   const { item } = block;
@@ -139,8 +142,10 @@ export function EventBlock({
     <div
       data-flip-key={item.key}
       style={style}
+      data-counts={counts ? undefined : "false"}
       className={cn(
         "absolute z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]",
+        !counts && "opacity-60",
         lifted && LIFTED,
       )}
     >

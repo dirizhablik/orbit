@@ -8,6 +8,7 @@ import {
   addDays,
   dayStats,
   minuteOfDay,
+  offAreas,
   timelineStart,
   weekSentence,
   type CalendarDay,
@@ -86,6 +87,7 @@ export function WeekView({
   const sentence = empty ? "Nothing planned." : weekSentence(stats);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
+  const off = offAreas(areas);
   const weekHref = (first: LocalDate) => `/week?start=${first}`;
   const showingToday = days.some((d) => d.date === today);
   const dropTarget = useRef<DropTarget>(null);
@@ -175,6 +177,7 @@ export function WeekView({
             timeFormat={timeFormat}
             areaColors={areaColors}
             areaNames={areaNames}
+            off={off}
             dropTarget={dropTarget}
             basics={basics}
           />

@@ -47,7 +47,7 @@ export function AreaDetail({
   const { status, third, comingUp, track } = detail;
   const close = () => setDialog(null);
 
-  function change(fields: { name?: string; color?: string }) {
+  function change(fields: { name?: string; color?: string; counts?: boolean }) {
     const before = area;
     setArea({ ...area, ...fields });
     void save(updateAreaAction({ id: area.id, ...fields }), () => setArea(before));
@@ -76,6 +76,23 @@ export function AreaDetail({
           ]}
         />
       </div>
+
+      <label className="mb-3.5 flex items-start gap-2.5 text-sm">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Count toward my day"
+          checked={area.counts}
+          onChange={(e) => change({ counts: e.target.checked })}
+          className="mt-0.5 size-4"
+        />
+        <span>
+          <b className="font-semibold">Count toward my day</b>
+          <span className="block text-[12.5px] text-muted-foreground">
+            Off: its events still show and keep their time, but don&apos;t fill your day or Me.
+          </span>
+        </span>
+      </label>
 
       {status && (
         <p className="rounded-md bg-background px-3 py-2.5 text-sm">

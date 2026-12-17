@@ -9,10 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import type { Basic } from "@/modules/basics/domain";
-import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
+import { InstantSchema, type LifeAreaId, type TimeZoneId } from "@/modules/shared/domain";
 import { BasicBlocks } from "./basic-blocks";
 import { itemColor } from "./color";
 import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
@@ -37,6 +37,7 @@ export function DayTimeline({
   timeFormat,
   areaColors,
   areaNames,
+  off,
   dropTarget,
   basics,
 }: {
@@ -49,6 +50,8 @@ export function DayTimeline({
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
+  /** Areas switched off (offAreas): their events draw lighter. */
+  off: ReadonlySet<LifeAreaId>;
   /** Filled in for drags from the view's task list. */
   dropTarget?: RefObject<DropTarget | null>;
   /** Meals and wind-down drawn; walks as the leave note on the block they lead to. */
@@ -163,6 +166,7 @@ export function DayTimeline({
               day={day.date}
               drag={drag}
               dragStore={dragStore}
+              counts={countsTowardDay(block.item, off)}
               leave={leaves.get(block.item.key)}
             />
           );

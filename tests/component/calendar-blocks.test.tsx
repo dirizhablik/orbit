@@ -50,7 +50,7 @@ const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
   ...over,
 });
 
-function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
+function renderBlock(b = block(), { compact = false, pxPerMinute = 1, counts = true } = {}) {
   return render(
     <EditorProvider actions={{} as EditorActions}>
       <div>
@@ -59,6 +59,7 @@ function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
           start={480}
           pxPerMinute={pxPerMinute}
           compact={compact}
+          counts={counts}
           color="#3563d9"
           areaName="School"
           timeFormat="12h"
@@ -73,6 +74,15 @@ function renderBlock(b = block(), { compact = false, pxPerMinute = 1 } = {}) {
 const placed = (name: RegExp) => screen.getByRole("button", { name }).parentElement;
 
 describe("EventBlock", () => {
+  it("an event that doesn't count draws lighter; one that counts has no marker", () => {
+    const { unmount } = renderBlock(block(), { counts: false });
+    expect(placed(/Study/)).toHaveAttribute("data-counts", "false");
+    expect(placed(/Study/)).toHaveClass("opacity-60");
+    unmount();
+    renderBlock();
+    expect(placed(/Study/)).not.toHaveAttribute("data-counts");
+  });
+
   it("a block at 9:00–12:30 with start 480 sits at top 60 and height 208 (1px/min)", () => {
     renderBlock();
     expect(placed(/Study: Linear Algebra/)).toHaveStyle({ top: "60px", height: "208px" });

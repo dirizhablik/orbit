@@ -2,7 +2,13 @@
 
 import { useMemo, useRef, type ReactNode } from "react";
 import type { BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
-import { dayStats, minuteOfDay, timelineStart, type CalendarDay } from "@/modules/events/domain";
+import {
+  dayStats,
+  minuteOfDay,
+  offAreas,
+  timelineStart,
+  type CalendarDay,
+} from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   canonicalInstant,
@@ -109,6 +115,7 @@ export function TodayView({
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
+  const off = offAreas(areas);
   const isToday = date === today;
 
   return (
@@ -142,6 +149,7 @@ export function TodayView({
             timeFormat={timeFormat}
             areaColors={areaColors}
             areaNames={areaNames}
+            off={off}
             dropTarget={dropTarget}
             basics={basics}
           />
