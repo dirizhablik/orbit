@@ -377,6 +377,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"sleep_overrides": {
+                  Row: {
+                    "bed_minute": number,"night": string,"owner_id": string,"wake_minute": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bed_minute": number,"night": string,"owner_id": string,"wake_minute": number
+                  }
+                  Update: {
+                    "bed_minute"?: number,"night"?: string,"owner_id"?: string,"wake_minute"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"suggestion_log": {
                   Row: {
                     "created_at": string,"date": string,"hour": number,"id": string,"kind": string,"life_area_id": string | null,"outcome": string,"owner_id": string,"weekday": number

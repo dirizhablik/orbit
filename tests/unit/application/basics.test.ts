@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { eatMeal, moveMeal, resetMeal, skipMeal, undoMeal } from "@/modules/basics/application";
+import {
+  eatMeal,
+  moveMeal,
+  moveSleep,
+  resetMeal,
+  resetSleep,
+  skipMeal,
+  undoMeal,
+  undoSleep,
+} from "@/modules/basics/application";
 import type { Actor } from "@/modules/shared/application";
 import type { LocalDate, UserId } from "@/modules/shared/domain";
 import { BOB } from "../fixtures";
@@ -80,5 +89,48 @@ describe("meal changes", () => {
     deps.basics.rows.push({ ...key, skipped: true, movedMinute: null, ownerId: BOB as UserId });
     await eatMeal(actor, key, deps);
     expect(deps.basics.rows).toHaveLength(1);
+  });
+});
+
+describe("sleep changes", () => {
+  const night = "2026-12-09" as LocalDate;
+  const sleepRows = () => deps.basics.sleepRows.map(({ ownerId: _o, ...o }) => o);
+
+  it("move then undo leaves no row", async () => {
+    const { undo } = await moveSleep(actor, { night, bed: 60, wake: 540 }, deps);
+    expect(sleepRows()).toEqual([{ night, bed: 60, wake: 540 }]);
+    await undoSleep(actor, undo, deps);
+    expect(sleepRows()).toEqual([]);
+  });
+
+  it("a second move's undo restores the first", async () => {
+    await moveSleep(actor, { night, bed: 60, wake: 540 }, deps);
+    const { undo } = await moveSleep(actor, { night, bed: 90, wake: 600 }, deps);
+    await undoSleep(actor, undo, deps);
+    expect(sleepRows()).toEqual([{ night, bed: 60, wake: 540 }]);
+  });
+
+  it("reset removes the row", async () => {
+    await moveSleep(actor, { night, bed: 60, wake: 540 }, deps);
+    await resetSleep(actor, { night }, deps);
+    expect(sleepRows()).toEqual([]);
+  });
+
+  it("refuses off-step, out-of-day, equal times and signed-out calls", async () => {
+    for (const bad of [
+      { night, bed: 61, wake: 540 },
+      { night, bed: 60, wake: 1440 },
+      { night, bed: -15, wake: 540 },
+      { night, bed: 60, wake: 60 },
+    ])
+      expect(await code(moveSleep(actor, bad, deps))).toBe("validation_failed");
+    expect(await code(moveSleep(null, { night, bed: 60, wake: 540 }, deps))).toBe(
+      "unauthenticated",
+    );
+    expect(
+      await code(
+        undoSleep(actor, { night, previous: { night: "2026-12-10", bed: 60, wake: 540 } }, deps),
+      ),
+    ).toBe("validation_failed");
   });
 });

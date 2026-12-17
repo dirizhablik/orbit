@@ -9,7 +9,13 @@ import type {
   PlaceRepository,
   SuggestionLogRow,
 } from "@/modules/basics/application/ports";
-import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
+import type {
+  BasicOverride,
+  Place,
+  PlaceWalk,
+  Routine,
+  SleepOverride,
+} from "@/modules/basics/domain";
 import type { Task } from "@/modules/tasks/domain";
 import type { StoredEvent } from "@/modules/events/domain/stored-event";
 import type {
@@ -47,6 +53,7 @@ export interface AccountExport {
   places: Place[];
   placeWalks: PlaceWalk[];
   basicOverrides: BasicOverride[];
+  sleepOverrides: SleepOverride[];
   noticeDismissals: Array<{ noticeId: string; date: LocalDate }>;
   /** What the student did with suggestions; never titles or other content. */
   suggestionLog: SuggestionLogRow[];
@@ -88,6 +95,7 @@ export async function exportAccountData(
     places,
     placeWalks,
     basicOverrides,
+    sleepOverrides,
     noticeDismissals,
     suggestionLog,
     habits,
@@ -107,6 +115,7 @@ export async function exportAccountData(
     deps.places.list(userId),
     deps.places.walks(userId),
     deps.basics.overrides.listAll(userId),
+    deps.basics.sleep.listAll(userId),
     deps.basics.dismissals.listAll(userId),
     deps.basics.log.listAll(userId),
     deps.habits.list(userId),
@@ -133,6 +142,7 @@ export async function exportAccountData(
     places,
     placeWalks,
     basicOverrides,
+    sleepOverrides,
     noticeDismissals,
     suggestionLog,
     habits,

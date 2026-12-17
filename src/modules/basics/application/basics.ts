@@ -8,6 +8,7 @@ import {
   type BasicOverride,
   type BasicsContext,
   type MealChange,
+  type SleepOverride,
 } from "../domain";
 import type { BasicsRepository, PlaceRepository } from "./ports";
 
@@ -20,14 +21,15 @@ export async function getBasicsContext(
   deps: BasicsDeps,
 ): Promise<BasicsContext> {
   const { userId } = requireActor(actor);
-  const [routine, places, walks, overrides] = await Promise.all([
+  const [routine, places, walks, overrides, sleepOverrides] = await Promise.all([
     deps.basics.routine.get(userId),
     deps.places.list(userId),
     deps.places.walks(userId),
     deps.basics.overrides.list(userId, range),
+    // A night that starts the day before the range can cover its first morning.
+    deps.basics.sleep.list(userId, { from: addDays(range.from, -1), to: range.to }),
   ]);
-  // Sleep overrides load in Task 6 (sleep_overrides table); none until then.
-  return { routine: routine ?? DEFAULT_ROUTINE, places, walks, overrides, sleepOverrides: [] };
+  return { routine: routine ?? DEFAULT_ROUTINE, places, walks, overrides, sleepOverrides };
 }
 
 const Meal = z.enum(["breakfast", "lunch", "dinner"]);
@@ -110,4 +112,56 @@ export async function undoMeal(actor: Actor | null, input: unknown, deps: Deps):
   const { date, meal, previous } = parse(UndoSchema, input);
   if (previous === null) await deps.basics.overrides.clear(userId, date, meal);
   else await deps.basics.overrides.set(userId, previous);
+}
+
+const Minute = z
+  .number()
+  .int()
+  .min(0)
+  .max(1439)
+  .refine((m) => m % 15 === 0);
+const SleepSchema = z
+  .object({ night: LocalDateSchema, bed: Minute, wake: Minute })
+  .strict()
+  .refine((o) => o.bed !== o.wake);
+const NightKey = z.object({ night: LocalDateSchema }).strict();
+const SleepUndoSchema = z
+  .object({ night: LocalDateSchema, previous: SleepSchema.nullable() })
+  .strict()
+  .refine((u) => u.previous === null || u.previous.night === u.night);
+
+/** Restores `previous`, or the absence of a row when it is null. */
+export type SleepUndo = { night: LocalDate; previous: SleepOverride | null };
+
+async function changeSleep(
+  actor: Actor | null,
+  night: LocalDate,
+  next: SleepOverride | null,
+  deps: Deps,
+): Promise<{ undo: SleepUndo }> {
+  const { userId } = requireActor(actor);
+  const rows = await deps.basics.sleep.list(userId, { from: night, to: addDays(night, 1) });
+  const previous = rows[0] ?? null;
+  if (next === null) await deps.basics.sleep.clear(userId, night);
+  else await deps.basics.sleep.set(userId, next);
+  return { undo: { night, previous } };
+}
+
+export async function moveSleep(actor: Actor | null, input: unknown, deps: Deps) {
+  requireActor(actor);
+  const o = parse(SleepSchema, input);
+  return changeSleep(actor, o.night, o, deps);
+}
+
+/** Back to Orbit's time: removes the row. */
+export async function resetSleep(actor: Actor | null, input: unknown, deps: Deps) {
+  requireActor(actor);
+  return changeSleep(actor, parse(NightKey, input).night, null, deps);
+}
+
+export async function undoSleep(actor: Actor | null, input: unknown, deps: Deps): Promise<void> {
+  const { userId } = requireActor(actor);
+  const { night, previous } = parse(SleepUndoSchema, input);
+  if (previous === null) await deps.basics.sleep.clear(userId, night);
+  else await deps.basics.sleep.set(userId, previous);
 }

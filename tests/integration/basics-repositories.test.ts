@@ -9,9 +9,12 @@ import {
   getRoutine,
   logSuggestion,
   moveMeal,
+  moveSleep,
+  resetSleep,
   saveRoutine,
   skipMeal,
   undoMeal,
+  undoSleep,
 } from "@/modules/basics/application";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import { updateProfile } from "@/modules/profile/application/use-cases";
@@ -212,5 +215,44 @@ describe("notices", () => {
     ).rejects.toMatchObject({ code: "not_found" });
     const { data: rows } = await a.client.from("suggestion_log").select("id");
     expect(rows).toEqual([]);
+  });
+});
+
+describe("sleep overrides", () => {
+  const night = "2026-12-09" as LocalDate;
+  const range = { from: "2026-12-08" as LocalDate, to: "2026-12-10" as LocalDate };
+
+  it("round-trips set, list, listAll and clear", async () => {
+    const a = await setup("sl-a");
+    const repo = a.deps.basics.sleep;
+    await moveSleep(a.actor, { night, bed: 60, wake: 540 }, a.deps);
+    await moveSleep(a.actor, { night, bed: 90, wake: 600 }, a.deps); // replaces, one row per night
+    expect(await repo.list(a.actor.userId, range)).toEqual([{ night, bed: 90, wake: 600 }]);
+    expect(await repo.list(a.actor.userId, { from: night, to: night })).toEqual([]);
+    expect(await repo.listAll(a.actor.userId)).toEqual([{ night, bed: 90, wake: 600 }]);
+    await resetSleep(a.actor, { night }, a.deps);
+    expect(await repo.listAll(a.actor.userId)).toEqual([]);
+  });
+
+  it("move then undo leaves no row; a refused move stores nothing", async () => {
+    const a = await setup("sl-b");
+    const { undo } = await moveSleep(a.actor, { night, bed: 60, wake: 540 }, a.deps);
+    await undoSleep(a.actor, undo, a.deps);
+    await expect(moveSleep(a.actor, { night, bed: 61, wake: 540 }, a.deps)).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+    expect(await a.deps.basics.sleep.listAll(a.actor.userId)).toEqual([]);
+  });
+
+  it("another user cannot read, reset or undo over a night", async () => {
+    const a = await setup("sl-c");
+    const b = await setup("sl-d");
+    await moveSleep(a.actor, { night, bed: 60, wake: 540 }, a.deps);
+    expect(await b.deps.basics.sleep.list(b.actor.userId, range)).toEqual([]);
+    await resetSleep(b.actor, { night }, b.deps);
+    await undoSleep(b.actor, { night, previous: null }, b.deps);
+    expect(await a.deps.basics.sleep.listAll(a.actor.userId)).toEqual([
+      { night, bed: 60, wake: 540 },
+    ]);
   });
 });

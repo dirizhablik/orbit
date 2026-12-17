@@ -80,6 +80,7 @@ describe("account export of autopilot data", () => {
       skipped: true,
       movedMinute: null,
     });
+    await basics.sleep.set(userId, { night: "2026-12-09" as LocalDate, bed: 60, wake: 540 });
     await basics.dismissals.add(userId, `${label}-notice`, "2026-12-09" as LocalDate);
     await basics.log.add(userId, {
       kind: "snack",
@@ -123,6 +124,7 @@ describe("account export of autopilot data", () => {
     expect(result.basicOverrides).toEqual([
       { date: "2026-12-09", meal: "lunch", skipped: true, movedMinute: null },
     ]);
+    expect(result.sleepOverrides).toEqual([{ night: "2026-12-09", bed: 60, wake: 540 }]);
     expect(result.noticeDismissals).toEqual([{ noticeId: "exp-a-notice", date: "2026-12-09" }]);
     expect(result.suggestionLog).toEqual([
       {
@@ -135,6 +137,14 @@ describe("account export of autopilot data", () => {
       },
     ]);
     expect(JSON.stringify(result)).not.toContain("exp-b");
+
+    await new SupabaseAccountDeleter().deleteUser(a.userId);
+    const { count, error } = await db
+      .from("sleep_overrides")
+      .select("*", { count: "exact", head: true })
+      .eq("owner_id", a.userId);
+    expect(error).toBeNull();
+    expect(count).toBe(0);
   });
 });
 

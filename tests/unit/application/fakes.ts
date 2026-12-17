@@ -1,5 +1,11 @@
 import type { BasicsRepository, PlaceRepository } from "@/modules/basics/application/ports";
-import type { BasicOverride, Place, PlaceWalk, Routine } from "@/modules/basics/domain";
+import type {
+  BasicOverride,
+  Place,
+  PlaceWalk,
+  Routine,
+  SleepOverride,
+} from "@/modules/basics/domain";
 import type { HabitFields, HabitRepository } from "@/modules/habits/application/ports";
 import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
 import type {
@@ -212,6 +218,24 @@ export class FakeBasicsRepository implements BasicsRepository {
     },
     listAll: async (userId: UserId) =>
       this.rows.filter((r) => r.ownerId === userId).map(({ ownerId: _owner, ...o }) => ({ ...o })),
+  };
+  sleepRows: (SleepOverride & { ownerId: UserId })[] = [];
+  sleep = {
+    list: async (userId: UserId, range: { from: string; to: string }) =>
+      this.sleepRows
+        .filter((r) => r.ownerId === userId && r.night >= range.from && r.night < range.to)
+        .map(({ ownerId: _owner, ...o }) => ({ ...o })),
+    set: async (userId: UserId, o: SleepOverride) => {
+      await this.sleep.clear(userId, o.night);
+      this.sleepRows.push({ ...o, ownerId: userId });
+    },
+    clear: async (userId: UserId, night: string) => {
+      this.sleepRows = this.sleepRows.filter((r) => !(r.ownerId === userId && r.night === night));
+    },
+    listAll: async (userId: UserId) =>
+      this.sleepRows
+        .filter((r) => r.ownerId === userId)
+        .map(({ ownerId: _owner, ...o }) => ({ ...o })),
   };
   dismissals = {
     list: async () => [],

@@ -9,6 +9,7 @@ import {
   type BasicOverride,
   type MealName,
   type Routine,
+  type SleepOverride,
 } from "@/modules/basics/domain";
 import {
   DomainError,
@@ -18,6 +19,12 @@ import {
   type UserId,
 } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
+
+const toSleep = (r: { night: string; bed_minute: number; wake_minute: number }): SleepOverride => ({
+  night: LocalDateSchema.parse(r.night),
+  bed: r.bed_minute,
+  wake: r.wake_minute,
+});
 
 export class SupabaseBasicsRepository implements BasicsRepository {
   constructor(private readonly db: SupabaseClient<Database>) {}
@@ -101,6 +108,48 @@ export class SupabaseBasicsRepository implements BasicsRepository {
         .eq("date", date)
         .eq("meal", meal);
       if (error) throw new DomainError("storage_failed", `Override clear failed: ${error.code}`);
+    },
+  };
+
+  sleep = {
+    list: async (
+      userId: UserId,
+      range: { from: LocalDate; to: LocalDate },
+    ): Promise<SleepOverride[]> => {
+      const { data, error } = await this.db
+        .from("sleep_overrides")
+        .select("night, bed_minute, wake_minute")
+        .eq("owner_id", userId)
+        .gte("night", range.from)
+        .lt("night", range.to);
+      if (error) throw new DomainError("storage_failed", `Sleep read failed: ${error.code}`);
+      return data.map(toSleep);
+    },
+    listAll: async (userId: UserId): Promise<SleepOverride[]> => {
+      const { data, error } = await this.db
+        .from("sleep_overrides")
+        .select("night, bed_minute, wake_minute")
+        .eq("owner_id", userId)
+        .order("night");
+      if (error) throw new DomainError("storage_failed", `Sleep read failed: ${error.code}`);
+      return data.map(toSleep);
+    },
+    set: async (userId: UserId, o: SleepOverride): Promise<void> => {
+      const { error } = await this.db
+        .from("sleep_overrides")
+        .upsert(
+          { owner_id: userId, night: o.night, bed_minute: o.bed, wake_minute: o.wake },
+          { onConflict: "owner_id,night" },
+        );
+      if (error) throw new DomainError("storage_failed", `Sleep save failed: ${error.code}`);
+    },
+    clear: async (userId: UserId, night: LocalDate): Promise<void> => {
+      const { error } = await this.db
+        .from("sleep_overrides")
+        .delete()
+        .eq("owner_id", userId)
+        .eq("night", night);
+      if (error) throw new DomainError("storage_failed", `Sleep clear failed: ${error.code}`);
     },
   };
 
