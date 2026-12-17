@@ -8,6 +8,9 @@ import {
   type TimeZoneId,
 } from "@/modules/shared/domain";
 
+/** The notice id "Not now" stores for the day, beside From Orbit's dismissals. */
+export const WHICH_AREA_NOTICE = "which-area";
+
 /** An event Orbit isn't sure about, asked on Today with its best guess (an "also" one too). */
 export type UnsureRow = {
   eventId: EventId;
@@ -18,7 +21,7 @@ export type UnsureRow = {
 
 /**
  * Today's "Which area?" rows: unsure events in `days` starting on or after `from` (local midnight in
- * `zone`), a series once at its newest occurrence, newest first, at most 3. An event guessed into an
+ * `zone`), a series once at its newest occurrence, newest first (the card shows 3 and counts the rest). An event guessed into an
  * archived (or no) area isn't asked, since that answer would be refused; an archived also guess is dropped.
  */
 export function unsureRows(
@@ -46,8 +49,5 @@ export function unsureRows(
       row: { eventId, title: item.title, guessAreaId: lifeAreaId, guessAlsoId },
     });
   }
-  return [...newest.values()]
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 3)
-    .map((v) => v.row);
+  return [...newest.values()].sort((a, b) => b.at - a.at).map((v) => v.row);
 }

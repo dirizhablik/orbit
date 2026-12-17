@@ -60,7 +60,7 @@ const day = (on: string, timedItems: CalendarItem[], allDay: CalendarItem[] = []
 });
 
 describe("unsureRows", () => {
-  it("lists unsure events newest first, at most 3, with the guess", () => {
+  it("lists every unsure event newest first, with the guess (the card shows 3 and counts the rest)", () => {
     const days = [
       day("2026-12-04", [timed("Run", "2026-12-04T15:00:00Z")]),
       day("2026-12-10", [timed("Lecture", "2026-12-10T15:00:00Z", { lifeAreaId: SCHOOL.id })]),
@@ -68,7 +68,7 @@ describe("unsureRows", () => {
       day("2026-12-15", [timed("Lift", "2026-12-15T15:00:00Z")]),
     ];
     const rows = unsureRows(days, areas, date("2026-12-04"), ny);
-    expect(rows.map((r) => r.title)).toEqual(["Lift", "Swim", "Lecture"]);
+    expect(rows.map((r) => r.title)).toEqual(["Lift", "Swim", "Lecture", "Run"]);
     expect(rows[2]).toMatchObject({ guessAreaId: SCHOOL.id, guessAlsoId: null });
   });
 

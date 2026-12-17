@@ -6,7 +6,7 @@ import { TodayView } from "@/components/calendar/today-view";
 import { WhichArea } from "@/components/calendar/which-area";
 import { SideSkeleton } from "@/components/layout/skeleton";
 import type { TimeFormat } from "@/components/calendar/format";
-import { unsureRows } from "@/modules/area-guess/domain";
+import { unsureRows, WHICH_AREA_NOTICE } from "@/modules/area-guess/domain";
 import { addDays, parseDayParam } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import { syncWindowNotes } from "@/modules/integrations/domain";
@@ -64,7 +64,7 @@ export default async function TodayPage({
     loadTaskList(now),
     loadBasicsContext({ from: date, to: addDays(date, 1) }),
     // Past days have no notices: no read.
-    date < today ? [] : loadDismissedNotices(date),
+    date < today ? ([] as string[]) : loadDismissedNotices(date),
     date === today ? loadRoutineSuggestions() : [],
   ]);
   const dayOf = (d: LocalDate) =>
@@ -103,9 +103,15 @@ export default async function TodayPage({
             </Suspense>
             {/* Today's read already holds the 7 days before and after: no second read. */}
             <WhichArea
-              rows={unsureRows(view.days, view.areas, addDays(today, -DUE_DAYS), zone)}
+              rows={
+                dismissed.includes(WHICH_AREA_NOTICE)
+                  ? []
+                  : unsureRows(view.days, view.areas, addDays(today, -DUE_DAYS), zone)
+              }
               areas={view.areas}
               answer={answerAreaAction}
+              today={today}
+              dismiss={dismissNoticeAction}
             />
           </>
         )

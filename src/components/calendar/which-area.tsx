@@ -2,12 +2,13 @@
 
 import { useId, useState } from "react";
 import type { answerAreaAction } from "@/app/(app)/event-action";
+import type { dismissNoticeAction } from "@/app/(app)/notice-action";
 import { useSave } from "@/components/areas/shared";
 import { answerNames, sortedText } from "@/components/editor/area-answer";
 import { useEditor } from "@/components/editor/editor-provider";
-import type { UnsureRow } from "@/modules/area-guess/domain";
+import { WHICH_AREA_NOTICE, type UnsureRow } from "@/modules/area-guess/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
-import type { EventId, LifeAreaId } from "@/modules/shared/domain";
+import type { EventId, LifeAreaId, LocalDate } from "@/modules/shared/domain";
 import { NO_AREA_COLOR } from "./color";
 
 // As Slipping's row buttons.
@@ -17,24 +18,30 @@ const button =
 /**
  * "Which area?": events Orbit guessed but isn't sure about (loadUnsure), answered in one tap: the
  * guess, another area ("Other"), or ✕ for no area. An answered row hides at once and stays hidden;
- * a failed save brings it back.
+ * a failed save brings it back. Shows 3 at a time and how many are left; "Not now" hides it for today.
  */
 export function WhichArea({
   rows,
   areas,
   answer,
+  today,
+  dismiss,
 }: {
   rows: readonly UnsureRow[];
   areas: readonly LifeArea[];
   answer: typeof answerAreaAction;
+  today: LocalDate;
+  dismiss: typeof dismissNoticeAction;
 }) {
   const { notify } = useEditor();
   const save = useSave();
   const headingId = useId();
   const [hidden, setHidden] = useState<ReadonlySet<EventId>>(new Set());
   const [picking, setPicking] = useState<EventId | null>(null);
-  const shown = rows.filter((r) => !hidden.has(r.eventId));
-  if (shown.length === 0) return null;
+  const [snoozed, setSnoozed] = useState(false);
+  const left = rows.filter((r) => !hidden.has(r.eventId));
+  if (snoozed || left.length === 0) return null;
+  const shown = left.slice(0, 3);
   const active = areas.filter((a) => a.archivedAt === null);
 
   function sort(row: UnsureRow, lifeAreaId: LifeAreaId | null, alsoLifeAreaId: LifeAreaId | null) {
@@ -51,11 +58,26 @@ export function WhichArea({
     });
   }
 
+  function notNow() {
+    setSnoozed(true);
+    void save(dismiss({ id: WHICH_AREA_NOTICE, date: today }), () => setSnoozed(false));
+  }
+
   return (
     <section aria-labelledby={headingId}>
-      <h2 id={headingId} className="mb-2.5 text-[13px] font-semibold text-muted-foreground">
-        Which area?
-      </h2>
+      <div className="mb-2.5 flex items-center gap-2">
+        <h2 id={headingId} className="text-[13px] font-semibold text-muted-foreground">
+          Which area?
+        </h2>
+        <span className="text-[13px] text-muted-foreground">{left.length} left</span>
+        <button
+          type="button"
+          className="ml-auto rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={notNow}
+        >
+          Not now
+        </button>
+      </div>
       <ul>
         {shown.map((row) => (
           <li
