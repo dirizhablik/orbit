@@ -139,7 +139,7 @@ export function TodayView({
           />
           <WindowNotes notes={windowNotes} currentYear={Number(today.slice(0, 4))} />
           {isToday && <NowStrip day={day} zone={zone} timeFormat={timeFormat} basics={basics} />}
-          <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} />
+          <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} off={off} />
           <DayTimeline
             day={day}
             nextDay={nextDay}

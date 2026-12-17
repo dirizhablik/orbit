@@ -44,6 +44,7 @@ export function AreaDetail({
   const save = useSave();
   const router = useRouter();
   const comingUpId = useId();
+  const countsId = useId();
   const { status, third, comingUp, track } = detail;
   const close = () => setDialog(null);
 
@@ -81,14 +82,17 @@ export function AreaDetail({
         <input
           type="checkbox"
           role="switch"
-          aria-label="Count toward my day"
+          aria-labelledby={`${countsId}-label`}
+          aria-describedby={`${countsId}-hint`}
           checked={area.counts}
           onChange={(e) => change({ counts: e.target.checked })}
           className="mt-0.5 size-4"
         />
         <span>
-          <b className="font-semibold">Count toward my day</b>
-          <span className="block text-[12.5px] text-muted-foreground">
+          <b id={`${countsId}-label`} className="font-semibold">
+            Count toward my day
+          </b>
+          <span id={`${countsId}-hint`} className="block text-[12.5px] text-muted-foreground">
             Off: its events still show and keep their time, but don&apos;t fill your day or Me.
           </span>
         </span>

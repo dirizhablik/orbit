@@ -80,6 +80,7 @@ function renderToday(
   dueItems: CalendarItem[] = [],
   tasks: TaskList = NO_TASKS,
   actions: EditorActions = {} as EditorActions,
+  areas = AREAS,
 ) {
   return render(
     <EditorProvider actions={actions}>
@@ -91,7 +92,7 @@ function renderToday(
         dueDays={[{ ...empty(), due: dueItems }]}
         showDue={dueItems.length > 0}
         tasks={tasks}
-        areas={AREAS}
+        areas={areas}
         asOf={0}
         zone={NY}
         timeFormat="12h"
@@ -108,6 +109,35 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("TodayView", () => {
+  it("draws events lighter when their only area is switched off", () => {
+    const off = [makeArea({ id: SCHOOL, name: "Sleep", color: "#3563d9", counts: false })];
+    const timed = base({
+      title: "Nap",
+      lifeAreaId: SCHOOL,
+      timing: {
+        kind: "timed",
+        start: "2026-12-07T15:00:00.000Z" as Instant,
+        end: "2026-12-07T16:00:00.000Z" as Instant,
+      },
+    });
+    const allDay = base({ title: "Retreat", lifeAreaId: SCHOOL });
+    renderToday(
+      { ...empty(), timed: [timed], allDay: [allDay] },
+      [],
+      NO_TASKS,
+      {} as EditorActions,
+      off,
+    );
+    expect(screen.getByRole("button", { name: /^Nap/ }).parentElement).toHaveAttribute(
+      "data-counts",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: /^Retreat/ })).toHaveAttribute(
+      "data-counts",
+      "false",
+    );
+  });
+
   it('renders hour lines from 8am to 11pm and "Nothing planned." for an empty day', () => {
     renderToday(empty());
     const timeline = screen.getByRole("region", { name: "Timeline" });

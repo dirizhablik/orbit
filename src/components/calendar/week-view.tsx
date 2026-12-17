@@ -169,7 +169,7 @@ export function WeekView({
               );
             })}
           </div>
-          <WeekTopRow days={days} areaColors={areaColors} />
+          <WeekTopRow days={days} areaColors={areaColors} off={off} />
           <WeekGrid
             days={days}
             start={startMinute}
