@@ -104,8 +104,9 @@ function planWalks(
     const [walkStart, walkEnd] =
       before === null ? [start, start + minutes * MINUTE_MS] : [start - minutes * MINUTE_MS, start];
     const [clippedStart, end] = [Math.max(walkStart, dayStart), Math.min(walkEnd, dayEnd)];
-    // Wholly outside the day: an item from 00:00 sharp, or a walk home from 24:00.
-    if (end <= clippedStart) return;
+    // Wholly outside the day: an item from 00:00 sharp, or a walk home from 24:00. Unclipped (for
+    // the nights), a walk home from 24:00 stays: the next day doesn't see the item it follows.
+    if (clip ? end <= clippedStart : walkEnd <= dayStart || walkStart > dayEnd) return;
     walks.push({
       kind: "walk",
       key: `${date}:walk:${walks.length}`,

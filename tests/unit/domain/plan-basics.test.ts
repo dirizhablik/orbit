@@ -444,6 +444,13 @@ describe("planBasics: sleep", () => {
     expect(wind(plan({ items: [study], places: withHome }))).toMatchObject({ start: at("23:10") });
   });
 
+  it("pushes the night past the walk home from a party that ends at 24:00", () => {
+    const party = item("Party", "22:00", "00:00", { endDate: tomorrow, location: "Richards Hall" });
+    const next = plan({ date: tomorrow, nearby: [party], places: withHome });
+    expect(sleeps(next)[0]).toMatchObject({ start: at("00:15", tomorrow), after: "Party" });
+    expect(wind(plan({ items: [party], places: withHome }))).toMatchObject({ start: at("23:15") });
+  });
+
   it("places last night around yesterday's party from the nearby items", () => {
     const party = item("Party", "22:00", "01:00", { date: yesterday, endDate: DAY });
     const basics = plan({ nearby: [party] });
