@@ -114,14 +114,19 @@ test("a party until 2:30am before an 8am class: short-night notice, the sleep bl
   await page.goto(`/?date=${date}`);
   await calendarHydrated(page);
   const panel = page.getByRole("region", { name: "From Orbit" });
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" }).format(
+    Date.parse(date),
+  );
+  // One notice shows at a time, so its title and body are the same message.
+  const body = panel.getByText("Party ends at 2:30am and Class starts at 8am.");
   await expect(async () => {
-    if (!(await panel.getByText("Party ends at 2:30am and Class starts at 8am.").isVisible()))
+    if (!(await body.isVisible()))
       await panel.getByRole("button", { name: "Next message" }).click({ timeout: 500 });
-    await expect(panel.getByText("Party ends at 2:30am and Class starts at 8am.")).toBeVisible({
-      timeout: 500,
-    });
+    await expect(body).toBeVisible({ timeout: 500 });
   }).toPass();
-  await expect(panel.getByText(/night: about .+ of sleep\.$/)).toBeVisible();
+  await expect(panel.locator("b").first()).toHaveText(
+    new RegExp(`^${weekday} night: about .+ of sleep\\.$`),
+  );
 
   // The block is on the morning it ends, right after the party.
   await page.goto(`/?date=${next}`);
@@ -159,10 +164,14 @@ test("a party until 2:30am before an 8am class: short-night notice, the sleep bl
   await expect(sleepBlock(page)).toHaveAccessibleName(usual);
 });
 
-test("a night-shift routine (up 15:00, bed 07:00): Find a time puts an Inbox task outside 07:00-15:00", async ({
+test("a night-shift routine (up 15:00, bed 07:00): Find a time puts an Inbox task between 22:00 and 05:00", async ({
   page,
 }) => {
   const owner = await signInInNewYork(page);
+  // Busy 15:00-22:00 New York on today and the next 6 days: with Orbit's usual day the first free
+  // time is 8am-3pm (or tomorrow's), with this routine only 22:00-05:00, whenever the test runs.
+  const today = dateIn(ZONE);
+  for (let i = 0; i < 7; i++) await seed(owner, "Shift", addDays(today, i), "15:00", "22:00");
   // Row inputs save on change; heavyAfter moves with the shift (nothing after it is planned).
   await page.goto("/settings/routine");
   const routine = async () =>
@@ -215,6 +224,6 @@ test("a night-shift routine (up 15:00, bed 07:00): Find a time puts an Inbox tas
   };
   const start = wall(saved.data!.start_at!);
   const length = (Date.parse(saved.data!.end_at!) - Date.parse(saved.data!.start_at!)) / 60_000;
-  // Not overlapping 07:00-15:00 (420-900), on either side of midnight.
-  expect(start < 900 && start + length > 420).toBe(false);
+  // Inside 22:00-05:00 (7 hours from 22:00), on either side of midnight.
+  expect(((start - 1320 + 1440) % 1440) + length).toBeLessThanOrEqual(420);
 });
