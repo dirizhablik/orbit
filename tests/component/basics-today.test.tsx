@@ -18,6 +18,7 @@ import {
   type PlaceWalk,
 } from "@/modules/basics/domain";
 import type { Instant, LocalDate, PlaceId, TimeZoneId } from "@/modules/shared/domain";
+import type { TimeFormat } from "@/components/calendar/format";
 
 const NY = "America/New_York" as TimeZoneId;
 const DATE = "2026-12-08" as LocalDate; // EST: New York = UTC-5
@@ -87,6 +88,14 @@ const ctx = (over: Partial<BasicsContext> = {}): BasicsContext => ({
 
 const mealUndo = (meal: string) => ({ date: DATE, meal, previous: null });
 
+const sleepUndo = (night: LocalDate) => ({ night, previous: null });
+const sleepChange = (input: unknown) =>
+  Promise.resolve({
+    ok: true as const,
+    savedAt: 0,
+    undo: sleepUndo((input as { night: LocalDate }).night),
+  });
+
 function fakeActions() {
   const change = (input: unknown) =>
     Promise.resolve({
@@ -112,14 +121,26 @@ function fakeActions() {
     moveMeal: vi.fn(change),
     resetMeal: vi.fn(change),
     undoMeal: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    moveSleep: vi.fn(sleepChange),
+    resetSleep: vi.fn(sleepChange),
+    undoSleep: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
     batch: vi.fn(),
     undoBatch: vi.fn(),
     answerArea: vi.fn(),
   };
 }
 
-/** Today at `now` (a New York wall time), 1 px a minute; the scroller spans y 0 to 2000. */
-function renderToday(items: CalendarItem[], basics = ctx(), now = "08:00", date: LocalDate = DATE) {
+/**
+ * Today at `now` (a New York wall time), 1 px a minute; the scroller spans y 0 to 2000. `prev` is
+ * the day before's timed items.
+ */
+function renderToday(
+  items: CalendarItem[],
+  basics = ctx(),
+  now = "08:00",
+  date: LocalDate = DATE,
+  { prev = [], timeFormat = "12h" }: { prev?: CalendarItem[]; timeFormat?: TimeFormat } = {},
+) {
   const actions = fakeActions();
   const tree = (timed: CalendarItem[]) => (
     <EditorProvider actions={actions}>
@@ -128,6 +149,7 @@ function renderToday(items: CalendarItem[], basics = ctx(), now = "08:00", date:
         today={date}
         now={Date.parse(ny(now, date))}
         day={{ date, allDay: [], timed, due: [] }}
+        prevDay={{ date: addDays(date, -1), allDay: [], timed: prev, due: [] }}
         nextDay={{ date: addDays(date, 1), allDay: [], timed: [], due: [] }}
         dueDays={[]}
         showDue={false}
@@ -135,7 +157,7 @@ function renderToday(items: CalendarItem[], basics = ctx(), now = "08:00", date:
         areas={[]}
         asOf={0}
         zone={NY}
-        timeFormat="12h"
+        timeFormat={timeFormat}
         windowNotes={{ before: null, after: null }}
         basics={basics}
       />
@@ -199,17 +221,17 @@ afterEach(() => {
 describe("Meals on Today", () => {
   it("with no events draws Breakfast, Lunch and Dinner at their minutes, and a faint wind-down", () => {
     renderToday([]);
-    // The timeline starts at 8am: breakfast 8:30 is 30 px down.
-    expect(top(meal("breakfast"))).toBe("30px");
-    expect(top(meal("lunch"))).toBe("270px");
-    expect(top(meal("dinner"))).toBe("630px");
+    // The timeline starts at 7am, last night's last hour of sleep: breakfast 8:30 is 90 px down.
+    expect(top(meal("breakfast"))).toBe("90px");
+    expect(top(meal("lunch"))).toBe("330px");
+    expect(top(meal("dinner"))).toBe("690px");
     expect(meal("breakfast")).toHaveTextContent("Breakfast");
     expect(meal("lunch")).toHaveTextContent("Lunch");
     expect(meal("dinner")).toHaveTextContent("Dinner");
     const wind = meal("wind");
     expect(wind).toHaveClass("pointer-events-none");
     expect(wind).toHaveAttribute("aria-hidden", "true");
-    expect(top(wind)).toBe("900px"); // 11pm to midnight
+    expect(top(wind)).toBe("960px"); // 11pm to midnight
   });
 
   it("Review Focus 1: on the spring-forward day, browser in Tokyo and profile in New York, lunch sits at 12:30pm New York time", () => {
@@ -217,11 +239,11 @@ describe("Meals on Today", () => {
     const sunday = "2026-03-08" as LocalDate; // New York springs forward at 2am
     renderToday([], ctx(), "08:00", sunday);
     const lunch = document.querySelector<HTMLElement>(`[data-basic="${sunday}:lunch"]`);
-    expect(top(lunch)).toBe("270px"); // 12:30pm on a timeline from 8am
+    expect(top(lunch)).toBe("330px"); // 12:30pm on a timeline from 7am
     expect(within(lunch!).getByRole("button")).toHaveAccessibleName("Lunch, 12:30pm, until 1pm");
   });
 
-  it("starts the timeline at the earliest basic: breakfast at 7am", () => {
+  it("starts the timeline at the earliest basic: the last hour of sleep before a 7am wake", () => {
     renderToday(
       [],
       ctx({
@@ -232,12 +254,12 @@ describe("Meals on Today", () => {
         },
       }),
     );
-    expect(top(meal("breakfast"))).toBe("0px"); // the first hour is 7am
+    expect(top(meal("breakfast"))).toBe("60px"); // 7am, on a timeline from 6am
   });
 
   it("a class over 12:30 moves lunch to the next free spot, labelled Moved from 12:30pm", () => {
     renderToday([event(ID_1, "Class", "12:00", "13:30")]);
-    expect(top(meal("lunch"))).toBe("330px"); // 1:30pm
+    expect(top(meal("lunch"))).toBe("390px"); // 1:30pm
     expect(meal("lunch")).toHaveTextContent("Moved from 12:30pm");
     expect(meal("dinner")).not.toHaveTextContent("Moved from");
   });
@@ -246,20 +268,20 @@ describe("Meals on Today", () => {
     const { actions } = renderToday([event(ID_1, "Class", "12:00", "13:30")]);
     const sent = deferred<never>();
     actions.update.mockReturnValueOnce(sent.promise);
-    down(block("Class"), 250); // 12:10
-    move(70); // 3 hours up: 9am
-    up(block("Class"), 70);
+    down(block("Class"), 310); // 12:10
+    move(130); // 3 hours up: 9am
+    up(block("Class"), 130);
     expect(actions.update).toHaveBeenCalledTimes(1);
-    expect(top(meal("lunch"))).toBe("270px");
+    expect(top(meal("lunch"))).toBe("330px");
     expect(meal("lunch")).not.toHaveTextContent("Moved from");
 
     // Review Focus 3: the drag fails. While it waits for Retry the class is still drawn at 9am,
     // and lunch with it; Dismiss drops the drag, and lunch returns to where the server's day puts it.
     await act(async () => sent.reject(new Error("offline")));
     expect(screen.getByRole("status")).toHaveTextContent("Couldn't save");
-    expect(top(meal("lunch"))).toBe("270px");
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(top(meal("lunch"))).toBe("330px");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(top(meal("lunch"))).toBe("390px");
     expect(meal("lunch")).toHaveTextContent("Moved from 12:30pm");
   });
 
@@ -271,7 +293,7 @@ describe("Meals on Today", () => {
 
   it("a free event under lunch stays tappable: lunch draws narrow on the right, the event opens", () => {
     renderToday([{ ...event(ID_1, "Office hours", "12:30", "13:00"), busy: false }]);
-    expect(top(meal("lunch"))).toBe("270px"); // free time: lunch stays at 12:30
+    expect(top(meal("lunch"))).toBe("330px"); // free time: lunch stays at 12:30
     expect(meal("lunch")).toHaveClass("left-1/2");
     expect(meal("lunch")).not.toHaveClass("inset-x-0");
     expect(meal("dinner")).toHaveClass("inset-x-0"); // nothing under dinner: full width
@@ -282,7 +304,7 @@ describe("Meals on Today", () => {
   it("a late dinner reads Late dinner, after Rehearsal", () => {
     renderToday([event(ID_1, "Rehearsal", "17:00", "21:00")]);
     expect(meal("dinner")).toHaveTextContent("Late dinner, after Rehearsal");
-    expect(top(meal("dinner"))).toBe("780px"); // 9pm
+    expect(top(meal("dinner"))).toBe("840px"); // 9pm
   });
 });
 
@@ -347,11 +369,11 @@ describe("The meal card", () => {
   it("a pinned meal's card shows Back to Orbit's time", async () => {
     const pinned: BasicOverride = { date: DATE, meal: "lunch", skipped: false, movedMinute: 795 };
     const { actions } = renderToday([], ctx({ overrides: [pinned] }));
-    expect(top(meal("lunch"))).toBe("315px");
+    expect(top(meal("lunch"))).toBe("375px");
     fireEvent.click(mealButton("Lunch"));
     fireEvent.click(screen.getByRole("button", { name: "Back to Orbit's time" }));
     expect(actions.resetMeal).toHaveBeenCalledWith({ date: DATE, meal: "lunch" });
-    expect(top(meal("lunch"))).toBe("270px");
+    expect(top(meal("lunch"))).toBe("330px");
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Lunch back to Orbit's time");
   });
@@ -374,7 +396,7 @@ describe("The meal card", () => {
     fireEvent.click(mealButton("Lunch"));
     fireEvent.click(screen.getByRole("button", { name: "Ate it" }));
     expect(meal("lunch")?.querySelector(".line-through")).toBeNull();
-    expect(top(meal("lunch"))).toBe("315px"); // still 1:15pm
+    expect(top(meal("lunch"))).toBe("375px"); // still 1:15pm
   });
 
   it("a basic has no resize handle, no delete and no event card", () => {
@@ -389,13 +411,13 @@ describe("The meal card", () => {
 describe("Dragging a meal", () => {
   it("dragging Lunch to 1:15pm moves it at once and saves with Lunch moved to 1:15pm", async () => {
     const { actions } = renderToday([]);
-    down(mealButton("Lunch"), 280); // 12:40
-    move(325); // 45 minutes down
+    down(mealButton("Lunch"), 340); // 12:40
+    move(385); // 45 minutes down
     expect(document.querySelector("[data-drag-ghost]")).toHaveTextContent("1:15pm to 1:45pm");
-    up(mealButton("Lunch"), 325);
+    up(mealButton("Lunch"), 385);
     expect(actions.moveMeal).toHaveBeenCalledWith({ date: DATE, meal: "lunch", minute: 795 });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(top(meal("lunch"))).toBe("315px");
+    expect(top(meal("lunch"))).toBe("375px");
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Lunch moved to 1:15pm");
   });
@@ -403,11 +425,118 @@ describe("Dragging a meal", () => {
   it("a meal move that fails puts the meal back where the server has it", async () => {
     const { actions } = renderToday([]);
     actions.moveMeal.mockRejectedValueOnce(new Error("offline"));
-    down(mealButton("Lunch"), 280);
-    move(325);
-    up(mealButton("Lunch"), 325);
+    down(mealButton("Lunch"), 340);
+    move(385);
+    up(mealButton("Lunch"), 385);
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Couldn't save");
-    expect(top(meal("lunch"))).toBe("270px");
+    expect(top(meal("lunch"))).toBe("330px");
+  });
+});
+
+describe("Sleep on Today", () => {
+  const YESTERDAY = addDays(DATE, -1);
+  const night = (date: LocalDate) =>
+    document.querySelector<HTMLElement>(`[data-basic="${date}:sleep"]`);
+  const sleepButton = (name: string) => screen.getByRole("button", { name });
+  /** Last night's party, 22:00 to 01:00 this morning, on the day before only. */
+  const party: CalendarItem = {
+    ...event(ID_2, "Party", "22:00", "23:00"),
+    timing: { kind: "timed", start: ny("22:00", YESTERDAY), end: ny("01:00") },
+  };
+  const h24 = { timeFormat: "24h" as const };
+
+  it("with the default routine draws last night's last hour from 07:00 and tonight's wind-down, but no sleep tonight", () => {
+    renderToday([], ctx(), "08:00", DATE, h24);
+    const button = sleepButton("Sleep, 00:00 to 08:00");
+    // Quieter than any event: a muted fill, no border.
+    expect(button).toHaveClass("bg-muted");
+    expect(button.className).not.toMatch(/(^|\s)border(-|\s|$)/);
+    // The timeline starts an hour before waking: the piece is 07:00 to 08:00.
+    expect(top(night(YESTERDAY))).toBe("0px");
+    expect(night(YESTERDAY)?.style.height).toBe("60px");
+    expect(top(meal("breakfast"))).toBe("90px"); // 8:30
+    expect(top(meal("wind"))).toBe("960px"); // 23:00
+    expect(night(DATE)).toBeNull(); // tonight's sleep starts at 00:00, on tomorrow
+  });
+
+  it("with bed at 23:00 draws tonight's first hour too", () => {
+    renderToday([], ctx({ routine: { ...DEFAULT_ROUTINE, bed: 1380 } }), "08:00", DATE, h24);
+    // Last night's piece and tonight's are both 23:00 to 08:00.
+    expect(within(night(DATE)!).getByRole("button")).toHaveAccessibleName("Sleep, 23:00 to 08:00");
+    expect(top(night(DATE))).toBe("960px"); // 23:00 on a timeline from 07:00
+    expect(night(DATE)?.style.height).toBe("60px");
+  });
+
+  it("a party on the day before until 01:00 pushes last night: Sleep · after Party", () => {
+    renderToday([], ctx(), "08:00", DATE, { ...h24, prev: [party] });
+    expect(night(YESTERDAY)).toHaveTextContent("Sleep · after Party");
+    expect(sleepButton("Sleep · after Party, 01:00 to 09:00")).toBeInTheDocument();
+  });
+
+  it("a party until 01:00 and a 06:30 class make a short night: Sleep · about 5h 30m", () => {
+    renderToday([event(ID_1, "Class", "06:30", "08:00")], ctx(), "08:00", DATE, {
+      ...h24,
+      prev: [party],
+    });
+    expect(night(YESTERDAY)).toHaveTextContent("Sleep · about 5h 30m");
+  });
+
+  it("a night shift's morning is awake: its sleep doesn't pull the timeline to 00:00", () => {
+    const shift = { ...DEFAULT_ROUTINE, up: 900, bed: 420 };
+    renderToday([], ctx({ routine: shift }), "08:00", DATE, h24);
+    // Sleep 07:00 to 15:00, drawn from the timeline's 08:00 start.
+    expect(sleepButton("Sleep, 07:00 to 15:00")).toBeInTheDocument();
+    expect(top(night(YESTERDAY))).toBe("0px");
+    expect(night(YESTERDAY)?.style.height).toBe("420px");
+  });
+
+  it("the card's Bed at 23:00 saves the night, moves the block at once, and Undo restores it", async () => {
+    const { actions } = renderToday([], ctx(), "08:00", DATE, h24);
+    fireEvent.click(sleepButton("Sleep, 00:00 to 08:00"));
+    const card = screen.getByRole("dialog", { name: "Sleep" });
+    fireEvent.change(within(card).getByRole("combobox", { name: "Bed" }), {
+      target: { value: "1380" },
+    });
+    expect(actions.moveSleep).toHaveBeenCalledWith({ night: YESTERDAY, bed: 1380, wake: 480 });
+    expect(sleepButton("Sleep, 23:00 to 08:00")).toBeInTheDocument();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Bed moved to 23:00");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(actions.undoSleep).toHaveBeenCalledWith(sleepUndo(YESTERDAY));
+    await settle();
+    expect(sleepButton("Sleep, 00:00 to 08:00")).toBeInTheDocument();
+  });
+
+  it("a failed save puts the night back and shows Couldn't save", async () => {
+    const { actions } = renderToday([], ctx(), "08:00", DATE, h24);
+    actions.moveSleep.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(sleepButton("Sleep, 00:00 to 08:00"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Wake" }), { target: { value: "540" } });
+    expect(sleepButton("Sleep, 00:00 to 09:00")).toBeInTheDocument();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't save");
+    expect(sleepButton("Sleep, 00:00 to 08:00")).toBeInTheDocument();
+  });
+
+  it("a pinned night's card goes back to Orbit's time", async () => {
+    const pinned = { night: YESTERDAY, bed: 60, wake: 540 };
+    const { actions } = renderToday([], ctx({ sleepOverrides: [pinned] }), "08:00", DATE, h24);
+    fireEvent.click(sleepButton("Sleep, 01:00 to 09:00"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Orbit's time" }));
+    expect(actions.resetSleep).toHaveBeenCalledWith({ night: YESTERDAY });
+    expect(sleepButton("Sleep, 00:00 to 08:00")).toBeInTheDocument();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Sleep back to Orbit's time");
+  });
+
+  it("dragging the block an hour later moves the whole night, keeping its length", async () => {
+    const { actions } = renderToday([], ctx(), "08:00", DATE, h24);
+    const button = sleepButton("Sleep, 00:00 to 08:00");
+    down(button, 30); // 07:30
+    move(90); // an hour down
+    up(button, 90);
+    expect(actions.moveSleep).toHaveBeenCalledWith({ night: YESTERDAY, bed: 60, wake: 540 });
+    expect(sleepButton("Sleep, 01:00 to 09:00")).toBeInTheDocument();
   });
 });

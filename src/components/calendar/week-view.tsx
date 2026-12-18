@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { BasicsContext } from "@/modules/basics/domain";
 import {
   addDays,
   dayStats,
-  minuteOfDay,
   offAreas,
   timelineStart,
   weekSentence,
@@ -22,7 +21,7 @@ import { EventCard } from "@/components/editor/event-card";
 import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { CalendarHeader } from "./calendar-header";
 import { NowProvider } from "./use-now";
-import { useWeekBasics } from "./use-basics";
+import { basicsStart, useWeekBasics } from "./use-basics";
 import { EventSheet } from "./event-sheet";
 import { formatDuration, formatShortDate, type TimeFormat } from "./format";
 import { NewEventButton } from "./new-event-button";
@@ -55,6 +54,7 @@ export function WeekView({
   today: LocalDate;
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
+  /** The week's days; a day either side may come too, for the nights at the week's edges. */
   days: readonly CalendarDay[];
   /** loadTaskList: the Inbox's tasks, read at `asOf`. */
   tasks: { needsTime: readonly Task[]; asOf: number };
@@ -68,20 +68,20 @@ export function WeekView({
   basics?: BasicsContext;
 }) {
   useEditorContext(zone, areas);
-  const days = usePendingDays(serverDays, asOf);
+  const withNeighbours = usePendingDays(serverDays, asOf);
   const year = Number(today.slice(0, 4));
   // Planned from the days as drawn (pending saves included), so a drag across days re-plans both.
-  const basics = useWeekBasics(days, basicsContext, zone, canonicalInstant(now));
-  const firstMeal = Math.min(
-    1440,
-    ...basics.flatMap((meals, i) =>
-      meals.flatMap((b) =>
-        b.kind === "meal" && "start" in b ? [minuteOfDay(b.start, days[i]!.date, zone)] : [],
-      ),
-    ),
+  const planned = useWeekBasics(withNeighbours, basicsContext, zone, canonicalInstant(now));
+  const [days, basics] = useMemo(() => {
+    const end = addDays(start, 7);
+    const shown = withNeighbours.map((d) => d.date >= start && d.date < end);
+    return [withNeighbours.filter((_, i) => shown[i]), planned.filter((_, i) => shown[i])];
+  }, [withNeighbours, planned, start]);
+  // A breakfast before the first hour, or a morning's last hour of sleep, pulls the timeline up.
+  const startMinute = Math.min(
+    timelineStart(days, zone),
+    ...basics.map((b, i) => basicsStart(b, days[i]!.date, zone)),
   );
-  // A breakfast before the first hour pulls the timeline up.
-  const startMinute = Math.min(timelineStart(days, zone), Math.floor(firstMeal / 60) * 60);
   const stats = days.map((day) => ({ date: day.date, stats: dayStats(day, zone, startMinute) }));
   const empty = days.every((d) => d.allDay.length + d.timed.length + d.due.length === 0);
   const sentence = empty ? "Nothing planned." : weekSentence(stats);

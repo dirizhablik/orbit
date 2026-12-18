@@ -44,11 +44,14 @@ import type {
 import type {
   eatMealAction,
   moveMealAction,
+  moveSleepAction,
   resetMealAction,
+  resetSleepAction,
   skipMealAction,
   undoMealAction,
+  undoSleepAction,
 } from "@/app/(app)/basics-action";
-import type { MealUndo } from "@/modules/basics/application";
+import type { MealUndo, SleepUndo } from "@/modules/basics/application";
 import type { MealChange } from "@/modules/basics/domain";
 import {
   ruleWeekStart,
@@ -118,6 +121,9 @@ export interface EditorActions {
   moveMeal: typeof moveMealAction;
   resetMeal: typeof resetMealAction;
   undoMeal: typeof undoMealAction;
+  moveSleep: typeof moveSleepAction;
+  resetSleep: typeof resetSleepAction;
+  undoSleep: typeof undoSleepAction;
   batch: typeof applyBatchAction;
   undoBatch: typeof undoBatchAction;
 }
@@ -205,6 +211,17 @@ export interface Editor {
   meal(action: MealChange["action"], input: MealInput, text: string): void;
   /** Unsaved meal changes, for `withMealSaves`. */
   mealSaves: Pending["meals"];
+  /**
+   * Saves a night's sleep (`bed` and `wake` for a move; a reset goes back to Orbit's time), queued
+   * per night: drawn at once, toasted with `text` and Undo; a failure puts the night back.
+   */
+  sleep(
+    change: { action: "move"; bed: number; wake: number } | { action: "reset" },
+    input: { night: LocalDate },
+    text: string,
+  ): void;
+  /** Unsaved sleep changes, for `withSleepSaves`. */
+  sleepSaves: Pending["sleeps"];
   /**
    * Saves an Ask Orbit tap's writes in order (`steps`, as the existing actions take them): toasted
    * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes. `keys` are
@@ -366,23 +383,27 @@ export function EditorProvider({
       save.op === "undo"
         ? "meal" in save.input
           ? actions.undoMeal
-          : save.input.kind === "batch"
-            ? actions.undoBatch
-            : save.input.kind.startsWith("task_")
-              ? actions.undoTask
-              : actions.undo
+          : "night" in save.input
+            ? actions.undoSleep
+            : save.input.kind === "batch"
+              ? actions.undoBatch
+              : save.input.kind.startsWith("task_")
+                ? actions.undoTask
+                : actions.undo
         : save.op === "task"
           ? actions[save.action]
           : save.op === "meal"
             ? actions[`${save.action}Meal`]
-            : actions[save.op]
+            : save.op === "sleep"
+              ? actions[`${save.action}Sleep`]
+              : actions[save.op]
     ) as (input: unknown) => Promise<
       | ActionResult<{
           id?: string;
           title?: string;
           start?: Instant | null;
           eventId?: string | null;
-          undo?: Undo | TaskUndo | MealUndo | BatchUndo;
+          undo?: Undo | TaskUndo | MealUndo | SleepUndo | BatchUndo;
         }>
       | { ok: false; partial: true }
     >;
@@ -676,12 +697,17 @@ export function EditorProvider({
     meal(action, input, text) {
       start({ op: "meal", action, input, item: null, text });
     },
+    sleep(change, { night }, text) {
+      const { action, ...times } = change;
+      start({ op: "sleep", action, input: { night, ...times }, item: null, text });
+    },
     async batch(steps, text, keys) {
       const save = { op: "batch", input: { steps }, item: null, text, keys } as const;
       const result = await run({ ...save, id: ++ids.current, failed: false });
       return result.ok ? "saved" : result.partial ? "partial" : "failed";
     },
     mealSaves: pending.meals,
+    sleepSaves: pending.sleeps,
     notify(text) {
       dispatch({ type: "hide" }); // the older success's Undo goes with its toast
       setNotice({ id: ++ids.current, text });

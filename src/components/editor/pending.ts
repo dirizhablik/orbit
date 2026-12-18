@@ -18,12 +18,13 @@ import {
 } from "@/modules/shared/domain";
 import type { TaskPatch, TaskUndo } from "@/modules/tasks/domain";
 import type { BatchStep, BatchUndo } from "@/app/(app)/ask-action";
-import type { MealUndo } from "@/modules/basics/application";
+import type { MealUndo, SleepUndo } from "@/modules/basics/application";
 import {
   overrideAfter,
   type BasicOverride,
   type MealChange,
   type MealName,
+  type SleepOverride,
 } from "@/modules/basics/domain";
 
 /**
@@ -45,6 +46,9 @@ export type TaskAction = keyof TaskInputs;
 
 /** A meal card or drag change, as its server action takes it (`minute` for a move). */
 export type MealInput = { date: LocalDate; meal: MealName; minute?: number };
+
+/** A sleep card or drag change, as its server action takes it (`bed`, `wake` for a move). */
+export type SleepInput = { night: LocalDate; bed?: number; wake?: number };
 
 /**
  * One save: in flight, failed and waiting for Retry or Dismiss, or saved (`savedAt`, the server's
@@ -101,6 +105,8 @@ export type Save = {
     }
   /** A meal's override: drawn at once by `withMealSaves`, and not while failed. */
   | { op: "meal"; action: MealChange["action"]; input: MealInput; item: null; text: string }
+  /** A night's sleep override: drawn at once by `withSleepSaves`, and not while failed. */
+  | { op: "sleep"; action: "move" | "reset"; input: SleepInput; item: null; text: string }
   /**
    * An Ask Orbit tap: several writes, one Undo. Nothing is drawn; the page refreshes when it saves.
    * `keys` are the items it writes (`itemQueueKey`): it waits in their queues, and saves of them
@@ -113,7 +119,7 @@ export type Save = {
    */
   | {
       op: "undo";
-      input: Undo | TaskUndo | MealUndo | BatchUndo;
+      input: Undo | TaskUndo | MealUndo | SleepUndo | BatchUndo;
       item: null;
       key: string;
       keys?: readonly string[];
@@ -129,6 +135,7 @@ export function keyOf(save: Save): string {
   if (save.op === "schedule") return `task:${save.input.taskId}`;
   if (save.op === "task") return save.taskId ? `task:${save.taskId}` : `add:${save.id}`;
   if (save.op === "meal") return `meal:${save.input.date}:${save.input.meal}`;
+  if (save.op === "sleep") return `sleep:${save.input.night}`;
   if (save.op === "batch") return `batch:${save.id}`;
   const { key, repeat } = save.item;
   return repeat === null ? key : `series:${key.split(":")[1]}`;
@@ -165,7 +172,7 @@ export interface Saves {
   done: {
     id: number;
     text: string;
-    undo: Undo | TaskUndo | MealUndo | BatchUndo;
+    undo: Undo | TaskUndo | MealUndo | SleepUndo | BatchUndo;
     key: string;
     taskKey?: string;
     keys?: readonly string[];
@@ -254,12 +261,13 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
       };
     }
     case "fail": {
-      // A meal change with a newer one of the same meal already started: Retry would write the
-      // older time over it, so it's dropped.
+      // A meal or sleep change with a newer one of the same meal or night already started: Retry
+      // would write the older time over it, so it's dropped.
       const failed = saves.find((s) => s.id === event.id);
       const covered =
-        failed?.op === "meal" &&
-        saves.some((s) => s.id > failed.id && s.op === "meal" && keyOf(s) === keyOf(failed));
+        failed !== undefined &&
+        isBasic(failed) &&
+        saves.some((s) => s.id > failed.id && s.op === failed.op && keyOf(s) === keyOf(failed));
       if (covered) return { ...state, saves: saves.filter((s) => s.id !== event.id) };
       return {
         ...state,
@@ -281,6 +289,8 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
   }
 }
 
+const isBasic = (s: Save) => s.op === "meal" || s.op === "sleep";
+
 const isOf = (done: NonNullable<Saves["done"]>, key: string) =>
   done.key === key || done.taskKey === key || (done.keys?.includes(key) ?? false);
 
@@ -290,12 +300,13 @@ const writes = (save: Save, done: NonNullable<Saves["done"]>) =>
 
 /**
  * Earlier updates of the same item lose the fields a newer save sets (all of them for a delete),
- * and a meal change drops an earlier failed one of the same meal (in-flight ones are queued
- * before it), so neither their overlay nor a Retry ever writes an older value over a newer one.
+ * and a meal or sleep change drops an earlier failed one of the same meal or night (in-flight
+ * ones are queued before it), so neither their overlay nor a Retry ever writes an older value
+ * over a newer one.
  */
 function withoutCovered(saves: readonly Save[], next: Save): Save[] {
-  if (next.op === "meal")
-    return saves.filter((s) => !(s.op === "meal" && s.failed && keyOf(s) === keyOf(next)));
+  if (isBasic(next))
+    return saves.filter((s) => !(s.op === next.op && s.failed && keyOf(s) === keyOf(next)));
   if (next.op !== "update" && next.op !== "delete") return [...saves];
   const covered = next.op === "update" ? Object.keys(next.input.patch) : null;
   return saves.flatMap((s) => {
@@ -320,6 +331,8 @@ export interface Pending {
   closed: Set<TaskId>;
   /** Meal changes in order; a failed one isn't drawn, so the meal goes back to the server's place. */
   meals: Extract<Save, { op: "meal" }>[];
+  /** Sleep changes in order; a failed one isn't drawn, as meals. */
+  sleeps: Extract<Save, { op: "sleep" }>[];
 }
 
 export function pendingOf(saves: readonly Save[]): Pending {
@@ -330,6 +343,7 @@ export function pendingOf(saves: readonly Save[]): Pending {
     scheduled: new Map(),
     closed: new Set(),
     meals: [],
+    sleeps: [],
   };
   for (const s of saves) {
     if (closes(s) && s.taskId) pending.closed.add(s.taskId);
@@ -339,6 +353,7 @@ export function pendingOf(saves: readonly Save[]): Pending {
     else if (s.op === "create") pending.created.push(s.item);
     else if (s.op === "task" && s.item) pending.created.push(s.item);
     else if (s.op === "meal" && !s.failed) pending.meals.push(s);
+    else if (s.op === "sleep" && !s.failed) pending.sleeps.push(s);
     else if (s.op === "schedule") {
       pending.created.push(s.item);
       pending.scheduled.set(s.input.taskId, s.input.start);
@@ -431,6 +446,21 @@ export function withMealSaves(
     const row = overrideAfter(previous, action === "move" ? { action, minute } : { action });
     next = next.filter((o) => o !== previous);
     if (row) next.push({ date, meal, ...row });
+  }
+  return next;
+}
+
+/** The server's sleep overrides with unsaved changes applied: a move sets the night, a reset clears it. */
+export function withSleepSaves(
+  overrides: readonly SleepOverride[],
+  saves: Pending["sleeps"],
+): SleepOverride[] {
+  let next = [...overrides];
+  for (const { action, input } of saves) {
+    const { night, bed, wake } = input;
+    next = next.filter((o) => o.night !== night);
+    if (action === "move" && bed !== undefined && wake !== undefined)
+      next.push({ night, bed, wake });
   }
   return next;
 }

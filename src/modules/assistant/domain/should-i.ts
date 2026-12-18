@@ -1,5 +1,5 @@
 import { basicsOfDay, bedMinute, placeOf, walkBetween } from "@/modules/basics/domain";
-import { addDays, wallTimeToInstant } from "@/modules/events/domain";
+import { addDays, wallTimeToInstant, type CalendarDay } from "@/modules/events/domain";
 import { nameMatches } from "@/modules/insights/domain";
 import {
   canonicalInstant,
@@ -109,14 +109,20 @@ export function shouldI(
   // Meals it moves: the day's meals planned with and without it.
   const day = ctx.days.find((dd) => dd.date === startDate);
   if (day) {
-    const mealStarts = (timed: typeof day.timed) =>
-      new Map(
-        basicsOfDay({ ...day, timed }, basics, zone, now).flatMap((b) =>
+    const near = (offset: number) => ctx.days.find((dd) => dd.date === addDays(startDate, offset));
+    const [prev, next] = [near(-1), near(1)];
+    // With and without the item, on its day and on the neighbours the nights are planned around.
+    const mealStarts = (keep: (i: CalendarDay["timed"][number]) => boolean) => {
+      const only = (d: CalendarDay) => ({ ...d, timed: d.timed.filter(keep) });
+      const around = { prev: prev && only(prev), next: next && only(next) };
+      return new Map(
+        basicsOfDay(only(day), basics, zone, now, around).flatMap((b) =>
           b.kind === "meal" ? [[b.name, "start" in b ? b.start : null] as const] : [],
         ),
       );
-    const without = mealStarts(day.timed.filter((i) => i.key !== item.key));
-    const moved = [...mealStarts(day.timed)]
+    };
+    const without = mealStarts((i) => i.key !== item.key);
+    const moved = [...mealStarts(() => true)]
       .filter(([name, at]) => without.get(name) !== at)
       .map(([name]) => name);
     if (moved.length > 0) reasons.push(`It moves ${moved.join(" and ")}.`);

@@ -9,9 +9,11 @@ import {
   pendingOf,
   savesReducer,
   withPatch,
+  withSleepSaves,
   type Save,
   type Saves,
 } from "@/components/editor/pending";
+import type { SleepOverride } from "@/modules/basics/domain";
 import type { CalendarDay, CalendarItem, EventPatch } from "@/modules/events/domain";
 import type { Instant, LifeAreaId, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
 
@@ -63,6 +65,7 @@ const none = {
   scheduled: new Map<TaskId, Instant>(),
   closed: new Set<TaskId>(),
   meals: [],
+  sleeps: [],
 };
 
 describe("applyPending", () => {
@@ -501,5 +504,66 @@ describe("withPatch", () => {
       alsoLifeAreaId: area(1),
     });
     expect(withPatch(guessed, { title: "X" })).toMatchObject({ areaGuess: "unsure" });
+  });
+});
+
+describe("withSleepSaves", () => {
+  const night = d("2026-12-08");
+  const sleep = (
+    id: number,
+    change: { bed: number; wake: number } | null,
+    failed = false,
+  ): Save => ({
+    id,
+    failed,
+    op: "sleep",
+    ...(change
+      ? { action: "move", input: { night, ...change } }
+      : { action: "reset", input: { night } }),
+    item: null,
+    text: "",
+  });
+  const server: SleepOverride[] = [
+    { night, bed: 0, wake: 480 },
+    { night: d("2026-12-07"), bed: 1380, wake: 420 },
+  ];
+
+  it("applies pending sleep changes over the server's overrides, in order", () => {
+    const pending = pendingOf([
+      sleep(1, { bed: 1380, wake: 480 }),
+      sleep(2, { bed: 1410, wake: 510 }),
+    ]);
+    expect(withSleepSaves(server, pending.sleeps)).toEqual([
+      { night: d("2026-12-07"), bed: 1380, wake: 420 },
+      { night, bed: 1410, wake: 510 },
+    ]);
+  });
+
+  it("a reset removes the night's override; a night with none gains one", () => {
+    expect(withSleepSaves(server, pendingOf([sleep(1, null)]).sleeps)).toEqual([server[1]]);
+    expect(withSleepSaves([], pendingOf([sleep(1, { bed: 60, wake: 540 })]).sleeps)).toEqual([
+      { night, bed: 60, wake: 540 },
+    ]);
+  });
+
+  it("drops failed changes, so the night goes back to the server's", () => {
+    const pending = pendingOf([sleep(1, { bed: 1380, wake: 480 }, true)]);
+    expect(withSleepSaves(server, pending.sleeps)).toEqual(server);
+  });
+
+  it("is queued per night, and a newer change drops an older failed one of the same night", () => {
+    expect(keyOf(sleep(1, null))).toBe(`sleep:${night}`);
+    const events: Parameters<typeof savesReducer>[1][] = [
+      { type: "start", save: sleep(1, { bed: 1380, wake: 480 }) },
+      { type: "fail", id: 1 },
+      { type: "start", save: sleep(2, { bed: 1410, wake: 510 }) },
+    ];
+    const state = events.reduce(savesReducer, {
+      saves: [],
+      done: null,
+      asOf: Number.NEGATIVE_INFINITY,
+      undoFailed: false,
+    });
+    expect(state.saves.map((s) => s.id)).toEqual([2]);
   });
 });

@@ -81,6 +81,9 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    moveSleep: vi.fn(),
+    resetSleep: vi.fn(),
+    undoSleep: vi.fn(),
     batch: vi.fn(),
     undoBatch: vi.fn(),
   };

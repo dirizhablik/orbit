@@ -78,6 +78,7 @@ export default async function TodayPage({
       today={today}
       now={nowMs}
       day={day}
+      prevDay={dayOf(addDays(date, -1))}
       nextDay={dayOf(addDays(date, 1))}
       dueDays={view.days}
       showDue={view.canvasConnected || dueItems.length > 0}

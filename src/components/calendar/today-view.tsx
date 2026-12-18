@@ -3,8 +3,8 @@
 import { useMemo, useRef, type ReactNode } from "react";
 import type { BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
 import {
+  addDays,
   dayStats,
-  minuteOfDay,
   offAreas,
   timelineStart,
   type CalendarDay,
@@ -33,7 +33,7 @@ import { FromOrbit, type NoticeActions } from "./from-orbit";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
-import { useBasics } from "./use-basics";
+import { basicsStart, useBasics } from "./use-basics";
 import { WindowNotes } from "./window-notes";
 
 /**
@@ -45,6 +45,7 @@ export function TodayView({
   today,
   now,
   day: serverDay,
+  prevDay: serverPrev,
   nextDay: serverNext,
   dueDays: serverDueDays,
   showDue,
@@ -63,7 +64,9 @@ export function TodayView({
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
   day: CalendarDay;
-  /** The day after: a move past midnight can overlap its events. */
+  /** The day before: last night's sleep is planned around its evening. */
+  prevDay?: CalendarDay;
+  /** The day after: a move past midnight can overlap its events (and tonight's sleep its morning). */
   nextDay?: CalendarDay;
   /** The days whose Due items the list shows. */
   dueDays: readonly CalendarDay[];
@@ -95,23 +98,21 @@ export function TodayView({
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
   const serverDays = useMemo(
-    () => (serverNext ? [serverDay, serverNext] : [serverDay]),
-    [serverDay, serverNext],
+    () => [serverDay, serverNext, serverPrev].filter((d) => d !== undefined),
+    [serverDay, serverNext, serverPrev],
   );
-  const [day = serverDay, nextDay] = usePendingDays(serverDays, asOf);
+  const shown = usePendingDays(serverDays, asOf);
+  const day = shown[0] ?? serverDay;
+  const nextDay = shown.find((d) => d.date === addDays(date, 1));
+  const prevDay = shown.find((d) => d.date === addDays(date, -1));
   // Checked off, it leaves at once; scheduled, it reads "Working on it" at once.
   const dueItems = usePendingDays(serverDueDays, asOf).flatMap((d) => d.due);
   const dropTarget = useRef<DropTarget>(null);
   const nowAt = canonicalInstant(now);
   // Planned from the day as drawn (pending saves included), so they move as the student edits.
-  const basics = useBasics(day, basicsContext, zone, nowAt);
-  const firstMeal = Math.min(
-    ...basics.map((b) =>
-      b.kind === "meal" && "start" in b ? minuteOfDay(b.start, date, zone) : 1440,
-    ),
-  );
-  // Breakfast before 8am shows.
-  const start = Math.min(timelineStart([day], zone), Math.floor(firstMeal / 60) * 60);
+  const basics = useBasics(day, basicsContext, zone, nowAt, { prev: prevDay, next: nextDay });
+  // Breakfast before 8am shows, and the last hour of last night's sleep.
+  const start = Math.min(timelineStart([day], zone), basicsStart(basics, date, zone));
   const stats = dayStats(day, zone, start);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));

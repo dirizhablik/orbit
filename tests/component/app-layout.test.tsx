@@ -50,6 +50,9 @@ vi.mock("@/app/(app)/basics-action", () => ({
   moveMealAction: vi.fn(),
   resetMealAction: vi.fn(),
   undoMealAction: vi.fn(),
+  moveSleepAction: vi.fn(),
+  resetSleepAction: vi.fn(),
+  undoSleepAction: vi.fn(),
 }));
 
 import AppLayout from "@/app/(app)/layout";
