@@ -51,7 +51,10 @@ export type PatternInput = {
   today: LocalDate;
   now: Instant;
   weeks: Week[];
+  /** Every past span: who you saw and how much history there is (spec §5). */
   spans: Span[];
+  /** The spans that count toward the day, for the load patterns; defaults to `spans`. */
+  counting?: Span[];
   areas: ReadonlyArray<Area>;
   completed: readonly Task[];
   people: readonly Person[];
@@ -63,6 +66,7 @@ export type PatternInput = {
 };
 
 type Context = PatternInput & {
+  counting: Span[];
   /** Index into `weeks` of the earliest week with a span or a check-off. */
   first: number;
   /** Minutes per area for each full week, oldest first. */
@@ -119,10 +123,12 @@ export function patternsFor(input: PatternInput): Pattern[] {
   const first = firstHistoryWeek(input);
   if (first === null) return [];
 
+  const counting = input.counting ?? input.spans;
   const c: Context = {
     ...input,
+    counting,
     first,
-    full: weeklyMinutes(input.spans, input.weeks, input.now, "half").slice(0, -1),
+    full: weeklyMinutes(counting, input.weeks, input.now, "half").slice(0, -1),
   };
   return [
     ...input.areas.flatMap((a) => [crowded(c, a), trend(c, a), when(c, a)]),
@@ -181,7 +187,7 @@ function trend(c: Context, area: Area): Pattern | null {
 function when(c: Context, area: Area): Pattern | null {
   const from = c.weeks[0]!.start;
   const to = c.weeks.at(-1)!.start;
-  const spans = c.spans.filter(
+  const spans = c.counting.filter(
     (s) =>
       (s.lifeAreaId === area.id || s.alsoLifeAreaId === area.id) && s.date >= from && s.date < to,
   );

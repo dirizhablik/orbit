@@ -491,6 +491,22 @@ describe("areas that don't count", () => {
       { name: "Sleep", minutes: 3360 },
     ]);
   });
+  it("still sees Sam at a free dinner or an off-area event (spec §5), for the pattern and history", () => {
+    const sam = person("Sam", { everyDays: 14 });
+    // Weekly with Sam from the first full week: the only spans, so they also open the history gate.
+    const dates = Array.from({ length: 8 }, (_, i) => addDays(WEEKS[0]!.start, 7 * i + 2));
+    for (const seen of [
+      (date: string) => ({ ...span(date, "Dinner with Sam", GYM, 90), busy: false }),
+      (date: string) => span(date, "Drive with Sam", COMMUTE, 90),
+    ]) {
+      const me = meSummary(history({ past: dates.map(seen), areas, people: [sam] }));
+      expect(me.enoughHistory).toBe(true);
+      expect(me.patterns.map((p) => p.text)).toContain("You see Sam about every 7 days.");
+      // Load patterns still read only what counts.
+      expect(me.patterns.filter((p) => p.id.startsWith("when:"))).toEqual([]);
+      expect(me.bars).toEqual([]);
+    }
+  });
   it("reads the late pattern off the placed nights; a Sleep event over a night takes it over", () => {
     const timed = (start: string, end: string, title: string) => ({
       ...item(start, title, SLEEP),
