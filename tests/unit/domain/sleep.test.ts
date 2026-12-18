@@ -85,6 +85,8 @@ describe("planNight", () => {
       pinned: false,
       past: false,
       after: null,
+      afterAt: null,
+      beforeAt: null,
       before: null,
     });
   });

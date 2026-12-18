@@ -120,10 +120,16 @@ export function TodayView({
   // Planned from the day as drawn (pending saves included), so they move as the student edits.
   const basics = useBasics(day, basicsContext, zone, nowAt, { prev: prevDay, next: nextDay });
   // The two days after: a night placed after midnight shows only on the day it ends.
-  const afterNext = dayAfterNext ?? { date: addDays(date, 2), allDay: [], timed: [], due: [] };
-  const ahead = useWeekBasics([day, nextDay ?? afterNext, afterNext], basicsContext, zone, nowAt)
-    .slice(1)
-    .flat();
+  const aheadDays = useMemo(
+    () => [
+      day,
+      nextDay ?? { date: addDays(date, 1), allDay: [], timed: [], due: [] },
+      dayAfterNext ?? { date: addDays(date, 2), allDay: [], timed: [], due: [] },
+    ],
+    [day, nextDay, dayAfterNext, date],
+  );
+  const aheadBasics = useWeekBasics(aheadDays, basicsContext, zone, nowAt);
+  const ahead = useMemo(() => aheadBasics.slice(1).flat(), [aheadBasics]);
   const routine = basicsContext?.routine ?? DEFAULT_ROUTINE;
   // From the last hour of last night's sleep (or an earlier breakfast); without basics, the wake time.
   const wake = basics.length > 0 ? basicsStart(basics, date, zone) : routine.up;

@@ -1,5 +1,7 @@
 import {
   sleepTarget,
+  sleptText,
+  wallMinutes,
   type BasicOverride,
   type Routine,
   type SleepBasic,
@@ -8,7 +10,6 @@ import { addDays } from "@/modules/events/domain";
 import type { Person } from "@/modules/life-areas/domain/person";
 import {
   localDateAt,
-  zoneOffsetMs,
   type Instant,
   type LifeAreaId,
   type LocalDate,
@@ -263,10 +264,11 @@ function late(c: Context): Pattern | null {
   const under = Math.min(360, sleepTarget(c.routine) - 120);
   const now = Date.parse(c.now);
   // Wall-clock length, as the `short` flag judges it; only the shown duration is elapsed.
-  const wall = (at: Instant) => Date.parse(at) + zoneOffsetMs(Date.parse(at), c.zone);
   const short = c.nights.filter(
     (n) =>
-      n.night >= from && Date.parse(n.end) <= now && (wall(n.end) - wall(n.start)) / 60_000 < under,
+      n.night >= from &&
+      Date.parse(n.end) <= now &&
+      wallMinutes(n.end, n.night, c.zone) - wallMinutes(n.start, n.night, c.zone) < under,
   );
   if (short.length < 2) return null;
   const length = (n: SleepBasic) => Date.parse(n.end) - Date.parse(n.start);
@@ -274,7 +276,7 @@ function late(c: Context): Pattern | null {
   return {
     id: "late",
     text: `${short.length} nights in the last 4 weeks were planned under ${hoursText(under)} of sleep.`,
-    evidence: `Shortest: ${WEEKDAYS[weekdayOf(worst.night)]}, about ${hoursText(length(worst) / 60_000)}.`,
+    evidence: `Shortest: ${WEEKDAYS[weekdayOf(worst.night)]}, ${sleptText(worst)}.`,
     source: "From your calendar and routine",
     strength: short.length / 28, // share of the last 28 nights
   };

@@ -3,6 +3,7 @@ import {
   heavyAfterMinute,
   mealWindow,
   sleptText,
+  wallMinutes,
   type RoutineSuggestion,
   type SleepBasic,
 } from "@/modules/basics/domain";
@@ -12,8 +13,6 @@ import type { LifeArea } from "@/modules/life-areas/domain/life-area";
 import {
   localDateAt,
   localMidnightInstant,
-  utcMs,
-  zoneOffsetMs,
   type Instant,
   type LifeAreaId,
   type LocalDate,
@@ -257,27 +256,22 @@ export function noticesFor(input: {
     const weekday = (d: LocalDate) =>
       new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" }).format(Date.parse(d));
     if (night.short) {
+      const clauses = [
+        night.after && night.afterAt && `${night.after} ends at ${clock(night.afterAt)}`,
+        night.before && night.beforeAt && `${night.before} starts at ${clock(night.beforeAt)}`,
+      ]
+        .filter(Boolean)
+        .join(" and ");
       out.push({
         id: `sleep-short:${night.night}`,
         title: `${weekday(night.night)} night: ${sleptText(night)} of sleep.`,
-        body: [
-          night.after && `${night.after} ends at ${clock(night.start)}`,
-          night.before && `${night.before} starts at ${clock(night.end)}`,
-        ]
-          .filter(Boolean)
-          .join(" and ")
-          .replace(/(.+)/, "$1."),
+        body: clauses ? `${clauses}.` : "",
         fix: null,
         areaId: null,
       });
     }
-    // Wall-clock minutes after the night date's midnight, so a DST night is not "earlier".
-    const bed = Math.floor(
-      (Date.parse(night.start) +
-        zoneOffsetMs(Date.parse(night.start), zone) -
-        utcMs(...(night.night.split("-").map(Number) as [number, number, number]), 0, 0, 0)) /
-        60_000,
-    );
+    // Wall-clock, so a DST night is not "earlier".
+    const bed = wallMinutes(night.start, night.night, zone);
     if (night.usual.bed - bed >= EARLY_BED) {
       out.push({
         id: `sleep-early:${night.night}`,

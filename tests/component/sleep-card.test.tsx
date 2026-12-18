@@ -28,6 +28,8 @@ const night = (over: Partial<SleepBasic> = {}): SleepBasic => ({
   pinned: false,
   past: false,
   after: null,
+  afterAt: null,
+  beforeAt: null,
   before: null,
   ...over,
 });

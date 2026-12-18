@@ -356,6 +356,8 @@ describe("late", () => {
       pinned: false,
       past: true,
       after: "Secret party",
+      afterAt: null,
+      beforeAt: null,
       before: "Secret class",
     };
   };
@@ -369,7 +371,7 @@ describe("late", () => {
     expect(find(run({ zone: NEW_YORK, nights: four }), "late")).toEqual({
       id: "late",
       text: "4 nights in the last 4 weeks were planned under 6h of sleep.",
-      evidence: "Shortest: Saturday, about 3.5h.",
+      evidence: "Shortest: Saturday, about 3h 30m.",
       source: "From your calendar and routine",
       strength: 4 / 28,
     });

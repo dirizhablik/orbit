@@ -394,9 +394,11 @@ describe("noticesFor: sleep", () => {
       routine?: Partial<Routine>;
       sleepOverrides?: { night: LocalDate; bed: number; wake: number }[];
       dismissed?: string[];
+      places?: Place[];
     },
   ) {
     const date = over.date ?? THU;
+    const places = over.places ?? [];
     const routine = { ...DEFAULT_ROUTINE, ...over.routine };
     const plan = (d: LocalDate) =>
       planBasics({
@@ -404,7 +406,7 @@ describe("noticesFor: sleep", () => {
         zone,
         items,
         routine,
-        places: [],
+        places,
         walks: [],
         overrides: [],
         nearby: items,
@@ -419,7 +421,7 @@ describe("noticesFor: sleep", () => {
       basics: plan(date),
       ahead: [...plan(addDays(date, 1)), ...plan(addDays(date, 2))],
       routine,
-      places: [],
+      places,
       areas,
       dismissed: over.dismissed ?? [],
       clock,
@@ -498,5 +500,87 @@ describe("noticesFor: sleep", () => {
   it("never puts a title in an id", () => {
     const ids = sleepNotices([party(), clazz], { now: at("10:00", THU) }).map((n) => n.id);
     expect(ids.some((id) => /Party|Class/.test(id))).toBe(false);
+  });
+  const place = (id: string, name: string, isHome: boolean): Place => ({
+    id: PlaceIdSchema.parse(id),
+    name,
+    key: name.toLowerCase(),
+    isHome,
+    address: null,
+    lat: null,
+    lng: null,
+    geocoded: false,
+    source: "seen",
+  });
+  const across = (
+    title: string,
+    date: LocalDate,
+    from: string,
+    toDate: LocalDate,
+    to: string,
+    over: Partial<CalendarItem> = {},
+  ) =>
+    item(title, from, to, {
+      key: `event:${title}`,
+      timing: { kind: "timed", start: at(from, date), end: at(to, toDate) },
+      ...over,
+    });
+
+  it("names the event's own end and start, not the walk's, when walks flank the night", () => {
+    const places = [
+      place("00000000-0000-4000-8000-000000000001", "Home", true),
+      place("00000000-0000-4000-8000-000000000003", "Hall", false),
+    ];
+    const fri = "2026-03-06" as LocalDate;
+    const items = [
+      across("Party", THU, "21:00", THU, "23:30", { location: "Hall" }),
+      across("Class", fri, "07:00", fri, "08:00", { location: "Hall" }),
+    ];
+    const [n] = sleepNotices(items, {
+      now: at("10:00", THU),
+      places,
+      routine: { bed: 1380, up: 420 },
+    });
+    expect(n?.body).toBe("Party ends at 11:30pm and Class starts at 7am.");
+  });
+
+  it("shows the early start on a spring-forward night by wall-clock bed", () => {
+    const sat = "2026-03-07" as LocalDate;
+    const sun = "2026-03-08" as LocalDate;
+    // Usual bed 3am (after the 2am jump), up 11am; a 9am class pulls bed to 1am, 2 wall hours early.
+    const out = sleepNotices([across("Class", sun, "09:00", sun, "10:00")], {
+      date: sat,
+      now: at("10:00", sat),
+      routine: { bed: 180, up: 660 },
+    });
+    expect(out.map((n) => n.title)).toContain("Early start Sunday: aim for bed at 1am.");
+  });
+
+  it("shows the elapsed length of a short night across fall-back", () => {
+    const sat = "2026-10-31" as LocalDate;
+    const sun = "2026-11-01" as LocalDate;
+    // Bed 12:30am EDT, class 6:30am EST: 6h on the wall (short), 7h slept.
+    const items = [
+      across("Party", sat, "20:00", sun, "00:30"),
+      across("Class", sun, "06:30", sun, "07:30"),
+    ];
+    const [n] = sleepNotices(items, { date: sat, now: at("10:00", sat) });
+    expect(n).toMatchObject({
+      id: "sleep-short:2026-10-31",
+      title: "Saturday night: about 7h of sleep.",
+    });
+  });
+
+  it("looks ahead across year end: Dec 31 at 6pm shows the Jan 1 night", () => {
+    const dec31 = "2026-12-31" as LocalDate;
+    const jan1 = "2027-01-01" as LocalDate;
+    const jan2 = "2027-01-02" as LocalDate;
+    const items = [
+      across("Party", jan1, "21:00", jan2, "02:30"),
+      across("Class", jan2, "08:00", jan2, "09:00"),
+    ];
+    const shown = sleepNotices(items, { date: dec31, now: at("18:00", dec31) });
+    expect(shown.map((n) => n.title)).toEqual(["Friday night: about 5h 30m of sleep."]);
+    expect(sleepNotices(items, { date: dec31, now: at("17:59", dec31) })).toEqual([]);
   });
 });

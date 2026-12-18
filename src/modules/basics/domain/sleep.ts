@@ -26,7 +26,17 @@ export type SleepBasic = {
   past: boolean;
   after: string | null;
   before: string | null;
+  /** When `after` ends and `before` starts: the item's own times, not a walk's. */
+  afterAt: Instant | null;
+  beforeAt: Instant | null;
 };
+
+/** Wall-clock minutes of `at` after `night`'s local midnight (negative before it, 1440+ after the next). */
+export function wallMinutes(at: Instant, night: LocalDate, zone: TimeZoneId): number {
+  const [y = NaN, m = NaN, d = NaN] = night.split("-").map(Number);
+  const ms = Date.parse(at);
+  return Math.floor((ms + zoneOffsetMs(ms, zone) - utcMs(y, m, d, 0, 0, 0)) / MINUTE_MS);
+}
 
 /** "about 5h 30m": the hours really slept (a DST night counts its lost or extra hour), to the half hour. */
 export function sleptText(sleep: Pick<SleepBasic, "start" | "end">): string {
@@ -66,17 +76,14 @@ export function planNight(input: {
   const { night, zone, routine, override } = input;
   const target = sleepTarget(routine);
   const usual = usualNight(routine);
-  const [y = NaN, m = NaN, d = NaN] = night.split("-").map(Number);
-  const midnight = utcMs(y, m, d, 0, 0, 0);
-  const wallOf = (at: Instant) => {
-    const ms = Date.parse(at);
-    return Math.floor((ms + zoneOffsetMs(ms, zone) - midnight) / MINUTE_MS);
-  };
+  const wallOf = (at: Instant) => wallMinutes(at, night, zone);
 
   let bed: number;
   let wake: number;
   let after: string | null = null;
   let before: string | null = null;
+  let afterAt: Instant | null = null;
+  let beforeAt: Instant | null = null;
   if (override) {
     bed = override.bed < 720 ? override.bed + DAY_MINUTES : override.bed;
     wake = bed + ((((override.wake - bed) % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES);
@@ -96,9 +103,20 @@ export function planNight(input: {
     const walks = input.walks.map((w) => {
       const [from, to] = [wallOf(w.start), wallOf(w.end)];
       const item = items.find((i) => i.from === to) ?? items.find((i) => i.to === from);
-      return { title: item?.title ?? null, from, to, side: item?.from ?? from };
+      return {
+        title: item?.title ?? null,
+        from,
+        to,
+        side: item?.from ?? from,
+        // The served item's own times: the notice names the event, not the walk.
+        itemFrom: item?.from ?? from,
+        itemTo: item?.to ?? to,
+      };
     });
-    const all = [...items.map((i) => ({ ...i, side: i.from })), ...walks];
+    const all = [
+      ...items.map((i) => ({ ...i, side: i.from, itemFrom: i.from, itemTo: i.to })),
+      ...walks,
+    ];
     type Edge = (typeof all)[number];
     const mid = usual.bed + target / 2;
     const pusher = all
@@ -116,9 +134,13 @@ export function planNight(input: {
     );
     // Never before bed: an evening item can run past a morning one.
     wake = Math.max(bed, Math.min(bed + target, morning));
-    if (edge > usual.bed) after = pusher?.title ?? null;
+    if (edge > usual.bed) {
+      after = pusher?.title ?? null;
+      afterAt = pusher ? nightInstant(night, pusher.itemTo, zone) : null;
+    }
     if (wake === morning && (wake < bed + target || bed < usual.bed)) {
       before = puller?.title ?? null;
+      beforeAt = puller ? nightInstant(night, puller.itemFrom, zone) : null;
     }
   }
 
@@ -136,5 +158,7 @@ export function planNight(input: {
     past: Date.parse(end) <= Date.parse(input.now),
     after,
     before,
+    afterAt,
+    beforeAt,
   };
 }
