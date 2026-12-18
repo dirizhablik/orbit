@@ -393,6 +393,31 @@ describe("late", () => {
   it("needs 2 nights", () => {
     expect(find(run({ zone: NEW_YORK, nights: four.slice(0, 1) }), "late")).toBeUndefined();
   });
+  it("judges a night by its wall-clock length, so spring-forward is not short for losing an hour", () => {
+    const today = d("2026-03-12");
+    const weeks = historyWeeks(today, "monday");
+    const over = {
+      zone: NEW_YORK,
+      spans: event(addDays(weeks[0]!.start, 1), 600, 30, BETA, "Gate"), // enough history
+      today,
+      now: "2026-03-12T18:00:00.000Z" as Instant,
+      weeks,
+    };
+    const wall = (date: string, bed: number, wake: number, wakeDate = date): SleepBasic => ({
+      ...night(date, 5),
+      start: wallTimeToInstant(d(date), bed, NEW_YORK),
+      end: wallTimeToInstant(d(wakeDate), wake, NEW_YORK),
+    });
+    const normal = wall("2026-03-03", 1380, 1380 + 330 - 1440, "2026-03-04"); // 5h30m
+    // 23:00 to 05:30 across the jump: 6h30m on the wall, 5h30m elapsed (target 8h, under 6h).
+    const lost = wall("2026-03-07", 1380, 330, "2026-03-08");
+    expect(find(run({ ...over, nights: [normal, lost] }), "late")).toBeUndefined();
+    // 23:00 to 04:30: 5h30m on the wall, 4h30m elapsed.
+    const short = wall("2026-03-07", 1380, 270, "2026-03-08");
+    expect(find(run({ ...over, nights: [normal, short] }), "late")?.text).toBe(
+      "2 nights in the last 4 weeks were planned under 6h of sleep.",
+    );
+  });
   it("is silent without nights, as when a Sleep event in an off area owns every night", () => {
     const spans = [...GATE, ...event(d("2026-12-03"), 1380, 480, ALPHA, "Sleep", NEW_YORK)];
     expect(find(run({ zone: NEW_YORK, spans, nights: [] }), "late")).toBeUndefined();

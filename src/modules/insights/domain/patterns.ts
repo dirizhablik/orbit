@@ -8,6 +8,7 @@ import { addDays } from "@/modules/events/domain";
 import type { Person } from "@/modules/life-areas/domain/person";
 import {
   localDateAt,
+  zoneOffsetMs,
   type Instant,
   type LifeAreaId,
   type LocalDate,
@@ -261,11 +262,11 @@ function late(c: Context): Pattern | null {
   const from = addDays(c.today, -27);
   const under = Math.min(360, sleepTarget(c.routine) - 120);
   const now = Date.parse(c.now);
+  // Wall-clock length, as the `short` flag judges it; only the shown duration is elapsed.
+  const wall = (at: Instant) => Date.parse(at) + zoneOffsetMs(Date.parse(at), c.zone);
   const short = c.nights.filter(
     (n) =>
-      n.night >= from &&
-      Date.parse(n.end) <= now &&
-      (Date.parse(n.end) - Date.parse(n.start)) / 60_000 < under,
+      n.night >= from && Date.parse(n.end) <= now && (wall(n.end) - wall(n.start)) / 60_000 < under,
   );
   if (short.length < 2) return null;
   const length = (n: SleepBasic) => Date.parse(n.end) - Date.parse(n.start);
