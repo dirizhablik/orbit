@@ -443,7 +443,11 @@ export function meSummary(h: History) {
 
   // Minutes of this week in each switched-off area, at full weight, up to now.
   const offWeekly = weeklyMinutes(
-    h.past.filter((s) => s.busy && !countsTowardDay(s, off)),
+    // Every area off, busy or free: an imported "Sleep" is often marked free. Tasks always count.
+    h.past.filter((s) => {
+      const ids = [s.lifeAreaId, s.alsoLifeAreaId].filter((id) => id !== null);
+      return !s.task && ids.length > 0 && ids.every((id) => off.has(id));
+    }),
     h.weeks.slice(-1),
     h.now,
   )[0]!;

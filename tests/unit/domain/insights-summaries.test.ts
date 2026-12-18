@@ -465,4 +465,26 @@ describe("areas that don't count", () => {
     expect(me.bars).toEqual([]);
     expect(me.goals[0]!.squares.at(-1)).toBe(true);
   });
+  it("lists a free off-area event, but not one that also has a counting area", () => {
+    const free = { ...span("2026-12-07", "Sleep", SLEEP, 3360), busy: false };
+    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaId: GYM };
+    expect(meSummary(history({ past: [free, shared], areas })).notCounted).toEqual([
+      { name: "Sleep", minutes: 3360 },
+    ]);
+  });
+  it("keeps off-area spans out of the patterns, so late nights there are no late pattern", () => {
+    const night = (date: string) => ({
+      ...span(date, "Party", SLEEP, 180),
+      start: at(`${date}T22:00:00.000Z`),
+      end: at(`${date}T23:59:00.000Z`),
+    });
+    const gate = span(WEEKS[0]!.start, "Gate", GYM, 30); // enough history for patterns
+    const past = [gate, night("2026-12-07"), night("2026-12-08"), night("2026-12-09")];
+    const patterns = (a: LifeArea[]) =>
+      meSummary(history({ past, areas: a, routine: { ...DEFAULT_ROUTINE, bed: 1380 } })).patterns;
+    expect(patterns([area(GYM, "Gym", 0), area(SLEEP, "Sleep", 1)]).map((p) => p.id)).toContain(
+      "late",
+    );
+    expect(patterns(areas).map((p) => p.id)).not.toContain("late");
+  });
 });
