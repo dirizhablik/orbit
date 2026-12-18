@@ -471,6 +471,16 @@ describe("planBasics: sleep", () => {
     expect(meal(basics, "dinner")).toMatchObject({ missing: true });
   });
 
+  it("keeps dinner out of an early-start night's wind-down", () => {
+    const lecture = item("Class", "06:00", "07:00", { date: tomorrow });
+    const basics = plan({
+      nearby: [lecture],
+      routine: { meals: { ...DEFAULT_ROUTINE.meals, dinner: 1260 } },
+    });
+    expect(wind(basics)).toMatchObject({ start: at("21:00"), end: at("22:00") });
+    expect(placed(basics, "dinner").start).toBe(at("20:30"));
+  });
+
   it("drops a night the calendar's Sleep event covers, and its wind-down", () => {
     const sleep = item("Sleep", "23:00", "07:00", { endDate: tomorrow });
     const basics = plan({ items: [sleep] });

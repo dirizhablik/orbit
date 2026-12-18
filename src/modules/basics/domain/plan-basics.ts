@@ -189,7 +189,7 @@ export function planBasics(input: {
     (n) => Date.parse(n.start) < dayEnd && Date.parse(n.end) > dayStart,
   );
   // Wind-down: the hour before each placed bed, on this day (bed 00:00 winds down tonight).
-  const winds = placedNights.flatMap((n): Basic[] => {
+  const winds = placedNights.flatMap((n): Extract<Basic, { kind: "wind" }>[] => {
     const bed = Date.parse(n.start);
     const [from, to] = [Math.max(bed - WIND_MINUTES * MINUTE_MS, dayStart), Math.min(bed, dayEnd)];
     return from < to
@@ -207,7 +207,7 @@ export function planBasics(input: {
   // Meals: pinned ones first, then each nearest its usual time in what's left.
   const busy = [
     ...items,
-    ...[...walks, ...nights].map((b) => ({
+    ...[...walks, ...nights, ...winds].map((b) => ({
       from: wallOf(Date.parse(b.start)),
       to: wallOf(Date.parse(b.end)),
     })),
