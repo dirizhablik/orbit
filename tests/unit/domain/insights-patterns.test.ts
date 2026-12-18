@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ROUTINE, type BasicOverride } from "@/modules/basics/domain";
+import { DEFAULT_ROUTINE, type BasicOverride, type SleepBasic } from "@/modules/basics/domain";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
 import {
   historyWeeks,
@@ -10,13 +10,14 @@ import {
   type Span,
 } from "@/modules/insights/domain";
 import type { Person } from "@/modules/life-areas/domain";
-import type {
-  Instant,
-  LifeAreaId,
-  LocalDate,
-  PersonId,
-  TaskId,
-  TimeZoneId,
+import {
+  canonicalInstant,
+  type Instant,
+  type LifeAreaId,
+  type LocalDate,
+  type PersonId,
+  type TaskId,
+  type TimeZoneId,
 } from "@/modules/shared/domain";
 import type { Task } from "@/modules/tasks/domain";
 
@@ -88,6 +89,7 @@ const base: PatternInput = {
   people: [],
   routine: DEFAULT_ROUTINE,
   overrides: [],
+  nights: [],
   log: [],
 };
 
@@ -340,48 +342,60 @@ describe("person", () => {
 });
 
 describe("late", () => {
-  const routine = { ...DEFAULT_ROUTINE, bed: 1380 }; // 23:00
-  const ny = (date: string, start: number, minutes: number) =>
-    event(d(date), start, minutes, ALPHA, "Zebra meeting", NEW_YORK);
-  it("counts nights past bedtime in the last 4 weeks, by wall time in the zone", () => {
-    const spans = [
-      ...GATE,
-      ...ny("2026-11-20", 1320, 150), // until 00:30
-      ...ny("2026-11-20", 1380, 30), // same night, counts once
-      ...ny("2026-12-03", 1350, 180), // Thursday until 01:30
-      ...ny("2026-11-05", 1320, 240), // more than 4 weeks ago
-      ...ny("2026-12-01", 1320, 60), // ends at 23:00 exactly
-    ];
-    expect(find(run({ zone: NEW_YORK, routine, spans }), "late")).toEqual({
+  const night = (date: string, hours: number, zone: TimeZoneId = NEW_YORK): SleepBasic => {
+    const start = wallTimeToInstant(d(date), 1380, zone); // bed 23:00
+    return {
+      kind: "sleep",
+      key: `${d(date)}:sleep`,
+      night: d(date),
+      start,
+      end: canonicalInstant(Date.parse(start) + hours * 3_600_000),
+      usual: { bed: 1380, wake: 1860 },
+      moved: false,
+      short: true,
+      pinned: false,
+      past: true,
+      after: "Secret party",
+      before: "Secret class",
+    };
+  };
+  const four = [
+    night("2026-11-20", 5),
+    night("2026-11-27", 5.5),
+    night("2026-12-03", 4.5),
+    night("2026-12-05", 3.5),
+  ];
+  it("counts past nights planned under 6h in the last 4 weeks", () => {
+    expect(find(run({ zone: NEW_YORK, nights: four }), "late")).toEqual({
       id: "late",
-      text: "2 nights in the last 4 weeks ran past your bedtime.",
-      evidence: "Latest: Thursday, until 1:30am.",
+      text: "4 nights in the last 4 weeks were planned under 6h of sleep.",
+      evidence: "Shortest: Saturday, about 3.5h.",
       source: "From your calendar and routine",
-      strength: 2 / 28,
+      strength: 4 / 28,
     });
   });
-  it("reads the end on the wall clock across the fall-back night", () => {
-    // 2026-11-01 has 25 hours in New York: 22:00 → 02:30 wall time is 5.5 real hours.
-    const today = d("2026-11-05");
-    const spans = [...GATE, ...ny("2026-10-31", 1320, 270), ...ny("2026-11-03", 1380, 60)];
-    const patterns = run({
-      zone: NEW_YORK,
-      routine,
-      spans,
-      today,
-      now: "2026-11-05T18:00:00.000Z" as Instant,
-      weeks: historyWeeks(today, "monday"),
-    });
-    expect(find(patterns, "late")?.evidence).toBe("Latest: Saturday, until 2:30am.");
+  it("uses the target minus 2h when the target is under 8h", () => {
+    const routine = { ...DEFAULT_ROUTINE, bed: 1380, up: 1380 + 360 - 1440 }; // 6h target
+    const nights = [night("2026-11-20", 3.5), night("2026-12-03", 3.9), night("2026-12-05", 4.5)];
+    expect(find(run({ zone: NEW_YORK, routine, nights }), "late")?.text).toBe(
+      "2 nights in the last 4 weeks were planned under 4h of sleep.",
+    );
+  });
+  it("skips nights older than 4 weeks, unfinished ones, and long ones", () => {
+    const nights = [
+      night("2026-11-05", 4), // more than 4 weeks ago
+      night("2026-12-10", 4), // tonight, not slept yet
+      night("2026-12-03", 7),
+      night("2026-12-05", 4),
+    ];
+    expect(find(run({ zone: NEW_YORK, nights }), "late")).toBeUndefined();
   });
   it("needs 2 nights", () => {
-    const spans = [...GATE, ...ny("2026-12-03", 1350, 180), ...ny("2026-12-01", 1320, 60)];
-    expect(find(run({ zone: NEW_YORK, routine, spans }), "late")).toBeUndefined();
+    expect(find(run({ zone: NEW_YORK, nights: four.slice(0, 1) }), "late")).toBeUndefined();
   });
-  it("uses the routine's after-midnight bedtime", () => {
-    const spans = [...GATE, ...ny("2026-11-20", 1320, 150), ...ny("2026-12-03", 1350, 180)];
-    const lateBed = { ...DEFAULT_ROUTINE, bed: 60 }; // 01:00
-    expect(find(run({ zone: NEW_YORK, routine: lateBed, spans }), "late")).toBeUndefined();
+  it("is silent without nights, as when a Sleep event in an off area owns every night", () => {
+    const spans = [...GATE, ...event(d("2026-12-03"), 1380, 480, ALPHA, "Sleep", NEW_YORK)];
+    expect(find(run({ zone: NEW_YORK, spans, nights: [] }), "late")).toBeUndefined();
   });
 });
 

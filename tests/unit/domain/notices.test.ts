@@ -7,7 +7,7 @@ import {
   type Routine,
 } from "@/modules/basics/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
-import { wallTimeToInstant } from "@/modules/events/domain";
+import { addDays, wallTimeToInstant } from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
 import { noticesFor } from "@/modules/notices/domain";
 import {
@@ -360,5 +360,143 @@ describe("noticesFor: filtering", () => {
     const ids = run(items, { routine: bed0 }).map((n) => n.id);
     expect(ids.length).toBeGreaterThan(1);
     expect(ids.some((id) => /Prep|Study|Rehearsal/.test(id))).toBe(false);
+  });
+});
+
+describe("noticesFor: sleep", () => {
+  const THU = "2026-03-05" as LocalDate; // a Thursday
+  const WED = "2026-03-04" as LocalDate;
+  // Bed 24:00, up 8:00 (the default): a night is Thursday's when it starts on Thursday's date.
+  const party = (over: Partial<CalendarItem> = {}) =>
+    item("Party", "21:00", "02:30", {
+      key: "event:party",
+      timing: {
+        kind: "timed",
+        start: at("21:00", THU),
+        end: at("02:30", "2026-03-06" as LocalDate),
+      },
+      ...over,
+    });
+  const clazz = item("Class", "08:00", "09:00", {
+    key: "event:class",
+    timing: {
+      kind: "timed",
+      start: at("08:00", "2026-03-06" as LocalDate),
+      end: at("09:00", "2026-03-06" as LocalDate),
+    },
+  });
+
+  function sleepNotices(
+    items: CalendarItem[],
+    over: {
+      date?: LocalDate;
+      now: Instant;
+      routine?: Partial<Routine>;
+      sleepOverrides?: { night: LocalDate; bed: number; wake: number }[];
+      dismissed?: string[];
+    },
+  ) {
+    const date = over.date ?? THU;
+    const routine = { ...DEFAULT_ROUTINE, ...over.routine };
+    const plan = (d: LocalDate) =>
+      planBasics({
+        date: d,
+        zone,
+        items,
+        routine,
+        places: [],
+        walks: [],
+        overrides: [],
+        nearby: items,
+        sleepOverrides: (over.sleepOverrides ?? []) as never,
+        now: over.now,
+      });
+    return noticesFor({
+      date,
+      zone,
+      now: over.now,
+      items,
+      basics: plan(date),
+      ahead: [...plan(addDays(date, 1)), ...plan(addDays(date, 2))],
+      routine,
+      places: [],
+      areas,
+      dismissed: over.dismissed ?? [],
+      clock,
+    }).filter((n) => n.id.startsWith("sleep-"));
+  }
+
+  it("warns on the day about a short night, naming what pushes and pulls it", () => {
+    const [n] = sleepNotices([party(), clazz], { now: at("10:00", THU) });
+    expect(n).toMatchObject({
+      id: "sleep-short:2026-03-05",
+      title: "Thursday night: about 5h 30m of sleep.",
+      body: "Party ends at 2:30am and Class starts at 8am.",
+      fix: null,
+    });
+  });
+
+  it("warns the evening before, from 6pm, and not earlier", () => {
+    const evening = sleepNotices([party(), clazz], { date: WED, now: at("18:00", WED) });
+    expect(evening.map((x) => x.id)).toEqual(["sleep-short:2026-03-05"]);
+    expect(sleepNotices([party(), clazz], { date: WED, now: at("17:59", WED) })).toEqual([]);
+  });
+
+  it("drops the clause for a missing name", () => {
+    const fri = "2026-03-06" as LocalDate;
+    const dawn = item("Flight", "04:00", "06:00", {
+      key: "event:flight",
+      timing: { kind: "timed", start: at("04:00", fri), end: at("06:00", fri) },
+    });
+    const [n] = sleepNotices([dawn], { now: at("10:00", THU) });
+    expect(n).toMatchObject({
+      title: "Thursday night: about 6h of sleep.",
+      body: "Flight starts at 4am.",
+    });
+  });
+
+  it("says nothing about a night that is not short, or already over", () => {
+    expect(sleepNotices([], { now: at("10:00", THU) })).toEqual([]);
+    expect(sleepNotices([party(), clazz], { now: at("09:00", "2026-03-06" as LocalDate) })).toEqual(
+      [],
+    );
+  });
+
+  it("shows the early start when bed moves 45+ minutes earlier", () => {
+    const early = item("Lab", "06:00", "07:00", {
+      key: "event:lab",
+      timing: {
+        kind: "timed",
+        start: at("06:00", "2026-03-06" as LocalDate),
+        end: at("07:00", "2026-03-06" as LocalDate),
+      },
+    });
+    const ids = sleepNotices([early], { now: at("10:00", THU) });
+    expect(ids.find((n) => n.id === "sleep-early:2026-03-05")).toMatchObject({
+      title: "Early start Friday: aim for bed at 10pm.",
+    });
+  });
+
+  it("skips pinned nights and dismissed ids", () => {
+    const pinned = [{ night: THU, bed: 1500, wake: 1890 }];
+    expect(
+      sleepNotices([party(), clazz], { now: at("10:00", THU), sleepOverrides: pinned }),
+    ).toEqual([]);
+    expect(
+      sleepNotices([party(), clazz], {
+        now: at("10:00", THU),
+        dismissed: ["sleep-short:2026-03-05"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not call the spring-forward night short for losing an hour", () => {
+    const sat = "2026-03-07" as LocalDate;
+    expect(sleepNotices([], { date: sat, now: at("10:00", sat) })).toEqual([]);
+  });
+
+  it("never puts a title in an id", () => {
+    const ids = sleepNotices([party(), clazz], { now: at("10:00", THU) }).map((n) => n.id);
+    expect(ids.some((id) => /Party|Class/.test(id))).toBe(false);
   });
 });

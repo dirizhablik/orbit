@@ -1,11 +1,19 @@
 import type { Basic, Place, Routine } from "@/modules/basics/domain";
-import { heavyAfterMinute, mealWindow, type RoutineSuggestion } from "@/modules/basics/domain";
+import {
+  heavyAfterMinute,
+  mealWindow,
+  sleptText,
+  type RoutineSuggestion,
+  type SleepBasic,
+} from "@/modules/basics/domain";
 import { addDays, minuteOfDay, wallTimeToInstant } from "@/modules/events/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
 import {
   localDateAt,
   localMidnightInstant,
+  utcMs,
+  zoneOffsetMs,
   type Instant,
   type LifeAreaId,
   type LocalDate,
@@ -33,6 +41,8 @@ const GRID = 15;
 const LONG_ITEM = 90;
 const MAX_EARLIER = 30;
 const WALK_LOOKAHEAD_MS = 60 * 60_000;
+const SLEEP_WARN_FROM = 18 * 60;
+const EARLY_BED = 45;
 const HEAVY_KINDS = new Set(["academics", "career", "projects"]);
 
 type Meal = Extract<Basic, { kind: "meal"; start: Instant }>;
@@ -48,6 +58,11 @@ export function noticesFor(input: {
   now: Instant;
   items: readonly CalendarItem[];
   basics: readonly Basic[];
+  /**
+   * The next two days' basics. A night placed after midnight shows only on the day it ends, so
+   * tonight's night, and tomorrow's from 6pm, are read from here too.
+   */
+  ahead?: readonly Basic[];
   routine: Routine;
   places: readonly Place[];
   areas: readonly LifeArea[];
@@ -227,7 +242,54 @@ export function noticesFor(input: {
     });
   }
 
-  if (date === localDateAt(nowMs, zone)) {
+  // Sleep: tonight's night all day, and tomorrow's from 6pm. Titles stay in the text, never an id.
+  const isToday = date === localDateAt(nowMs, zone);
+  const sleeps = new Map<string, SleepBasic>();
+  for (const b of [...input.basics, ...(input.ahead ?? [])]) {
+    if (b.kind === "sleep") sleeps.set(b.key, b);
+  }
+  const nights = [...sleeps.values()].filter(
+    (n) =>
+      n.night === date || (isToday && nowMin >= SLEEP_WARN_FROM && n.night === addDays(date, 1)),
+  );
+  for (const night of nights) {
+    if (night.pinned || Date.parse(night.end) <= nowMs) continue;
+    const weekday = (d: LocalDate) =>
+      new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" }).format(Date.parse(d));
+    if (night.short) {
+      out.push({
+        id: `sleep-short:${night.night}`,
+        title: `${weekday(night.night)} night: ${sleptText(night)} of sleep.`,
+        body: [
+          night.after && `${night.after} ends at ${clock(night.start)}`,
+          night.before && `${night.before} starts at ${clock(night.end)}`,
+        ]
+          .filter(Boolean)
+          .join(" and ")
+          .replace(/(.+)/, "$1."),
+        fix: null,
+        areaId: null,
+      });
+    }
+    // Wall-clock minutes after the night date's midnight, so a DST night is not "earlier".
+    const bed = Math.floor(
+      (Date.parse(night.start) +
+        zoneOffsetMs(Date.parse(night.start), zone) -
+        utcMs(...(night.night.split("-").map(Number) as [number, number, number]), 0, 0, 0)) /
+        60_000,
+    );
+    if (night.usual.bed - bed >= EARLY_BED) {
+      out.push({
+        id: `sleep-early:${night.night}`,
+        title: `Early start ${weekday(addDays(night.night, 1))}: aim for bed at ${clock(night.start)}.`,
+        body: "",
+        fix: null,
+        areaId: null,
+      });
+    }
+  }
+
+  if (isToday) {
     for (const s of input.routineSuggestions ?? []) {
       out.push({
         id: s.id,

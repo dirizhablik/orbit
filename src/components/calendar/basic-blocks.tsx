@@ -1,7 +1,7 @@
 "use client";
 
 import { type PointerEvent, useState, useSyncExternalStore } from "react";
-import type { Basic, SleepBasic } from "@/modules/basics/domain";
+import { sleptText, type Basic, type SleepBasic } from "@/modules/basics/domain";
 import { minuteOfDay } from "@/modules/events/domain";
 import {
   localDateAt,
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/editor/editor-provider";
 import { minuteAtY, movedStart } from "./drag-geometry";
 import type { DragStore } from "./drag-ghost";
-import { clockOfMinute, formatClock, formatDuration, type TimeFormat } from "./format";
+import { clockOfMinute, formatClock, type TimeFormat } from "./format";
 import { MealCard } from "./meal-card";
 import { SleepCard } from "./sleep-card";
 import type { Point, useDragGesture } from "./use-drag-gesture";
@@ -40,9 +40,8 @@ export function sleepTimes(sleep: SleepBasic, zone: TimeZoneId): { bed: number; 
  * extra hour; to the half hour) or "Sleep · after Party" (moved).
  */
 function sleepLabel(sleep: SleepBasic): string {
-  const length = (Date.parse(sleep.end) - Date.parse(sleep.start)) / 60_000;
   const why = sleep.short
-    ? `about ${formatDuration(Math.round(length / 30) * 30)}`
+    ? sleptText(sleep)
     : sleep.moved && (sleep.after ?? sleep.before)
       ? sleep.after
         ? `after ${sleep.after}`

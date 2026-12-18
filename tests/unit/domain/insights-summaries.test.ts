@@ -155,6 +155,7 @@ function history(over: Partial<History> = {}): History {
     open: [],
     routine: DEFAULT_ROUTINE,
     overrides: [],
+    sleepOverrides: [],
     log: [],
     hidden: new Set(),
     busy: [],
@@ -490,19 +491,28 @@ describe("areas that don't count", () => {
       { name: "Sleep", minutes: 3360 },
     ]);
   });
-  it("keeps off-area spans out of the patterns, so late nights there are no late pattern", () => {
-    const night = (date: string) => ({
-      ...span(date, "Party", SLEEP, 180),
-      start: at(`${date}T22:00:00.000Z`),
-      end: at(`${date}T23:59:00.000Z`),
+  it("reads the late pattern off the placed nights; a Sleep event over a night takes it over", () => {
+    const timed = (start: string, end: string, title: string) => ({
+      ...item(start, title, SLEEP),
+      timing: { kind: "timed" as const, start: at(start), end: at(end) },
     });
+    const dates = ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+    // Class at 7:30 every day; the event runs from the evening of each listed date into the next morning.
+    const build = (title: string, from: string, to: string) =>
+      Array.from({ length: 8 }, (_, i) => addDays(d("2026-12-02"), i)).map((date) =>
+        day(date, [
+          timed(`${date}T07:30:00.000Z`, `${date}T09:00:00.000Z`, "Class"),
+          ...(dates.includes(date)
+            ? [timed(`${date}T${from}:00.000Z`, `${addDays(date, 1)}T${to}:00.000Z`, title)]
+            : []),
+        ]),
+      );
     const gate = span(WEEKS[0]!.start, "Gate", GYM, 30); // enough history for patterns
-    const past = [gate, night("2026-12-07"), night("2026-12-08"), night("2026-12-09")];
-    const patterns = (a: LifeArea[]) =>
-      meSummary(history({ past, areas: a, routine: { ...DEFAULT_ROUTINE, bed: 1380 } })).patterns;
-    expect(patterns([area(GYM, "Gym", 0), area(SLEEP, "Sleep", 1)]).map((p) => p.id)).toContain(
-      "late",
-    );
-    expect(patterns(areas).map((p) => p.id)).not.toContain("late");
+    const ids = (days: CalendarDay[]) =>
+      meSummary(history({ past: [gate], days, areas: [area(GYM, "Gym", 0)] })).patterns.map(
+        (p) => p.id,
+      );
+    expect(ids(build("Party", "21:00", "02:00"))).toContain("late");
+    expect(ids(build("Sleep", "22:00", "06:00"))).not.toContain("late");
   });
 });

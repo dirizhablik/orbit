@@ -38,7 +38,7 @@ import { FromOrbit, type NoticeActions } from "./from-orbit";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
-import { basicsStart, useBasics } from "./use-basics";
+import { basicsStart, useBasics, useWeekBasics } from "./use-basics";
 import { WindowNotes } from "./window-notes";
 
 /**
@@ -52,6 +52,7 @@ export function TodayView({
   day: serverDay,
   prevDay: serverPrev,
   nextDay: serverNext,
+  dayAfterNext,
   dueDays: serverDueDays,
   showDue,
   tasks,
@@ -73,6 +74,8 @@ export function TodayView({
   prevDay?: CalendarDay;
   /** The day after: a move past midnight can overlap its events (and tonight's sleep its morning). */
   nextDay?: CalendarDay;
+  /** Two days on: the night that starts tomorrow can end in its morning (the sleep notices). */
+  dayAfterNext?: CalendarDay;
   /** The days whose Due items the list shows. */
   dueDays: readonly CalendarDay[];
   showDue: boolean;
@@ -116,6 +119,11 @@ export function TodayView({
   const nowAt = canonicalInstant(now);
   // Planned from the day as drawn (pending saves included), so they move as the student edits.
   const basics = useBasics(day, basicsContext, zone, nowAt, { prev: prevDay, next: nextDay });
+  // The two days after: a night placed after midnight shows only on the day it ends.
+  const afterNext = dayAfterNext ?? { date: addDays(date, 2), allDay: [], timed: [], due: [] };
+  const ahead = useWeekBasics([day, nextDay ?? afterNext, afterNext], basicsContext, zone, nowAt)
+    .slice(1)
+    .flat();
   const routine = basicsContext?.routine ?? DEFAULT_ROUTINE;
   // From the last hour of last night's sleep (or an earlier breakfast); without basics, the wake time.
   const wake = basics.length > 0 ? basicsStart(basics, date, zone) : routine.up;
@@ -173,6 +181,7 @@ export function TodayView({
                 timeFormat={timeFormat}
                 items={day.timed}
                 basics={basics}
+                ahead={ahead}
                 context={basicsContext}
                 areas={areas}
                 dismissed={notices.dismissed}

@@ -1,5 +1,10 @@
-import { bedMinute, type BasicOverride, type Routine } from "@/modules/basics/domain";
-import { addDays, minuteOfDay } from "@/modules/events/domain";
+import {
+  sleepTarget,
+  type BasicOverride,
+  type Routine,
+  type SleepBasic,
+} from "@/modules/basics/domain";
+import { addDays } from "@/modules/events/domain";
 import type { Person } from "@/modules/life-areas/domain/person";
 import {
   localDateAt,
@@ -50,6 +55,8 @@ export type PatternInput = {
   people: readonly Person[];
   routine: Routine;
   overrides: readonly BasicOverride[];
+  /** Placed nights; only past ones from the last 4 weeks are read. */
+  nights: readonly SleepBasic[];
   log: readonly LogEntry[];
 };
 
@@ -88,13 +95,6 @@ function mostCommon<T>(values: readonly T[]): [T, number] | null {
   for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
   const sorted = [...counts].sort((a, b) => b[1] - a[1]);
   return sorted[0] && sorted[0][1] !== sorted[1]?.[1] ? sorted[0] : null;
-}
-
-/** "1:30am", "11pm": minutes after a midnight, on the 12-hour clock. */
-function clock(minute: number): string {
-  const h = Math.floor(minute / 60) % 24;
-  const m = minute % 60;
-  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
 }
 
 /** Index into `weeks` of the earliest week with a span or a check-off; null under 2 full weeks of it. */
@@ -256,34 +256,26 @@ function person(c: Context, p: Person): Pattern | null {
   };
 }
 
+/** Nights planned under 6h of sleep (the target minus 2h when that is less), in the last 4 weeks. */
 function late(c: Context): Pattern | null {
-  // Each event: its first day and its last piece (pieces of one event share `key`).
-  const events = new Map<string, { date: LocalDate; last: Span }>();
-  for (const s of c.spans) {
-    const e = events.get(s.key);
-    if (!e) events.set(s.key, { date: s.date, last: s });
-    else {
-      if (s.date < e.date) e.date = s.date;
-      if (s.end > e.last.end) e.last = s;
-    }
-  }
   const from = addDays(c.today, -27);
-  const bed = bedMinute(c.routine);
+  const under = Math.min(360, sleepTarget(c.routine) - 120);
   const now = Date.parse(c.now);
-  const nights = new Map<LocalDate, number>(); // start date → latest end, in minutes after its midnight
-  for (const { date, last } of events.values()) {
-    if (date < from || Date.parse(last.end) > now) continue;
-    const end = daysBetween(date, last.date) * 1440 + minuteOfDay(last.end, last.date, c.zone);
-    if (end > bed && end > (nights.get(date) ?? 0)) nights.set(date, end);
-  }
-  if (nights.size < 2) return null;
-  const [date, end] = [...nights].reduce((a, b) => (b[1] > a[1] ? b : a));
+  const short = c.nights.filter(
+    (n) =>
+      n.night >= from &&
+      Date.parse(n.end) <= now &&
+      (Date.parse(n.end) - Date.parse(n.start)) / 60_000 < under,
+  );
+  if (short.length < 2) return null;
+  const length = (n: SleepBasic) => Date.parse(n.end) - Date.parse(n.start);
+  const worst = short.reduce((a, b) => (length(b) < length(a) ? b : a));
   return {
     id: "late",
-    text: `${nights.size} nights in the last 4 weeks ran past your bedtime.`,
-    evidence: `Latest: ${WEEKDAYS[weekdayOf(date)]}, until ${clock(end)}.`,
+    text: `${short.length} nights in the last 4 weeks were planned under ${hoursText(under)} of sleep.`,
+    evidence: `Shortest: ${WEEKDAYS[weekdayOf(worst.night)]}, about ${hoursText(length(worst) / 60_000)}.`,
     source: "From your calendar and routine",
-    strength: nights.size / 28, // share of the last 28 nights
+    strength: short.length / 28, // share of the last 28 nights
   };
 }
 

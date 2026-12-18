@@ -62,7 +62,7 @@ export default async function TodayPage({
   const [view, tasks, basics, dismissed, routineSuggestions] = await Promise.all([
     loadCalendar({ from: addDays(date, -DUE_DAYS), to: addDays(date, DUE_DAYS + 1) }, now),
     loadTaskList(now),
-    loadBasicsContext({ from: date, to: addDays(date, 1) }),
+    loadBasicsContext({ from: date, to: addDays(date, 3) }),
     // Past days have no notices: no read.
     date < today ? ([] as string[]) : loadDismissedNotices(date),
     date === today ? loadRoutineSuggestions() : [],
@@ -80,6 +80,7 @@ export default async function TodayPage({
       day={day}
       prevDay={dayOf(addDays(date, -1))}
       nextDay={dayOf(addDays(date, 1))}
+      dayAfterNext={dayOf(addDays(date, 2))}
       dueDays={view.days}
       showDue={view.canvasConnected || dueItems.length > 0}
       tasks={tasks}

@@ -1,4 +1,11 @@
-import type { BasicOverride, OffRanges, Routine } from "@/modules/basics/domain";
+import {
+  basicsOfDay,
+  type BasicOverride,
+  type OffRanges,
+  type Routine,
+  type SleepBasic,
+  type SleepOverride,
+} from "@/modules/basics/domain";
 import {
   addDays,
   countsTowardDay,
@@ -45,6 +52,29 @@ import { trackSuggestion } from "./track";
 
 const DAY_MS = 86_400_000;
 
+/** Each night of the last 4 weeks, placed as the calendar and the user's changes had it. */
+function pastNights(h: History): SleepBasic[] {
+  const from = addDays(h.today, -27);
+  const ctx = {
+    routine: h.routine,
+    places: [],
+    walks: [],
+    overrides: [],
+    sleepOverrides: h.sleepOverrides,
+  };
+  const byDate = new Map(h.days.map((d) => [d.date, d]));
+  // A night placed after midnight shows only on the next day, so read every day and keep each once.
+  const nights = new Map<string, SleepBasic>();
+  for (const day of h.days) {
+    const basics = basicsOfDay(day, ctx, h.zone, h.now, {
+      prev: byDate.get(addDays(day.date, -1)),
+      next: byDate.get(addDays(day.date, 1)),
+    });
+    for (const b of basics) if (b.kind === "sleep") nights.set(b.key, b);
+  }
+  return [...nights.values()].filter((n) => n.night >= from && n.night < h.today);
+}
+
 /** Everything Areas, Slipping and Me read, loaded once per page view. */
 export type History = {
   zone: TimeZoneId;
@@ -69,6 +99,8 @@ export type History = {
   open: Task[];
   routine: Routine;
   overrides: BasicOverride[];
+  /** Sleep nights the user set, from the window start (one day earlier for the first morning). */
+  sleepOverrides: SleepOverride[];
   log: LogEntry[];
   hidden: Set<string>;
   /** What a slot must not land on: busy events, meals and walks. */
@@ -468,6 +500,7 @@ export function meSummary(h: History) {
     people,
     routine: h.routine,
     overrides: h.overrides,
+    nights: pastNights(h),
     log: h.log,
   };
   return {

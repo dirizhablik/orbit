@@ -48,20 +48,33 @@ export async function loadHistory(
   const today = localDateAt(nowMs, zone) as LocalDate;
   const weeks = historyWeeks(today, weekStartsOn);
   const from = weeks[0]!.start;
-  const [{ days, areas }, ctx, habits, checkoffs, people, checklist, completed, open, log, hidden] =
-    await Promise.all([
-      calendarDays(userId, { from, to: addDays(today, 15) }, now, zone, deps),
-      // From this week's start: its overrides feed the meals pattern; the next 8 days', `busy`.
-      getBasicsContext(actor, { from: weeks.at(-1)!.start, to: addDays(today, 8) }, deps),
-      deps.habits.list(userId),
-      deps.habits.checkoffs(userId, { from, to: today }),
-      deps.people.list(userId),
-      deps.checklist.list(userId),
-      deps.tasks.listCompletedSince(userId, localMidnightInstant(from, zone)),
-      deps.tasks.listOpen(userId),
-      deps.basics.log.listSince(userId, from),
-      deps.hidden.list(userId),
-    ]);
+  const [
+    { days, areas },
+    ctx,
+    sleepOverrides,
+    habits,
+    checkoffs,
+    people,
+    checklist,
+    completed,
+    open,
+    log,
+    hidden,
+  ] = await Promise.all([
+    calendarDays(userId, { from, to: addDays(today, 15) }, now, zone, deps),
+    // From this week's start: its overrides feed the meals pattern; the next 8 days', `busy`.
+    getBasicsContext(actor, { from: weeks.at(-1)!.start, to: addDays(today, 8) }, deps),
+    // The last 4 weeks' nights place as they were (the Me "late" pattern); one day back for the first morning.
+    deps.basics.sleep.list(userId, { from: addDays(today, -28), to: today }),
+    deps.habits.list(userId),
+    deps.habits.checkoffs(userId, { from, to: today }),
+    deps.people.list(userId),
+    deps.checklist.list(userId),
+    deps.tasks.listCompletedSince(userId, localMidnightInstant(from, zone)),
+    deps.tasks.listOpen(userId),
+    deps.basics.log.listSince(userId, from),
+    deps.hidden.list(userId),
+  ]);
 
   const spans = spansOf(days, zone);
   const ahead = days.filter((d) => d.date >= today);
@@ -88,6 +101,7 @@ export async function loadHistory(
     open,
     routine: ctx.routine,
     overrides: ctx.overrides,
+    sleepOverrides,
     // Ask Orbit's rows ("ai", "rules") answer no suggestion.
     log: log.flatMap(({ kind, weekday, outcome }) =>
       outcome === "ai" || outcome === "rules" ? [] : [{ kind, weekday, outcome }],

@@ -1,6 +1,7 @@
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import {
+  formatDuration,
   utcMs,
   zoneOffsetMs,
   type Instant,
@@ -26,6 +27,12 @@ export type SleepBasic = {
   after: string | null;
   before: string | null;
 };
+
+/** "about 5h 30m": the hours really slept (a DST night counts its lost or extra hour), to the half hour. */
+export function sleptText(sleep: Pick<SleepBasic, "start" | "end">): string {
+  const length = (Date.parse(sleep.end) - Date.parse(sleep.start)) / 60_000;
+  return `about ${formatDuration(Math.round(length / 30) * 30)}`;
+}
 
 const DAY_MINUTES = 1440;
 const MINUTE_MS = 60_000;
