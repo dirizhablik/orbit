@@ -3,14 +3,16 @@ import {
   utcMs,
   zoneOffsetMs,
   type Instant,
+  type LifeAreaId,
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import type { CalendarDay, CalendarItem } from "./calendar";
+import { countsTowardDay } from "./counts";
 
-export const HEAVY_MINUTES = 600;
 export const OPEN_MINUTES = 120;
-export const DEFAULT_START_MINUTE = 480; // 08:00
+/** A day is heavy when its counted minutes reach this share of the awake day. */
+const HEAVY_SHARE = 0.6;
 
 const MINUTE = 60_000;
 const DAY_MINUTES = 1440;
@@ -24,9 +26,16 @@ export function minuteOfDay(at: Instant, date: LocalDate, zone: TimeZoneId): num
   return Math.min(DAY_MINUTES, Math.max(0, minutes));
 }
 
-/** 480, or the hour (floor, in minutes) of the earliest timed start before 08:00 across `days`. */
-export function timelineStart(days: readonly CalendarDay[], zone: TimeZoneId): number {
-  let start = DEFAULT_START_MINUTE;
+/**
+ * The hour (floor, in minutes) of the earliest of `wake` (the wall minute the views want shown
+ * first, from the user's sleep) and each day's first timed start across `days`.
+ */
+export function timelineStart(
+  days: readonly CalendarDay[],
+  zone: TimeZoneId,
+  wake: number,
+): number {
+  let start = wake;
   for (const day of days) {
     for (const item of day.timed) {
       if (item.timing.kind !== "timed") continue;
@@ -144,17 +153,29 @@ export interface DayStats {
   open: boolean;
 }
 
+/** What a day's stats are measured against: the areas switched off and the usual awake minutes. */
+export interface DayStatsContext {
+  off: ReadonlySet<LifeAreaId>;
+  awakeMinutes: number;
+}
+
 /**
- * Planned: the union of busy timed minutes in the day. Free: the timeline's real minutes, from
- * wall-clock `start` to midnight, less the planned minutes inside it. Real minutes, so a 23- or
- * 25-hour day is counted as it was lived.
+ * Planned: the union of timed minutes that count toward the day (`countsTowardDay`). Free: the
+ * timeline's real minutes, from wall-clock `start` to midnight, less the planned minutes inside it.
+ * Real minutes, so a 23- or 25-hour day is counted as it was lived. Heavy: planned reaches 60% of
+ * the awake day.
  */
-export function dayStats(day: CalendarDay, zone: TimeZoneId, start: number): DayStats {
+export function dayStats(
+  day: CalendarDay,
+  zone: TimeZoneId,
+  start: number,
+  ctx: DayStatsContext,
+): DayStats {
   const dayStart = Date.parse(localMidnightInstant(day.date, zone));
   const dayEnd = Date.parse(localMidnightInstant(nextDate(day.date), zone));
   const timelineFrom = wallMinuteToMs(dayStart, start, zone);
   const busy = day.timed.flatMap((item) =>
-    item.busy && item.timing.kind === "timed"
+    item.timing.kind === "timed" && countsTowardDay(item, ctx.off)
       ? [[Date.parse(item.timing.start), Date.parse(item.timing.end)] as const]
       : [],
   );
@@ -163,7 +184,7 @@ export function dayStats(day: CalendarDay, zone: TimeZoneId, start: number): Day
   return {
     plannedMinutes: planned,
     freeMinutes: Math.max(0, Math.round((dayEnd - timelineFrom) / MINUTE) - plannedInTimeline),
-    heavy: planned >= HEAVY_MINUTES,
+    heavy: planned >= HEAVY_SHARE * ctx.awakeMinutes,
     open: planned < OPEN_MINUTES,
   };
 }

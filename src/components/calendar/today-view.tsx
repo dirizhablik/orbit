@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import type { BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
+import {
+  DEFAULT_ROUTINE,
+  sleepTarget,
+  type BasicsContext,
+  type RoutineSuggestion,
+} from "@/modules/basics/domain";
 import {
   addDays,
   dayStats,
@@ -111,12 +116,14 @@ export function TodayView({
   const nowAt = canonicalInstant(now);
   // Planned from the day as drawn (pending saves included), so they move as the student edits.
   const basics = useBasics(day, basicsContext, zone, nowAt, { prev: prevDay, next: nextDay });
-  // Breakfast before 8am shows, and the last hour of last night's sleep.
-  const start = Math.min(timelineStart([day], zone), basicsStart(basics, date, zone));
-  const stats = dayStats(day, zone, start);
+  const routine = basicsContext?.routine ?? DEFAULT_ROUTINE;
+  // From the last hour of last night's sleep (or an earlier breakfast); without basics, the wake time.
+  const wake = basics.length > 0 ? basicsStart(basics, date, zone) : routine.up;
+  const start = timelineStart([day], zone, wake);
+  const off = offAreas(areas);
+  const stats = dayStats(day, zone, start, { off, awakeMinutes: 1440 - sleepTarget(routine) });
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
-  const off = offAreas(areas);
   const isToday = date === today;
 
   return (

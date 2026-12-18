@@ -173,6 +173,39 @@ describe("WeekView", () => {
     expect(screen.getByText(/Tuesday is heavy\./)).toBeInTheDocument();
   });
 
+  it("9h 36m is heavy for the default 16h awake day, and a switched-off Sleep event adds nothing", () => {
+    const SLEEP = "00000000-0000-4000-8000-0000000000b1" as LifeAreaId;
+    renderWeek(
+      TODAY,
+      (days) => {
+        days[1]!.timed.push(
+          item({
+            title: "Sleep",
+            lifeAreaId: SLEEP,
+            repeat: "Every day",
+            timing: {
+              kind: "timed",
+              start: "2026-12-08T05:00:00Z" as Instant, // 00:00 to 08:00 New York
+              end: "2026-12-08T13:00:00Z" as Instant,
+            },
+          }),
+          item({
+            title: "Lab shift",
+            timing: {
+              kind: "timed",
+              start: "2026-12-08T13:00:00Z" as Instant,
+              end: "2026-12-08T22:36:00Z" as Instant,
+            },
+          }),
+        );
+      },
+      [],
+      [makeArea({ id: SLEEP, name: "Sleep", counts: false })],
+    );
+    expect(screen.getByText("9h 36m planned")).toHaveClass("text-destructive");
+    expect(screen.getByText(/Tuesday is heavy\./)).toBeInTheDocument();
+  });
+
   it('the top row shows "Missed: …" for an overdue item', () => {
     renderWeek(TODAY, (days) => {
       days[0]!.due.push(

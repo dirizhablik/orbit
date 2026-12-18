@@ -1,3 +1,4 @@
+process.env.TZ = "Asia/Tokyo"; // the server's zone differs from the user's (New York)
 import { describe, expect, it } from "vitest";
 import {
   bigItems,
@@ -12,11 +13,13 @@ import {
   type DayStats,
   type PlacedBlock,
 } from "@/modules/events/domain";
-import { LocalDateSchema } from "@/modules/shared/domain";
+import { LifeAreaIdSchema, LocalDateSchema } from "@/modules/shared/domain";
 import { instant, zone } from "../fixtures";
 
 const ny = zone("America/New_York");
 const date = (value: string) => LocalDateSchema.parse(value);
+/** The default routine's day: no area switched off, 16 awake hours. */
+const DEFAULT_DAY = { off: new Set<never>(), awakeMinutes: 960 };
 
 let n = 0;
 function item(title: string, timing: CalendarItem["timing"], extra: Partial<CalendarItem> = {}) {
@@ -76,16 +79,44 @@ describe("minuteOfDay", () => {
 });
 
 describe("timelineStart", () => {
-  it("is 480 unless an event starts earlier; 6:45am gives 360", () => {
+  const empty = day("2026-11-04");
+  it("the default routine's wake (08:00) starts an empty day at 08:00", () => {
+    expect(timelineStart([empty], ny, 480)).toBe(480);
+    expect(timelineStart([], ny, 480)).toBe(480);
+  });
+
+  it("up at 06:30 starts at 06:00 (the hour, floored)", () => {
+    expect(timelineStart([empty], ny, 390)).toBe(360);
+  });
+
+  it("a night shift's awake morning starts at 00:00", () => {
+    expect(timelineStart([empty], ny, 0)).toBe(0);
+  });
+
+  it("an event at 05:00 starts it at 05:00; one after waking doesn't move it", () => {
     const nine = day("2026-11-04", {
       timed: [timed("Class", "2026-11-04T14:00:00Z", "2026-11-04T15:00:00Z")],
     });
-    const early = day("2026-11-05", {
-      timed: [timed("Run", "2026-11-05T11:45:00Z", "2026-11-05T12:30:00Z")], // 6:45 EST
+    const five = day("2026-11-05", {
+      timed: [timed("Run", "2026-11-05T10:00:00Z", "2026-11-05T11:00:00Z")], // 05:00 EST
     });
-    expect(timelineStart([nine], ny)).toBe(480);
-    expect(timelineStart([nine, early], ny)).toBe(360);
-    expect(timelineStart([], ny)).toBe(480);
+    expect(timelineStart([nine], ny, 480)).toBe(480);
+    expect(timelineStart([nine, five], ny, 480)).toBe(300);
+  });
+
+  it("an event at 05:00 New York time on the spring-forward day still reads 05:00", () => {
+    const five = day("2026-03-08", {
+      timed: [timed("Run", "2026-03-08T09:00:00Z", "2026-03-08T10:00:00Z")], // 05:00 EDT
+    });
+    expect(timelineStart([five], ny, 480)).toBe(300);
+  });
+
+  it("across the year end, a 05:30 start on New Year's Day sets the week's start at 05:00", () => {
+    const eve = day("2026-12-31");
+    const newYear = day("2027-01-01", {
+      timed: [timed("Flight", "2027-01-01T10:30:00Z", "2027-01-01T12:00:00Z")], // 05:30 EST
+    });
+    expect(timelineStart([eve, newYear], ny, 420)).toBe(300);
   });
 });
 
@@ -248,6 +279,7 @@ describe("dayStats", () => {
       }),
       ny,
       480,
+      DEFAULT_DAY,
     );
     expect(stats).toEqual({
       plannedMinutes: 180,
@@ -257,35 +289,68 @@ describe("dayStats", () => {
     });
   });
 
-  it("10h planned is heavy, 1h59m is open, 2h is neither", () => {
-    const span = (end: string) =>
-      dayStats(
-        day("2026-11-04", { timed: [timed("Block", "2026-11-04T13:00:00Z", end)] }), // from 8:00
-        ny,
-        480,
-      );
-    expect(span("2026-11-04T23:00:00Z")).toMatchObject({ plannedMinutes: 600, heavy: true });
-    expect(span("2026-11-04T14:59:00Z")).toMatchObject({ plannedMinutes: 119, open: true });
-    expect(span("2026-11-04T15:00:00Z")).toMatchObject({ heavy: false, open: false });
+  const block = (end: string, extra: Partial<CalendarItem> = {}) =>
+    day("2026-11-04", { timed: [timed("Block", "2026-11-04T13:00:00Z", end, extra)] }); // from 8:00
+
+  it("heavy is 60% of the awake day: 9h 36m of the default 16h is heavy, 9h 30m isn't", () => {
+    const stats = (end: string) => dayStats(block(end), ny, 480, DEFAULT_DAY);
+    expect(stats("2026-11-04T22:36:00Z")).toMatchObject({ plannedMinutes: 576, heavy: true });
+    expect(stats("2026-11-04T22:30:00Z")).toMatchObject({ plannedMinutes: 570, heavy: false });
+  });
+
+  it("a 12h awake day is heavy at 7h 12m, not at 7h 11m", () => {
+    const stats = (end: string) =>
+      dayStats(block(end), ny, 480, { off: new Set(), awakeMinutes: 720 });
+    expect(stats("2026-11-04T20:12:00Z")).toMatchObject({ plannedMinutes: 432, heavy: true });
+    expect(stats("2026-11-04T20:11:00Z")).toMatchObject({ plannedMinutes: 431, heavy: false });
+  });
+
+  it("1h59m is open, 2h is neither", () => {
+    const stats = (end: string) => dayStats(block(end), ny, 480, DEFAULT_DAY);
+    expect(stats("2026-11-04T14:59:00Z")).toMatchObject({ plannedMinutes: 119, open: true });
+    expect(stats("2026-11-04T15:00:00Z")).toMatchObject({ heavy: false, open: false });
+  });
+
+  it("a recurring Sleep event in an off area adds 0 planned minutes and leaves its time free", () => {
+    const sleepArea = LifeAreaIdSchema.parse("6c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f");
+    const restArea = LifeAreaIdSchema.parse("7d2f3e4a-5b6c-4d7e-9f8a-1b2c3d4e5f6a");
+    const sleep = (extra: Partial<CalendarItem> = {}) =>
+      day("2026-11-04", {
+        timed: [
+          timed("Sleep", "2026-11-04T05:00:00Z", "2026-11-04T13:00:00Z", {
+            lifeAreaId: sleepArea,
+            repeat: "Every day",
+            ...extra,
+          }),
+        ],
+      });
+    const ctx = { off: new Set([sleepArea]), awakeMinutes: 960 };
+    expect(dayStats(sleep(), ny, 0, ctx)).toMatchObject({ plannedMinutes: 0, freeMinutes: 1440 });
+    // Also in an area that counts: it counts.
+    expect(dayStats(sleep({ alsoLifeAreaId: restArea }), ny, 0, ctx).plannedMinutes).toBe(480);
   });
 
   it("on the spring-forward day, planned is real minutes and free is 16 real hours from 8am", () => {
     const early = timed("Early shift", "2026-03-08T07:00:00Z", "2026-03-08T09:00:00Z"); // 3–5am EDT
-    const stats = dayStats(day("2026-03-08", { timed: [early] }), ny, 480);
+    const stats = dayStats(day("2026-03-08", { timed: [early] }), ny, 480, DEFAULT_DAY);
     expect(stats.plannedMinutes).toBe(120);
     expect(stats.freeMinutes).toBe(960);
   });
 
   it("an event from Fri 10pm to Sat 1am counts 120 minutes on Friday and 60 on Saturday", () => {
     const late = timed("Show", "2026-11-07T03:00:00Z", "2026-11-07T06:00:00Z");
-    expect(dayStats(day("2026-11-06", { timed: [late] }), ny, 480).plannedMinutes).toBe(120);
-    expect(dayStats(day("2026-11-07", { timed: [late] }), ny, 0).plannedMinutes).toBe(60);
+    expect(
+      dayStats(day("2026-11-06", { timed: [late] }), ny, 480, DEFAULT_DAY).plannedMinutes,
+    ).toBe(120);
+    expect(dayStats(day("2026-11-07", { timed: [late] }), ny, 0, DEFAULT_DAY).plannedMinutes).toBe(
+      60,
+    );
   });
 
   it("on the fall-back day, planned is real minutes and free stays within the timeline", () => {
     // 01:00–02:00 EDT, then 01:00–02:00 EST: two real hours before the timeline starts.
     const night = timed("Night shift", "2026-11-01T05:00:00Z", "2026-11-01T07:00:00Z");
-    const stats = dayStats(day("2026-11-01", { timed: [night] }), ny, 60);
+    const stats = dayStats(day("2026-11-01", { timed: [night] }), ny, 60, DEFAULT_DAY);
     expect(stats.plannedMinutes).toBe(120);
     // The timeline runs from the first 1:00am to midnight: 24 real hours on this 25-hour day.
     expect(stats.freeMinutes).toBe(1440 - 120);

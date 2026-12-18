@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
-import type { BasicsContext } from "@/modules/basics/domain";
+import { DEFAULT_ROUTINE, sleepTarget, type BasicsContext } from "@/modules/basics/domain";
 import {
   addDays,
   dayStats,
@@ -77,17 +77,22 @@ export function WeekView({
     const shown = withNeighbours.map((d) => d.date >= start && d.date < end);
     return [withNeighbours.filter((_, i) => shown[i]), planned.filter((_, i) => shown[i])];
   }, [withNeighbours, planned, start]);
-  // A breakfast before the first hour, or a morning's last hour of sleep, pulls the timeline up.
-  const startMinute = Math.min(
-    timelineStart(days, zone),
-    ...basics.map((b, i) => basicsStart(b, days[i]!.date, zone)),
-  );
-  const stats = days.map((day) => ({ date: day.date, stats: dayStats(day, zone, startMinute) }));
+  const routine = basicsContext?.routine ?? DEFAULT_ROUTINE;
+  // From the earliest morning's last hour of sleep (or breakfast); without basics, the wake time.
+  const wake = basics.some((b) => b.length > 0)
+    ? Math.min(...basics.map((b, i) => basicsStart(b, days[i]!.date, zone)))
+    : routine.up;
+  const startMinute = timelineStart(days, zone, wake);
+  const off = offAreas(areas);
+  const statsCtx = { off, awakeMinutes: 1440 - sleepTarget(routine) };
+  const stats = days.map((day) => ({
+    date: day.date,
+    stats: dayStats(day, zone, startMinute, statsCtx),
+  }));
   const empty = days.every((d) => d.allDay.length + d.timed.length + d.due.length === 0);
   const sentence = empty ? "Nothing planned." : weekSentence(stats);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
-  const off = offAreas(areas);
   const weekHref = (first: LocalDate) => `/week?start=${first}`;
   const showingToday = days.some((d) => d.date === today);
   const dropTarget = useRef<DropTarget>(null);
