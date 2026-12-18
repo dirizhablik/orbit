@@ -1,7 +1,7 @@
 # Stage 7a: your day, sleep, and time that doesn't count
 
-Status: written 2026-12-17; builder-checked; sleep reworked as a planned basic the same day; awaiting
-the developer's approval.
+Status: written 2026-12-17; builder-checked; sleep reworked as a planned basic the same day; built and
+end-to-end tested on branch stage-7a/your-day 2026-12-17; awaiting the developer's approval to merge.
 
 ## Why
 
