@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import { basicsOfDay, type Basic, type BasicsContext } from "@/modules/basics/domain";
+import {
+  basicsOfDay,
+  type Basic,
+  type BasicsContext,
+  type SleepBasic,
+} from "@/modules/basics/domain";
 import { addDays, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import {
   localMidnightInstant,
@@ -76,17 +81,20 @@ export function useWeekBasics(
 }
 
 /**
- * The hour (floor) the timeline must start by for `date`'s basics: the earliest meal, and an hour
- * before waking when the date starts asleep. 1440 when neither applies. Other sleep doesn't count:
- * it would pull the timeline to 00:00 (a night shift's morning is awake).
+ * The hour (floor) the timeline must start by for `date`'s basics (spec §2, R5): an hour before
+ * waking when the date starts asleep, so the night shows; 00:00 when its first minute is awake (a
+ * night shift, a bed after midnight); the earliest meal if sooner. 1440 with no basics.
  */
 export function basicsStart(basics: readonly Basic[], date: LocalDate, zone: TimeZoneId): number {
+  if (basics.length === 0) return 1440;
   const midnight = Date.parse(localMidnightInstant(date, zone));
-  const minutes = basics.flatMap((b) => {
-    if (b.kind === "meal" && "start" in b) return [minuteOfDay(b.start, date, zone)];
-    if (b.kind === "sleep" && Date.parse(b.start) <= midnight && Date.parse(b.end) > midnight)
-      return [Math.max(0, minuteOfDay(b.end, date, zone) - 60)];
-    return [];
-  });
-  return Math.floor(Math.min(1440, ...minutes) / 60) * 60;
+  const asleep = basics.find(
+    (b): b is SleepBasic =>
+      b.kind === "sleep" && Date.parse(b.start) <= midnight && Date.parse(b.end) > midnight,
+  );
+  const wake = asleep ? Math.max(0, minuteOfDay(asleep.end, date, zone) - 60) : 0;
+  const meals = basics.flatMap((b) =>
+    b.kind === "meal" && "start" in b ? [minuteOfDay(b.start, date, zone)] : [],
+  );
+  return Math.floor(Math.min(wake, ...meals) / 60) * 60;
 }

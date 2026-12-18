@@ -35,9 +35,12 @@ export function sleepTimes(sleep: SleepBasic, zone: TimeZoneId): { bed: number; 
   return { bed: wall(sleep.start), wake: wall(sleep.end) };
 }
 
-/** "Sleep", "Sleep · about 5h 30m" (short, to the half hour) or "Sleep · after Party" (moved). */
-function sleepLabel(sleep: SleepBasic, { bed, wake }: { bed: number; wake: number }): string {
-  const length = (wake - bed + 1440) % 1440;
+/**
+ * "Sleep", "Sleep · about 5h 30m" (short: the hours really slept, so a DST night counts its lost or
+ * extra hour; to the half hour) or "Sleep · after Party" (moved).
+ */
+function sleepLabel(sleep: SleepBasic): string {
+  const length = (Date.parse(sleep.end) - Date.parse(sleep.start)) / 60_000;
   const why = sleep.short
     ? `about ${formatDuration(Math.round(length / 30) * 30)}`
     : sleep.moved && (sleep.after ?? sleep.before)
@@ -123,7 +126,7 @@ export function BasicBlocks({
           ];
           if (z <= a) return null; // before the timeline's start: not drawn
           const times = sleepTimes(b, zone);
-          const label = sleepLabel(b, times);
+          const label = sleepLabel(b);
           const night = `${clock(times.bed)} to ${clock(times.wake)}`;
           return (
             <SleepBlock

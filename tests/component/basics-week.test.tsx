@@ -95,16 +95,20 @@ function fakeActions() {
 }
 
 /** The week from MONDAY; `around` adds the day either side, as the Week page loads them. */
-function renderWeek(on: Partial<Record<LocalDate, CalendarItem[]>> = {}, around = false) {
+function renderWeek(
+  on: Partial<Record<LocalDate, CalendarItem[]>> = {},
+  around = false,
+  start = MONDAY,
+) {
   const actions = fakeActions();
   render(
     <EditorProvider actions={actions}>
       <WeekView
-        start={MONDAY}
-        today={MONDAY}
-        now={Date.parse(ny("07:00", MONDAY))}
+        start={start}
+        today={start}
+        now={Date.parse(ny("07:00", start))}
         days={Array.from({ length: around ? 9 : 7 }, (_, i) => {
-          const date = addDays(MONDAY, around ? i - 1 : i);
+          const date = addDays(start, around ? i - 1 : i);
           return { date, allDay: [], timed: on[date] ?? [], due: [] };
         })}
         tasks={{ needsTime: [], asOf: 0 }}
@@ -244,5 +248,22 @@ describe("Sleep on Week", () => {
     expect(
       screen.getByRole("button", { name: "Sleep · after Party, 1am to 9am" }),
     ).toBeInTheDocument();
+  });
+
+  it("across the month and year end, a New Year's Day that starts awake starts the week at 00:00", () => {
+    const monday = "2026-12-28" as LocalDate; // the week runs to Sunday 2027-01-03
+    const [eve, newYear] = ["2026-12-31", "2027-01-01"] as LocalDate[];
+    const party = {
+      ...event("Party", "22:00", "23:00", eve!),
+      timing: { kind: "timed" as const, start: ny("22:00", eve!), end: ny("01:00", newYear!) },
+    };
+    renderWeek({ [eve!]: [party] }, true, monday);
+    expect(screen.getAllByRole("group")).toHaveLength(7);
+    const piece = basic(eve!, "sleep"); // New Year's Eve's night, on New Year's Day's column
+    expect(within(piece!).getByRole("button")).toHaveAccessibleName(
+      "Sleep · after Party, 1am to 9am",
+    );
+    expect(piece?.style.top).toBe(`${60 * PX}px`); // 1am on a week from 00:00
+    expect(basic(addDays(monday, -1), "sleep")?.style.top).toBe("0px"); // Monday asleep from 00:00
   });
 });

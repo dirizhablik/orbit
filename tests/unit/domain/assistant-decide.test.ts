@@ -283,6 +283,15 @@ describe("shouldI", () => {
     );
   });
 
+  it("plans the morning's night around the evening before: a party until 1am and a 7am class keep breakfast", () => {
+    // The party is only on Wednesday's day; the class is Thursday's. Without the class the night
+    // runs 1am to 9am over breakfast at 8:30, so the class (which ends the night at 7am) moves it.
+    const lateParty = item("Party", "2026-12-09", "22:00", "01:00", { endDate: "2026-12-10" });
+    const early = item("Class", "2026-12-10", "07:00", "08:00");
+    const answer = shouldI(request(), context({ days: daysOf([lateParty, early]) }), early.key);
+    expect(answer.lines).toContain("It moves breakfast.");
+  });
+
   it("counts real hours of sleep across spring-forward", () => {
     // Sunday 2027-03-14 2am skips to 3am: 8am EDT − 7h is midnight EST, minus the walk home.
     const springParty = item("Jordan's party", "2027-03-13", "21:00", "01:00", {

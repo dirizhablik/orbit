@@ -566,4 +566,36 @@ describe("withSleepSaves", () => {
     });
     expect(state.saves.map((s) => s.id)).toEqual([2]);
   });
+
+  it("a saved Undo takes away the undone change's overlay, and only that one", () => {
+    const undo: Save = {
+      id: 3,
+      failed: false,
+      op: "undo",
+      input: { night, previous: null },
+      item: null,
+      key: `sleep:${night}`,
+    };
+    const events: Parameters<typeof savesReducer>[1][] = [
+      { type: "start", save: sleep(1, { bed: 1380, wake: 480 }) },
+      { type: "succeed", id: 1, done: null, savedAt: 5 },
+      { type: "start", save: sleep(2, { bed: 1410, wake: 510 }) },
+      { type: "succeed", id: 2, done: null, savedAt: 6 },
+      { type: "start", save: undo },
+      { type: "succeed", id: 3, done: null, savedAt: 7 },
+    ];
+    const state = events.reduce(savesReducer, {
+      saves: [],
+      done: null,
+      asOf: 0,
+      undoFailed: false,
+    });
+    // Undoing the 23:30 move goes back to the 23:00 one, still drawn until a refresh.
+    expect(withSleepSaves(server, pendingOf(state.saves).sleeps)).toContainEqual({
+      night,
+      bed: 1380,
+      wake: 480,
+    });
+    expect(state.saves.map((s) => s.id)).toEqual([1, 3]);
+  });
 });

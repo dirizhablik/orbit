@@ -235,11 +235,29 @@ export function savesReducer(state: Saves, event: SaveEvent): Saves {
         done !== null && saves.some((s) => !s.held && s.id > event.id && writes(s, done));
       // Days already shown that were read after the write hold it: nothing left to show over them.
       const shown = event.unplaced || event.savedAt <= state.asOf;
+      // An undone meal or sleep change (the newest saved one of its item: a newer save stales the
+      // Undo): the days shown were read before it, so its overlay goes and older ones show again.
+      const undo = saves.find((s) => s.id === event.id && s.op === "undo");
+      const undoneId = Math.max(
+        ...saves
+          .filter(
+            (s) =>
+              undo !== undefined &&
+              isBasic(s) &&
+              s.savedAt !== undefined &&
+              s.id < undo.id &&
+              keyOf(s) === keyOf(undo),
+          )
+          .map((s) => s.id),
+      );
+      const undone = (s: Save) => s.id === undoneId;
       return {
         ...state,
         saves: shown
-          ? saves.filter((s) => s.id !== event.id)
-          : saves.map((s) => (s.id === event.id ? { ...s, savedAt: event.savedAt } : s)),
+          ? saves.filter((s) => s.id !== event.id && !undone(s))
+          : saves.flatMap((s) =>
+              undone(s) ? [] : [s.id === event.id ? { ...s, savedAt: event.savedAt } : s],
+            ),
         done: failing || stale ? state.done : (event.done ?? state.done),
         undoFailed: state.undoFailed && (failing || stale || event.done === null),
       };

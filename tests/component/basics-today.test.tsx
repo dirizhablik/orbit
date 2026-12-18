@@ -482,17 +482,59 @@ describe("Sleep on Today", () => {
     expect(night(YESTERDAY)).toHaveTextContent("Sleep · about 5h 30m");
   });
 
-  it("a night shift's morning is awake: its sleep doesn't pull the timeline to 00:00", () => {
+  it("a night shift's morning is awake: the timeline starts at 00:00", () => {
     const shift = { ...DEFAULT_ROUTINE, up: 900, bed: 420 };
     renderToday([], ctx({ routine: shift }), "08:00", DATE, h24);
-    // Sleep 07:00 to 15:00, drawn from the timeline's 08:00 start.
+    // Sleep 07:00 to 15:00, on a timeline from 00:00.
     expect(sleepButton("Sleep, 07:00 to 15:00")).toBeInTheDocument();
-    expect(top(night(YESTERDAY))).toBe("0px");
-    expect(night(YESTERDAY)?.style.height).toBe("420px");
+    expect(top(night(YESTERDAY))).toBe("420px");
+    expect(night(YESTERDAY)?.style.height).toBe("480px");
+  });
+
+  it("bed at 01:00: the morning is awake, so the timeline starts at 00:00 and shows the wind-down", () => {
+    renderToday([], ctx({ routine: { ...DEFAULT_ROUTINE, bed: 60 } }), "08:00", DATE, h24);
+    const wind = document.querySelector<HTMLElement>(`[data-basic="${YESTERDAY}:wind"]`);
+    expect(top(wind)).toBe("0px"); // 00:00 to 01:00
+    expect(wind?.style.height).toBe("60px");
+    expect(top(night(YESTERDAY))).toBe("60px"); // 01:00
+  });
+
+  it("across the year end: a New Year's Eve party until 01:00 starts New Year's Day at 00:00", () => {
+    const newYear = "2027-01-01" as LocalDate;
+    const eve: CalendarItem = {
+      ...party,
+      timing: { kind: "timed", start: ny("22:00", "2026-12-31"), end: ny("01:00", newYear) },
+    };
+    renderToday([], ctx(), "08:00", newYear, { ...h24, prev: [eve] });
+    expect(sleepButton("Sleep · after Party, 01:00 to 09:00")).toBeInTheDocument();
+    const piece = document.querySelector<HTMLElement>(`[data-basic="2026-12-31:sleep"]`);
+    expect(top(piece)).toBe("60px");
+    expect(piece?.style.height).toBe("480px");
+  });
+
+  it("a short night across spring-forward reads the hours really slept: about 4h 30m", () => {
+    // New York skips 02:00 to 03:00 on 2026-03-08: 01:00 to 06:30 is 4h 30m, not 5h 30m.
+    const sunday = "2026-03-08" as LocalDate;
+    const pinned = { night: addDays(sunday, -1), bed: 60, wake: 390 };
+    renderToday([], ctx({ sleepOverrides: [pinned] }), "08:00", sunday, h24);
+    expect(sleepButton("Sleep · about 4h 30m, 01:00 to 06:30")).toBeInTheDocument();
+  });
+
+  it("a short night across fall-back reads the hours really slept: about 6h 30m", () => {
+    // New York repeats 01:00 to 02:00 on 2026-11-01: 00:30 to 06:00 is 6h 30m, not 5h 30m.
+    const sunday = "2026-11-01" as LocalDate;
+    const pinned = { night: addDays(sunday, -1), bed: 30, wake: 360 };
+    renderToday([], ctx({ sleepOverrides: [pinned] }), "08:00", sunday, h24);
+    expect(sleepButton("Sleep · about 6h 30m, 00:30 to 06:00")).toBeInTheDocument();
   });
 
   it("the card's Bed at 23:00 saves the night, moves the block at once, and Undo restores it", async () => {
     const { actions } = renderToday([], ctx(), "08:00", DATE, h24);
+    // Saved after the days shown were read: the move stays drawn until Undo.
+    actions.moveSleep.mockImplementationOnce(async (input) => ({
+      ...(await sleepChange(input)),
+      savedAt: 1,
+    }));
     fireEvent.click(sleepButton("Sleep, 00:00 to 08:00"));
     const card = screen.getByRole("dialog", { name: "Sleep" });
     fireEvent.change(within(card).getByRole("combobox", { name: "Bed" }), {
@@ -502,6 +544,7 @@ describe("Sleep on Today", () => {
     expect(sleepButton("Sleep, 23:00 to 08:00")).toBeInTheDocument();
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Bed moved to 23:00");
+    expect(sleepButton("Sleep, 23:00 to 08:00")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(actions.undoSleep).toHaveBeenCalledWith(sleepUndo(YESTERDAY));
     await settle();
