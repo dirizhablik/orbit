@@ -3,37 +3,25 @@
 import { type PointerEvent, useState, useSyncExternalStore } from "react";
 import { sleptText, type Basic, type SleepBasic } from "@/modules/basics/domain";
 import { minuteOfDay } from "@/modules/events/domain";
-import {
-  localDateAt,
-  type Instant,
-  type LocalDate,
-  type TimeZoneId,
-} from "@/modules/shared/domain";
+import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/editor/editor-provider";
-import { minuteAtY, movedStart } from "./drag-geometry";
 import type { DragStore } from "./drag-ghost";
 import { clockOfMinute, formatClock, type TimeFormat } from "./format";
 import { MealCard } from "./meal-card";
+import { SleepBlock } from "./sleep-block";
 import { SleepCard } from "./sleep-card";
-import type { Point, useDragGesture } from "./use-drag-gesture";
+import { shift, sleepTimes } from "./sleep-times";
+import { MEAL_EDGE, useBasicDrag } from "./use-basic-drag";
+import type { useDragGesture } from "./use-drag-gesture";
 
 export type PlacedMeal = Extract<Basic, { kind: "meal"; start: Instant }>;
 type Walk = Extract<Basic, { kind: "walk" }>;
 
 const MEAL_MINUTES = 30;
-/** The prototype's `.blk.auto` edge: quiet gray, no area. */
-const MEAL_EDGE = "#c4c7cc";
 
 /** "lunch" -> "Lunch". */
 export const mealLabel = (meal: PlacedMeal) => meal.name[0]!.toUpperCase() + meal.name.slice(1);
-
-/** A night's bed and wake as wall-clock minutes (0-1439), as a sleep override stores them. */
-export function sleepTimes(sleep: SleepBasic, zone: TimeZoneId): { bed: number; wake: number } {
-  const wall = (at: Instant) =>
-    minuteOfDay(at, localDateAt(Date.parse(at), zone) as LocalDate, zone);
-  return { bed: wall(sleep.start), wake: wall(sleep.end) };
-}
 
 /**
  * "Sleep", "Sleep · about 5h 30m" (short: the hours really slept, so a DST night counts its lost or
@@ -214,65 +202,6 @@ export function BasicBlocks({
 
 const isPlaced = (b: Basic): b is PlacedMeal => b.kind === "meal" && "start" in b;
 
-/** Bed and wake `by` minutes later (earlier when negative), on the clock. */
-const shift = ({ bed, wake }: { bed: number; wake: number }, by: number) => ({
-  bed: (bed + by + 1440) % 1440,
-  wake: (wake + by + 1440) % 1440,
-});
-
-/** A night (or its piece on this day): muted, no border, under events; tap for the card. */
-function SleepBlock({
-  sleep,
-  label,
-  name,
-  top,
-  height,
-  dragStore,
-  compact,
-  onOpen,
-  onDrag,
-}: {
-  sleep: SleepBasic;
-  label: string;
-  name: string;
-  top: string;
-  height: string;
-  dragStore: DragStore;
-  compact: boolean;
-  onOpen(from: HTMLElement): void;
-  onDrag(event: PointerEvent<HTMLElement>): void;
-}) {
-  const lifted = useSyncExternalStore(
-    dragStore.subscribe,
-    () => dragStore.get()?.lift?.key === sleep.key,
-    () => false,
-  );
-  return (
-    <div
-      data-flip-key={sleep.key}
-      data-basic={sleep.key}
-      style={{ top, height }}
-      className={cn(
-        "absolute inset-x-0 z-0 select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]",
-        lifted && "opacity-40",
-      )}
-    >
-      <button
-        type="button"
-        aria-label={name}
-        onClick={(event) => onOpen(event.currentTarget)}
-        onPointerDown={onDrag}
-        className={cn(
-          "flex size-full items-start overflow-hidden rounded-md bg-muted text-left leading-[1.3] text-muted-foreground hover:brightness-[.98]",
-          compact ? "px-1.5 pt-0.5 text-xs" : "px-2.5 pt-1 text-sm",
-        )}
-      >
-        <span className="min-w-0 truncate">{label}</span>
-      </button>
-    </div>
-  );
-}
-
 function MealBlock({
   meal,
   minute,
@@ -357,72 +286,4 @@ function MealBlock({
       </button>
     </div>
   );
-}
-
-/** What a drag moves: a meal, or a night's piece on this day (`length` as drawn). */
-type BasicMove = {
-  key: string;
-  title: string;
-  /** Its drawn start and length, in minutes of the day. */
-  from: number;
-  length: number;
-  /** The ghost's time text for a start of `minute`. */
-  label(minute: number): string;
-  save(minute: number): void;
-};
-
-/**
- * Moves a meal or a night (mouse drag, or touch hold and drag) on the 15-minute grid. The block
- * dims while its lifted copy shows the new time; the drop saves it, drawn at once, with Undo.
- */
-function useBasicDrag(
-  date: LocalDate,
-  timelineStart: number,
-  pxPerMinute: number,
-  gesture: ReturnType<typeof useDragGesture>,
-  store: DragStore,
-  onStart: () => void,
-) {
-  const { closeForDrag } = useEditor();
-  return (event: PointerEvent<HTMLElement>, move: BasicMove) => {
-    const column = event.currentTarget.closest<HTMLElement>("[data-day]");
-    if (!column) return;
-    const minuteIn = (at: Point) =>
-      minuteAtY(at.clientY - column.getBoundingClientRect().top, timelineStart, pxPerMinute);
-    const press = minuteIn(event);
-    let minute = move.from;
-    let touch = false;
-    const show = (at: Point) => {
-      minute = Math.min(
-        movedStart(minuteIn(at), press, move.from, timelineStart),
-        1440 - move.length,
-      );
-      store.set({
-        date,
-        start: minute,
-        end: minute + move.length,
-        label: move.label(minute),
-        lift: { key: move.key, title: move.title, color: MEAL_EDGE, touch },
-      });
-    };
-    const putBack = () => store.set(null);
-    gesture.begin(event, {
-      onStart(at, pointerType) {
-        touch = pointerType === "touch";
-        if (!closeForDrag()) return false;
-        onStart();
-        return show(at);
-      },
-      onMove: show,
-      onDrop() {
-        const ghost = document.querySelector("[data-drag-ghost]");
-        putBack();
-        if (minute === move.from) return;
-        if (ghost) store.drop = { key: move.key, rect: ghost.getBoundingClientRect() };
-        move.save(minute);
-      },
-      onCancel: putBack,
-      onHoldRelease: putBack,
-    });
-  };
 }

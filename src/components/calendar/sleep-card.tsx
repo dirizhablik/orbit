@@ -4,7 +4,7 @@ import { Popover } from "radix-ui";
 import type { SleepBasic } from "@/modules/basics/domain";
 import type { TimeZoneId } from "@/modules/shared/domain";
 import { useEditor } from "@/components/editor/editor-provider";
-import { sleepTimes } from "./basic-blocks";
+import { sleepTimes } from "./sleep-times";
 import { clockOfMinute, type TimeFormat } from "./format";
 
 const STEPS = Array.from({ length: 96 }, (_, i) => i * 15);
