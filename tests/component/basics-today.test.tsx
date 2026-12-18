@@ -582,4 +582,43 @@ describe("Sleep on Today", () => {
     expect(actions.moveSleep).toHaveBeenCalledWith({ night: YESTERDAY, bed: 60, wake: 540 });
     expect(sleepButton("Sleep, 01:00 to 09:00")).toBeInTheDocument();
   });
+
+  describe("dragging a night with bed at 23:00", () => {
+    const late = () => ctx({ routine: { ...DEFAULT_ROUTINE, bed: 1380 } });
+    // The timeline starts at 07:00, 1 px a minute: 23:15 is y 855.
+    const piece = (date: LocalDate) => within(night(date)!).getByRole("button");
+
+    it("the evening piece dragged 30 minutes up moves bed and wake 30 minutes earlier", () => {
+      const { actions } = renderToday([], late(), "08:00", DATE, h24);
+      down(piece(DATE), 855);
+      move(825);
+      up(piece(DATE), 825);
+      expect(actions.moveSleep).toHaveBeenCalledWith({ night: DATE, bed: 1350, wake: 450 });
+    });
+
+    it("the evening piece drags later too, as far as 23:45 for bed, wake moving with it", () => {
+      const { actions } = renderToday([], late(), "08:00", DATE, h24);
+      down(piece(DATE), 855);
+      move(1100);
+      up(piece(DATE), 1100);
+      expect(actions.moveSleep).toHaveBeenCalledWith({ night: DATE, bed: 1425, wake: 525 });
+    });
+
+    it("the morning piece drags the same night, keeping its length", () => {
+      const { actions } = renderToday([], late(), "08:00", DATE, h24);
+      down(piece(YESTERDAY), 30);
+      move(60); // 30 minutes down
+      up(piece(YESTERDAY), 60);
+      expect(actions.moveSleep).toHaveBeenCalledWith({ night: YESTERDAY, bed: 1410, wake: 510 });
+    });
+
+    it("on the spring-forward night the drag keeps the wall-clock length", () => {
+      const saturday = "2026-03-07" as LocalDate; // tonight crosses the skipped 02:00 hour
+      const { actions } = renderToday([], late(), "08:00", saturday, h24);
+      down(piece(saturday), 855);
+      move(825);
+      up(piece(saturday), 825);
+      expect(actions.moveSleep).toHaveBeenCalledWith({ night: saturday, bed: 1350, wake: 450 });
+    });
+  });
 });

@@ -7,6 +7,7 @@ import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/editor/editor-provider";
 import type { DragStore } from "./drag-ghost";
+import { LAST_MOVE_START } from "./drag-geometry";
 import { clockOfMinute, formatClock, type TimeFormat } from "./format";
 import { MealCard } from "./meal-card";
 import { SleepBlock } from "./sleep-block";
@@ -113,6 +114,7 @@ export function BasicBlocks({
           ];
           if (z <= a) return null; // before the timeline's start: not drawn
           const times = sleepTimes(b, zone);
+          // shortcut: last night's piece can't drag above the timeline start; use the card to move it earlier
           const label = sleepLabel(b);
           const night = `${clock(times.bed)} to ${clock(times.wake)}`;
           return (
@@ -132,6 +134,8 @@ export function BasicBlocks({
                   title: "Sleep",
                   from: a,
                   length: z - a,
+                  // Tonight's piece starts on this day: at least 15 minutes of it stays on it.
+                  latest: b.night === date ? LAST_MOVE_START : undefined,
                   label: (m) => {
                     const moved = shift(times, m - a);
                     return `${clock(moved.bed)} to ${clock(moved.wake)}`;

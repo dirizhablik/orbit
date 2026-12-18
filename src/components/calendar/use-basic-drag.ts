@@ -17,6 +17,8 @@ export type BasicMove = {
   /** Its drawn start and length, in minutes of the day. */
   from: number;
   length: number;
+  /** The latest start; a meal or morning piece defaults to ending at midnight. */
+  latest?: number;
   /** The ghost's time text for a start of `minute`. */
   label(minute: number): string;
   save(minute: number): void;
@@ -46,7 +48,7 @@ export function useBasicDrag(
     const show = (at: Point) => {
       minute = Math.min(
         movedStart(minuteIn(at), press, move.from, timelineStart),
-        1440 - move.length,
+        move.latest ?? 1440 - move.length,
       );
       store.set({
         date,
