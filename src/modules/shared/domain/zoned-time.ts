@@ -67,17 +67,29 @@ export function utcMs(
   return date.getTime();
 }
 
+// Building an Intl formatter costs far more than using one, and planning a day reads zones thousands of times.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(zone: string): Intl.DateTimeFormat {
+  let formatter = formatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    formatters.set(zone, formatter);
+  }
+  return formatter;
+}
+
 function wallClockFields(epochMs: number, zone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(new Date(epochMs));
+  const parts = formatterFor(zone).formatToParts(new Date(epochMs));
   const field = (type: Intl.DateTimeFormatPartTypes): number => {
     const value = parts.find((part) => part.type === type)?.value;
     if (value === undefined) throw new RangeError(`Missing ${type} for zone ${zone}`);
