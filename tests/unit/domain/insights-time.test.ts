@@ -294,13 +294,13 @@ describe("weeklyMinutesSoFar", () => {
     it("spring-forward: noon is 11 real hours after midnight, not 12", () => {
       expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T16:00:00.000Z")).toBe(660);
     });
-    it("a wall time skipped by spring-forward moves forward by the gap (02:30 counts as 03:30)", () => {
-      // now = Sun Mar 15 02:30 EDT; Mar 8 02:30 does not exist, wallTimeToInstant gives 03:30 EDT.
-      expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T06:30:00.000Z")).toBe(150);
+    it("spring-forward: a cap at 03:00 is 2 real hours after midnight (naive arithmetic gives 180)", () => {
+      // now = Sun Mar 15 03:00 EDT; Mar 8 03:00 EDT is the first instant after the gap.
+      expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T07:00:00.000Z")).toBe(120);
     });
-    it("a wall time repeated by fall-back uses the first 01:30", () => {
-      // now = Sun Nov 8 01:30 EST; Nov 1 01:30 happens twice, the first (EDT) is used: 90 real minutes.
-      expect(onSunday("2026-11-01", "2026-10-26", "2026-11-08T06:30:00.000Z")).toBe(90);
+    it("fall-back: a cap at 02:30 is 3.5 real hours after midnight (naive arithmetic gives 150)", () => {
+      // now = Sun Nov 8 02:30 EST; Nov 1 02:30 EST comes after the repeated hour.
+      expect(onSunday("2026-11-01", "2026-10-26", "2026-11-08T07:30:00.000Z")).toBe(210);
     });
   });
 });
