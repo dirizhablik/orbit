@@ -53,7 +53,17 @@ function event(
       from + take === 1440
         ? wallTimeToInstant(addDays(day, 1), 0, zone)
         : wallTimeToInstant(day, from + take, zone);
-    out.push({ key, title, lifeAreaId: area, alsoLifeAreaId: null, start, end, date: day });
+    out.push({
+      key,
+      title,
+      lifeAreaId: area,
+      alsoLifeAreaId: null,
+      busy: true,
+      kind: "event",
+      start,
+      end,
+      date: day,
+    });
     left -= take;
     day = addDays(day, 1);
     from = 0;

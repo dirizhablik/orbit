@@ -32,6 +32,7 @@ function ev(
     timing: { kind: "timed", start: at(start), end: at(end) },
     lifeAreaId: area,
     alsoLifeAreaId: also,
+    busy: true,
   } as CalendarItem;
 }
 function day(date: string, ...timed: CalendarItem[]): CalendarDay {

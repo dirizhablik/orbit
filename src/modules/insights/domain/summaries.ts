@@ -1,5 +1,11 @@
 import type { BasicOverride, OffRanges, Routine } from "@/modules/basics/domain";
-import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import {
+  addDays,
+  countsTowardDay,
+  offAreas,
+  type CalendarDay,
+  type CalendarItem,
+} from "@/modules/events/domain";
 import { cadenceText, type Habit, type HabitCheckoff } from "@/modules/habits/domain";
 import type { ChecklistItem, LifeArea, Person } from "@/modules/life-areas/domain";
 import { assignSlots } from "@/modules/planning/domain";
@@ -366,7 +372,10 @@ export function slippingRows(
 
 /** Me: the week's recap, 8-week trends, goals, when things happen and patterns. */
 export function meSummary(h: History) {
-  const { ids, habits, people, weekly } = live(h, "half");
+  const off = offAreas(h.areas);
+  // Load consumers see only what counts; habits, people and Slipping keep every span.
+  const counting = { ...h, past: h.past.filter((s) => countsTowardDay(s, off)) };
+  const { ids, habits, people, weekly } = live(counting, "half");
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -413,7 +422,7 @@ export function meSummary(h: History) {
       };
     });
 
-  const byArea = bucketMinutes(h.past, h.zone, "half");
+  const byArea = bucketMinutes(counting.past, h.zone, "half");
   const heat: Array<{
     /** Null for the "Tasks checked off" row. */
     areaId: LifeAreaId | null;
@@ -432,12 +441,22 @@ export function meSummary(h: History) {
     heat.push({ areaId: null, label: "Tasks checked off", color: null, buckets });
   }
 
+  // Minutes of this week in each switched-off area, at full weight, up to now.
+  const offWeekly = weeklyMinutes(
+    h.past.filter((s) => s.busy && !countsTowardDay(s, off)),
+    h.weeks.slice(-1),
+    h.now,
+  )[0]!;
+  const notCounted = areas
+    .filter((a) => off.has(a.id) && (offWeekly.get(a.id) ?? 0) > 0)
+    .map((a) => ({ name: a.name, minutes: offWeekly.get(a.id)! }));
+
   const input = {
     zone: h.zone,
     today: h.today,
     now: h.now,
     weeks: h.weeks,
-    spans: h.past,
+    spans: counting.past,
     areas: areas.filter((a) => ids.has(a.id)),
     completed,
     people,
@@ -451,6 +470,7 @@ export function meSummary(h: History) {
     trends,
     goals,
     heat,
+    notCounted,
     patterns: patternsFor(input),
     enoughHistory: firstHistoryWeek(input) !== null,
   };

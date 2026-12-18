@@ -2,7 +2,11 @@ import { NO_AREA_COLOR } from "@/components/calendar/color";
 import { hoursText, type MeSummary } from "@/modules/insights/domain";
 
 /** The lead sentence, then a bar per area (hours this week) with a tick at its usual week. */
-export function WeekBars({ lead, bars }: Pick<MeSummary, "lead" | "bars">) {
+export function WeekBars({
+  lead,
+  bars,
+  notCounted,
+}: Pick<MeSummary, "lead" | "bars" | "notCounted">) {
   const max = Math.max(...bars.flatMap((b) => [b.thisWeek, b.average]));
   const pct = (minutes: number) => `${(minutes / max) * 100}%`;
   return (
@@ -39,6 +43,11 @@ export function WeekBars({ lead, bars }: Pick<MeSummary, "lead" | "bars">) {
             </li>
           ))}
         </ul>
+      )}
+      {notCounted.length > 0 && (
+        <p className="mt-3 text-[13px] text-muted-foreground">
+          {`Not counted: ${notCounted.map((n) => `${n.name} ${hoursText(n.minutes)}`).join(", ")}`}
+        </p>
       )}
     </div>
   );

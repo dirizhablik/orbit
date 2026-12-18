@@ -83,6 +83,8 @@ const span = (
   title,
   lifeAreaId: areaId,
   alsoLifeAreaId: null,
+  busy: true,
+  kind: "event",
   start: at(`${date}T08:00:00.000Z`),
   end: new Date(Date.parse(`${date}T08:00:00.000Z`) + minutes * 60_000).toISOString() as Instant,
   date: d(date),
@@ -421,5 +423,46 @@ describe("meSummary", () => {
       ["Lift", "#2e9e6a", "3 times a week", 9],
     ]);
     expect(me.enoughHistory).toBe(true);
+  });
+});
+
+describe("areas that don't count", () => {
+  const SLEEP = "00000000-0000-4000-8000-0000000000c1" as LifeAreaId;
+  const COMMUTE = "00000000-0000-4000-8000-0000000000c2" as LifeAreaId;
+  const off = (id: LifeAreaId, name: string, order: number) => ({
+    ...area(id, name, order),
+    counts: false,
+  });
+  const areas = [area(GYM, "Gym", 0), off(SLEEP, "Sleep", 1), off(COMMUTE, "Commute", 2)];
+  // 56h so far this week: Mon Dec 7 to Wed Dec 9, 1120m each, all before now.
+  const sleep = ["07", "08", "09"].map((day) => span(`2026-12-${day}`, "Sleep", SLEEP, 1120));
+  const past = [...sleep, span("2026-12-08", "Lift", GYM, 60)];
+
+  it("leaves them out of bars, trends, heat and the lead, and lists them as not counted", () => {
+    const me = meSummary(history({ past, areas }));
+    expect(me.bars.map((b) => b.areaId)).toEqual([GYM]);
+    expect(me.trends.map((t) => t.areaId)).not.toContain(SLEEP);
+    expect(me.heat.map((r) => r.areaId)).not.toContain(SLEEP);
+    expect(me.lead).toBe("Mostly Gym this week.");
+    expect(me.notCounted).toEqual([{ name: "Sleep", minutes: 3360 }]);
+  });
+  it("lists several in sort order, and nothing when none are off", () => {
+    const more = [...past, span("2026-12-09", "Drive", COMMUTE, 300)];
+    expect(meSummary(history({ past: more, areas })).notCounted.map((n) => n.name)).toEqual([
+      "Sleep",
+      "Commute",
+    ]);
+    expect(meSummary(history({ past, areas: [area(GYM, "Gym", 0)] })).notCounted).toEqual([]);
+  });
+  it("leaves a free event out of every bar, yet a habit with it is still kept", () => {
+    const free = { ...span("2026-12-08", "Gym", GYM, 60), busy: false };
+    const me = meSummary(
+      history({
+        past: [free],
+        habits: [habit("Gym", { cadence: { kind: "per_week", times: 1 } })],
+      }),
+    );
+    expect(me.bars).toEqual([]);
+    expect(me.goals[0]!.squares.at(-1)).toBe(true);
   });
 });

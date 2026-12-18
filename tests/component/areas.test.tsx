@@ -133,6 +133,8 @@ const span = (title: string, start: Instant) => ({
   title,
   lifeAreaId: AREA_ID,
   alsoLifeAreaId: null,
+  busy: true,
+  kind: "event" as const,
   start,
   end: start,
   date: "2026-12-13" as LocalDate,

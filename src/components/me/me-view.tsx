@@ -37,7 +37,7 @@ export function MeView({ me }: { me: MeSummary }) {
     <div className="grid gap-8 pb-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start">
       <div className="grid gap-8">
         <Section id="me-week" title="This week" subtitle="Compared with your usual week">
-          <WeekBars lead={me.lead} bars={me.bars} />
+          <WeekBars lead={me.lead} bars={me.bars} notCounted={me.notCounted} />
         </Section>
         {me.trends.length > 0 && (
           <Section id="me-trends" title="Last 8 weeks">

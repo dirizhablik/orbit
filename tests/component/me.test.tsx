@@ -74,6 +74,7 @@ const full: MeSummary = {
       strength: 0.6,
     },
   ],
+  notCounted: [],
   enoughHistory: true,
 };
 
@@ -84,6 +85,7 @@ const empty: MeSummary = {
   goals: [],
   heat: [],
   patterns: [],
+  notCounted: [],
   enoughHistory: false,
 };
 
@@ -102,6 +104,19 @@ describe("MeView", () => {
     expect(screen.getByText("School: 27h this week, usual 19h")).toBeInTheDocument();
     expect(screen.getByText("Gym: 1.5h this week, usual 0h")).toBeInTheDocument();
     expect(screen.getByText("No area: 30m this week, usual 15m")).toBeInTheDocument();
+  });
+
+  it("shows switched-off areas as one quiet line under the bars, and no line when none", () => {
+    const { rerender } = render(<MeView me={full} />);
+    expect(screen.queryByText(/Not counted/)).not.toBeInTheDocument();
+    rerender(<MeView me={{ ...full, notCounted: [{ name: "Sleep", minutes: 3360 }] }} />);
+    expect(screen.getByText("Not counted: Sleep 56h")).toHaveClass("text-muted-foreground");
+    const two = [
+      { name: "Sleep", minutes: 3360 },
+      { name: "Commute", minutes: 300 },
+    ];
+    rerender(<MeView me={{ ...full, notCounted: two }} />);
+    expect(screen.getByText("Not counted: Sleep 56h, Commute 5h")).toBeInTheDocument();
   });
 
   it("gives each trend line its weekly hours as text", () => {
