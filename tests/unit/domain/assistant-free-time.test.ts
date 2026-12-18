@@ -335,6 +335,19 @@ describe("weekRecap", () => {
     expect(answer.picker).toBeNull();
   });
 
+  it("reads 'against 10h by now' when this week matches a usual week so far", () => {
+    const answer = weekRecap(
+      context({
+        me: {
+          lead: "Mostly School this week.",
+          bars: [{ areaId: GYM, name: "School", color: null, thisWeek: 600, average: 600 }],
+          goals: [],
+        },
+      }),
+    );
+    expect(answer.lines[1]).toBe("10h so far this week, against 10h by now in a usual week.");
+  });
+
   it("leaves out facts it has no data for", () => {
     const answer = weekRecap(context());
     expect(answer.lines).toEqual(["Nothing on your calendar this week yet."]);

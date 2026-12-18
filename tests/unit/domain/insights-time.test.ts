@@ -272,4 +272,35 @@ describe("weeklyMinutesSoFar", () => {
   it("works across month end and year end", () => {
     expect(run(NY, "2026-12-28", "2027-01-06T17:00:00.000Z")).toEqual([300, 300]);
   });
+
+  describe("on a transition Sunday (k = 6)", () => {
+    // One all-day event on the transition Sunday of the earlier week; minutes counted = real time up to the cap.
+    const onSunday = (sunday: string, monday: string, nowIso: string) => {
+      const weeks = [0, 7].map((n) => ({
+        start: addDays(d(monday), n),
+        end: addDays(d(monday), n + 7),
+      }));
+      const wholeDay = ev(
+        "all",
+        wallTimeToInstant(d(sunday), 0, NY),
+        wallTimeToInstant(addDays(d(sunday), 1), 0, NY),
+      );
+      const spans = spansOf([day(sunday, wholeDay)], NY);
+      return weeklyMinutesSoFar(spans, weeks, at(nowIso), NY)[0]!.get(A) ?? 0;
+    };
+    it("fall-back: noon is 13 real hours after midnight, not 12", () => {
+      expect(onSunday("2026-11-01", "2026-10-26", "2026-11-08T17:00:00.000Z")).toBe(780);
+    });
+    it("spring-forward: noon is 11 real hours after midnight, not 12", () => {
+      expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T16:00:00.000Z")).toBe(660);
+    });
+    it("a wall time skipped by spring-forward moves forward by the gap (02:30 counts as 03:30)", () => {
+      // now = Sun Mar 15 02:30 EDT; Mar 8 02:30 does not exist, wallTimeToInstant gives 03:30 EDT.
+      expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T06:30:00.000Z")).toBe(150);
+    });
+    it("a wall time repeated by fall-back uses the first 01:30", () => {
+      // now = Sun Nov 8 01:30 EST; Nov 1 01:30 happens twice, the first (EDT) is used: 90 real minutes.
+      expect(onSunday("2026-11-01", "2026-10-26", "2026-11-08T06:30:00.000Z")).toBe(90);
+    });
+  });
 });
