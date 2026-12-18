@@ -35,6 +35,7 @@ import {
   bucketOfInstant,
   daysBetween,
   weeklyMinutes,
+  weeklyMinutesSoFar,
   type Bucket,
   type Share,
   type Span,
@@ -91,7 +92,7 @@ const bySortOrder = (a: { sortOrder: number }, b: { sortOrder: number }) =>
   a.sortOrder - b.sortOrder;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const thisWeekOf = (weekly: Minutes, id: LifeAreaId | null) => weekly.at(-1)!.get(id) ?? 0;
-/** Mean of the 6 full weeks before this one. */
+/** Mean of the 6 weeks before this one, each counted to the same weekday and time as now. */
 const averageOf = (weekly: Minutes, id: LifeAreaId | null) =>
   sum(weekly.slice(-7, -1).map((w) => w.get(id) ?? 0)) / 6;
 const areaOf = (s: Slip) => (s.kind === "habit" ? s.habit.lifeAreaId : s.person.lifeAreaId);
@@ -106,6 +107,7 @@ function live(h: History, share: Share = "full") {
     habits: h.habits.filter((x) => ids.has(x.lifeAreaId)),
     people: h.people.filter((p) => ids.has(p.lifeAreaId)),
     weekly: weeklyMinutes(h.past, h.weeks, h.now, share),
+    soFar: weeklyMinutesSoFar(h.past, h.weeks, h.now, h.zone, share),
   };
 }
 
@@ -234,10 +236,10 @@ function personMeta(person: Person, lastSeen: LocalDate | null, today: LocalDate
 export function areaDetail(h: History, areaId: LifeAreaId) {
   const area = h.areas.find((a) => a.id === areaId);
   if (!area) return null;
-  const { habits, people, weekly } = live(h);
+  const { habits, people, weekly, soFar } = live(h);
   const all = slips(h, habits, people);
   const thisWeek = thisWeekOf(weekly, areaId);
-  const average = averageOf(weekly, areaId);
+  const average = averageOf(soFar, areaId);
 
   const habitRows = habits
     .filter((x) => x.lifeAreaId === areaId)
@@ -375,7 +377,7 @@ export function meSummary(h: History) {
   const off = offAreas(h.areas);
   // Load consumers see only what counts; habits, people and Slipping keep every span.
   const counting = { ...h, past: h.past.filter((s) => countsTowardDay(s, off)) };
-  const { ids, habits, people, weekly } = live(counting, "half");
+  const { ids, habits, people, weekly, soFar } = live(counting, "half");
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -396,7 +398,7 @@ export function meSummary(h: History) {
     .map((b) => ({
       ...b,
       thisWeek: thisWeekOf(weekly, b.areaId),
-      average: averageOf(weekly, b.areaId),
+      average: averageOf(soFar, b.areaId),
     }))
     .filter((b) => b.thisWeek > 0 || b.average > 0);
 

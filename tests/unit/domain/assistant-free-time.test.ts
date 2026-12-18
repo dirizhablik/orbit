@@ -326,7 +326,7 @@ describe("weekRecap", () => {
     );
     expect(answer.lines).toEqual([
       "Mostly School this week.",
-      "12h 30m so far this week, against 20h in a usual week.",
+      "12h 30m so far this week, against 20h by now in a usual week.",
       "You've kept 1 of 2 habits this week.",
       "Gym: 9 days since.",
     ]);

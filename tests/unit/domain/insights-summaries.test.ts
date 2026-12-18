@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ROUTINE, offRanges } from "@/modules/basics/domain";
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
 import type { Habit } from "@/modules/habits/domain";
 import type { Task } from "@/modules/tasks/domain";
 import {
@@ -423,6 +423,24 @@ describe("meSummary", () => {
       ["Lift", "#2e9e6a", "3 times a week", 9],
     ]);
     expect(me.enoughHistory).toBe(true);
+  });
+});
+
+describe("a usual week so far", () => {
+  // Wednesday 12:00 UTC: Monday and Friday each hold 10h in every past week.
+  const wed = {
+    ...history({ past: [] }),
+    today: d("2026-12-09"),
+    now: at("2026-12-09T12:00:00.000Z"),
+  };
+  it("caps each past week at the same weekday and time, so Friday is not counted yet", () => {
+    const past = WEEKS.slice(2, 8).flatMap((w) => [
+      span(w.start, "Mon", GYM, 600),
+      span(addDays(w.start, 4), "Fri", GYM, 600),
+    ]);
+    const h = { ...wed, past };
+    expect(meSummary(h).bars[0]!.average).toBe(600);
+    expect(areaDetail(h, GYM)!.average).toBe(600);
   });
 });
 

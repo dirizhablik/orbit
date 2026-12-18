@@ -130,6 +130,31 @@ export function weeklyMinutes(
   return weeks.map((w) => minutesByArea(spans, { from: w.start, to: w.end }, now, share));
 }
 
+/**
+ * One map per week, each counted up to the same weekday and wall time as `now` in its own week,
+ * so this week so far is compared with a usual week so far.
+ */
+export function weeklyMinutesSoFar(
+  spans: readonly Span[],
+  weeks: readonly Week[],
+  now: Instant,
+  zone: TimeZoneId,
+  share: Share = "full",
+): AreaMinutes[] {
+  const last = weeks.at(-1)!;
+  const today = localDateAt(Date.parse(now), zone) as LocalDate;
+  const k = daysBetween(last.start, today);
+  const minute = minuteOfDay(now, today, zone);
+  return weeks.map((w) =>
+    minutesByArea(
+      spans,
+      { from: w.start, to: w.end },
+      w === last ? now : wallTimeToInstant(addDays(w.start, k), minute, zone),
+      share,
+    ),
+  );
+}
+
 export type Bucket = "morning" | "afternoon" | "evening" | "night";
 
 // Wall-clock segments of a day, in minutes: night wraps midnight, so it is two segments.

@@ -1,6 +1,11 @@
 process.env.TZ = "Asia/Tokyo"; // the laptop's zone differs from the profile's
 import { describe, expect, it } from "vitest";
-import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import {
+  addDays,
+  wallTimeToInstant,
+  type CalendarDay,
+  type CalendarItem,
+} from "@/modules/events/domain";
 import {
   bucketMinutes,
   bucketOfInstant,
@@ -9,6 +14,7 @@ import {
   minutesByArea,
   spansOf,
   weeklyMinutes,
+  weeklyMinutesSoFar,
 } from "@/modules/insights/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
@@ -229,4 +235,41 @@ describe("hoursText", () => {
     [150, "2.5h"],
     [1620, "27h"],
   ])("%s -> %s", (m, text) => expect(hoursText(m)).toBe(text));
+});
+
+describe("weeklyMinutesSoFar", () => {
+  // One hour at 09:00 and one at 15:00 local every day of every week.
+  const run = (zone: TimeZoneId, firstMonday: string, nowIso: string, n = 2) => {
+    const weeks = Array.from({ length: n }, (_, i) => {
+      const start = addDays(d(firstMonday), i * 7);
+      return { start, end: addDays(start, 7) };
+    });
+    const days = weeks.flatMap((w) =>
+      Array.from({ length: 7 }, (_, k) => {
+        const date = addDays(w.start, k);
+        const iso = (h: number) => wallTimeToInstant(date, h * 60, zone);
+        return day(date, ev(`a${date}`, iso(9), iso(10)), ev(`b${date}`, iso(15), iso(16)));
+      }),
+    );
+    return weeklyMinutesSoFar(spansOf(days, zone), weeks, at(nowIso), zone, "full").map(
+      (m) => m.get(A) ?? 0,
+    );
+  };
+  it("caps the earlier week at the same weekday and wall time (zone differs from server)", () => {
+    // Wed 12:00 New York = 17:00Z: Mon and Tue both hours plus Wed 09:00 = 3 hours.
+    expect(run(NY, "2026-12-07", "2026-12-09T17:00:00.000Z", 1)).toEqual([300]);
+    expect(run(NY, "2026-11-30", "2026-12-09T17:00:00.000Z")).toEqual([300, 300]);
+  });
+  it("keeps the wall time across fall-back (Nov 1)", () => {
+    // Prior week Oct 26-Nov 1 holds the 25-hour day; now is Wed Nov 11 12:00 EST = 17:00Z.
+    expect(run(NY, "2026-11-02", "2026-11-11T17:00:00.000Z")[0]).toBe(300);
+    expect(run(NY, "2026-10-26", "2026-11-04T17:00:00.000Z")).toEqual([300, 300]);
+  });
+  it("keeps the wall time across spring-forward (Mar 8)", () => {
+    // Wed Mar 11 12:00 EDT = 16:00Z; the earlier week holds Sunday Mar 8.
+    expect(run(NY, "2026-03-02", "2026-03-11T16:00:00.000Z")).toEqual([300, 300]);
+  });
+  it("works across month end and year end", () => {
+    expect(run(NY, "2026-12-28", "2027-01-06T17:00:00.000Z")).toEqual([300, 300]);
+  });
 });
