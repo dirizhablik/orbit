@@ -45,6 +45,7 @@ export function sleptText(sleep: Pick<SleepBasic, "start" | "end">): string {
 }
 
 const DAY_MINUTES = 1440;
+const mod = (m: number) => ((m % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
 const MINUTE_MS = 60_000;
 const MOVED_AT = 45;
 const EARLIER_AT_MOST = 120;
@@ -85,8 +86,9 @@ export function planNight(input: {
   let afterAt: Instant | null = null;
   let beforeAt: Instant | null = null;
   if (override) {
-    bed = override.bed < 720 ? override.bed + DAY_MINUTES : override.bed;
-    wake = bed + ((((override.wake - bed) % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES);
+    // The occurrence of the pinned bed nearest the usual one, so a night shift's noon bed stays on its night.
+    bed = usual.bed + mod(override.bed - usual.bed + DAY_MINUTES / 2) - DAY_MINUTES / 2;
+    wake = bed + mod(override.wake - bed);
   } else {
     if (target === 0) return null;
     const items = input.items.flatMap((i) =>

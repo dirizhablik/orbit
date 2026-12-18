@@ -208,6 +208,25 @@ describe("planNight", () => {
     );
   });
 
+  it("reads a pinned bed as the occurrence nearest the usual bed", () => {
+    const pinned = (bed: string, wake: string, routine?: Partial<Routine>) =>
+      night({ routine, override: { night: NIGHT, bed: min(bed), wake: min(wake) } });
+    // Default routine (bed 24:00): same as before.
+    expect(pinned("23:00", "07:00")).toMatchObject({ start: at("23:00"), end: at("07:00", NEXT) });
+    expect(pinned("01:00", "09:00")).toMatchObject({ start: at("01:00", NEXT) });
+    expect(pinned("12:00", "20:00")).toMatchObject({ start: at("12:00"), end: at("20:00") });
+    // Night shift (bed 07:00, up 15:00): a bed-12:00 night is still the next date's.
+    expect(pinned("12:00", "20:00", { up: 900, bed: 420 })).toMatchObject({
+      start: at("12:00", NEXT),
+      end: at("20:00", NEXT),
+    });
+    // Bed after midnight (01:00, up 09:00): a 23:30 pin stays on the night date.
+    expect(pinned("23:30", "08:00", { up: 540, bed: 60 })).toMatchObject({
+      start: at("23:30"),
+      end: at("08:00", NEXT),
+    });
+  });
+
   it("places a night-shift sleep mid-day on the next date", () => {
     expect(night({ routine: { up: 900, bed: 420 } })).toMatchObject({
       start: at("07:00", NEXT),
