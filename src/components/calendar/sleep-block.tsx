@@ -5,7 +5,10 @@ import type { SleepBasic } from "@/modules/basics/domain";
 import { cn } from "@/lib/utils";
 import type { DragStore } from "./drag-ghost";
 
-/** A night (or its piece on this day): muted, no border, under events; tap for the card. */
+/**
+ * A night (or its piece on this day): muted, no border, under events. Only its label takes the
+ * pointer (tap for the card, drag to move): the rest is empty time, so events can go in the night.
+ */
 export function SleepBlock({
   sleep,
   label,
@@ -48,11 +51,13 @@ export function SleepBlock({
         onClick={(event) => onOpen(event.currentTarget)}
         onPointerDown={onDrag}
         className={cn(
-          "flex size-full items-start overflow-hidden rounded-md bg-muted text-left leading-[1.3] text-muted-foreground hover:brightness-[.98]",
+          "pointer-events-none flex size-full items-start overflow-hidden rounded-md bg-muted text-left leading-[1.3] text-muted-foreground",
           compact ? "px-1.5 pt-0.5 text-xs" : "px-2.5 pt-1 text-sm",
         )}
       >
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="pointer-events-auto min-w-0 cursor-pointer truncate rounded-sm hover:text-foreground">
+          {label}
+        </span>
       </button>
     </div>
   );

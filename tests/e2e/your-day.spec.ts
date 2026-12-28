@@ -3,6 +3,7 @@ import { adminClient } from "../integration/helpers";
 import {
   addDays,
   dateIn,
+  openEditor,
   newYorkTime,
   seed,
   signInInNewYork,
@@ -93,6 +94,31 @@ test("an area switched off: its event draws lighter, Today's planned time drops 
   await expect(page.getByText(/^Not counted: School /)).toBeVisible();
 });
 
+test("the night is empty time: a click at 2am opens a new event; the Sleep label opens the card", async ({
+  page,
+}) => {
+  await signInInNewYork(page);
+  await page.goto(`/?date=${tomorrow()}`);
+  await calendarHydrated(page);
+  const block = sleepBlock(page);
+  await expect(block).toHaveAccessibleName(/^Sleep, 12am to 8am$/);
+
+  await clickUntil(
+    () => block.getByText("Sleep", { exact: true }).click({ timeout: 1000 }),
+    () => expect(page.getByRole("dialog", { name: "Sleep" })).toBeVisible({ timeout: 1000 }),
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Sleep" })).toBeHidden();
+
+  const twoAm = timeline(page).getByText("2am", { exact: true });
+  await twoAm.scrollIntoViewIfNeeded();
+  const label = (await twoAm.boundingBox())!;
+  const column = (await block.boundingBox())!;
+  // 2:15am, mid-column: inside the night, away from its label.
+  const at = { x: column.x + column.width / 2, y: label.y + label.height / 2 + 1 + 15 };
+  await openEditor(page, "", () => page.mouse.click(at.x, at.y), "02:00");
+});
+
 test("a party until 2:30am before an 8am class: short-night notice, the sleep block after it, Bed sticks, Back to Orbit's time restores", async ({
   page,
 }) => {
@@ -137,7 +163,7 @@ test("a party until 2:30am before an 8am class: short-night notice, the sleep bl
   const usual = (await block.getAttribute("aria-label"))!;
 
   await clickUntil(
-    () => block.click({ timeout: 1000 }),
+    () => block.getByText(/^Sleep/).click({ timeout: 1000 }),
     () => expect(page.getByRole("dialog", { name: "Sleep" })).toBeVisible({ timeout: 1000 }),
   );
   const card = page.getByRole("dialog", { name: "Sleep" });
@@ -152,7 +178,10 @@ test("a party until 2:30am before an 8am class: short-night notice, the sleep bl
   await expect(sleepBlock(page)).toHaveAccessibleName(/, 4am to /);
 
   await clickUntil(
-    () => sleepBlock(page).click({ timeout: 1000 }),
+    () =>
+      sleepBlock(page)
+        .getByText(/^Sleep/)
+        .click({ timeout: 1000 }),
     () =>
       expect(page.getByRole("button", { name: "Back to Orbit's time" })).toBeVisible({
         timeout: 1000,
