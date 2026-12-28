@@ -128,6 +128,14 @@ describe("noticesFor: missing meals", () => {
     });
   });
 
+  it("never offers a snack inside the night's sleep", () => {
+    // Asleep until 08:00, then an imported class until 11:00: breakfast has no time.
+    const items = [item("Class", "08:00", "11:00", { origin: imported })];
+    const n = run(items, { now: "05:00" }).find((x) => x.id.endsWith(":breakfast"));
+    expect(n?.title).toBe("There's no time for breakfast today");
+    expect(n?.fix).toBeNull();
+  });
+
   it("offers no fix when every minute before the long item is busy", () => {
     const items = [...dinnerDay(imported), item("Block", "09:00", "17:30", { origin: imported })];
     const n = run(items, { routine: bed0 }).find((x) => x.id.endsWith(":dinner"));

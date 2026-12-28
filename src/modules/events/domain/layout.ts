@@ -157,11 +157,13 @@ export interface DayStats {
 export interface DayStatsContext {
   off: ReadonlySet<LifeAreaId>;
   awakeMinutes: number;
+  /** The day's placed sleep, as epoch-ms ranges: not free, though it isn't planned either. */
+  asleep?: readonly (readonly [number, number])[];
 }
 
 /**
  * Planned: the union of timed minutes that count toward the day (`countsTowardDay`). Free: the
- * timeline's real minutes, from wall-clock `start` to midnight, less the planned minutes inside it.
+ * timeline's real minutes, from wall-clock `start` to midnight, less the planned and asleep ones in it.
  * Real minutes, so a 23- or 25-hour day is counted as it was lived. Heavy: planned reaches 60% of
  * the awake day.
  */
@@ -180,10 +182,10 @@ export function dayStats(
       : [],
   );
   const planned = unionMinutes(busy, dayStart, dayEnd);
-  const plannedInTimeline = unionMinutes(busy, timelineFrom, dayEnd);
+  const takenInTimeline = unionMinutes([...busy, ...(ctx.asleep ?? [])], timelineFrom, dayEnd);
   return {
     plannedMinutes: planned,
-    freeMinutes: Math.max(0, Math.round((dayEnd - timelineFrom) / MINUTE) - plannedInTimeline),
+    freeMinutes: Math.max(0, Math.round((dayEnd - timelineFrom) / MINUTE) - takenInTimeline),
     heavy: planned >= HEAVY_SHARE * ctx.awakeMinutes,
     open: planned < OPEN_MINUTES,
   };

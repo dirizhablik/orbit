@@ -4,7 +4,7 @@ import { Popover } from "radix-ui";
 import type { SleepBasic } from "@/modules/basics/domain";
 import type { TimeZoneId } from "@/modules/shared/domain";
 import { useEditor } from "@/components/editor/editor-provider";
-import { sleepTimes } from "./sleep-times";
+import { gridTimes, sleepTimes } from "./sleep-times";
 import { clockOfMinute, type TimeFormat } from "./format";
 
 const STEPS = Array.from({ length: 96 }, (_, i) => i * 15);
@@ -30,7 +30,7 @@ export function SleepCard({
   onClose(): void;
 }) {
   const editor = useEditor();
-  const { bed, wake } = sleepTimes(sleep, zone);
+  const { bed, wake } = gridTimes(sleepTimes(sleep, zone));
   const input = { night: sleep.night };
   const clock = (m: number) => clockOfMinute(m, timeFormat);
   // No trigger to restore focus to: the sleep block gets it back.

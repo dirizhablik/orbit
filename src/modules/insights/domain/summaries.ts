@@ -404,11 +404,22 @@ export function slippingRows(
   });
 }
 
+/** A counting span keeps only its counting areas: one in an off area gets the whole span. */
+function withoutOff<S extends Span>(s: S, off: ReadonlySet<LifeAreaId>): S {
+  if (s.alsoLifeAreaId !== null && off.has(s.alsoLifeAreaId)) return { ...s, alsoLifeAreaId: null };
+  if (s.lifeAreaId !== null && off.has(s.lifeAreaId) && s.alsoLifeAreaId !== null)
+    return { ...s, lifeAreaId: s.alsoLifeAreaId, alsoLifeAreaId: null };
+  return s;
+}
+
 /** Me: the week's recap, 8-week trends, goals, when things happen and patterns. */
 export function meSummary(h: History) {
   const off = offAreas(h.areas);
   // Load consumers see only what counts; habits, people and Slipping keep every span.
-  const counting = { ...h, past: h.past.filter((s) => countsTowardDay(s, off)) };
+  const counting = {
+    ...h,
+    past: h.past.filter((s) => countsTowardDay(s, off)).map((s) => withoutOff(s, off)),
+  };
   const { ids, habits, people, weekly, soFar } = live(counting, "half");
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));

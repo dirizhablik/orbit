@@ -66,7 +66,8 @@ test("an area switched off: its event draws lighter, Today's planned time drops 
 
   await page.goto(`/?date=${date}`);
   await calendarHydrated(page);
-  await expect(page.getByText("1h planned")).toBeVisible();
+  // In main: a streamed copy can sit in a hidden container for a moment.
+  await expect(page.locator("#main").getByText("1h planned")).toBeVisible();
   await expect(timeline(page).locator('[data-counts="false"]')).toHaveCount(0);
 
   await page.goto(`/areas/${area.data!.id}`);
@@ -86,7 +87,7 @@ test("an area switched off: its event draws lighter, Today's planned time drops 
   await page.goto(`/?date=${date}`);
   await calendarHydrated(page);
   await expect(timeline(page).locator('[data-counts="false"]')).toContainText("Lecture");
-  await expect(page.getByText("0m planned")).toBeVisible();
+  await expect(page.locator("#main").getByText("0m planned")).toBeVisible();
 
   await page.goto("/me");
   await expect(page.getByText(/^Not counted: School /)).toBeVisible();

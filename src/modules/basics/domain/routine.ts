@@ -51,7 +51,9 @@ const mod1440 = (m: number) => ((m % 1440) + 1440) % 1440;
  * comes first after waking. Minutes after the wake day's midnight, so past 1440 for a night shift.
  */
 export function awakeEndMinute(r: Routine): number {
-  return r.up + Math.min(mod1440(r.heavyAfter - r.up), mod1440(r.bed - 60 - r.up));
+  // A limit at the wake minute itself is a full day away, not zero awake minutes.
+  const after = (m: number) => mod1440(m - r.up) || 1440;
+  return r.up + Math.min(after(r.heavyAfter), after(r.bed - 60));
 }
 
 /** Wall-minute ranges `[from, to)` of a date where nothing is suggested, sorted. */

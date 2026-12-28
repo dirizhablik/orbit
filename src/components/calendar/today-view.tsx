@@ -38,7 +38,7 @@ import { FromOrbit, type NoticeActions } from "./from-orbit";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
-import { basicsStart, useBasics, useWeekBasics } from "./use-basics";
+import { asleepRanges, basicsStart, useBasics, useWeekBasics } from "./use-basics";
 import { WindowNotes } from "./window-notes";
 
 /**
@@ -135,7 +135,13 @@ export function TodayView({
   const wake = basics.length > 0 ? basicsStart(basics, date, zone) : routine.up;
   const start = timelineStart([day], zone, wake);
   const off = offAreas(areas);
-  const stats = dayStats(day, zone, start, { off, awakeMinutes: 1440 - sleepTarget(routine) });
+  const asleep = asleepRanges(basics);
+  // Free is the whole day less what's planned and asleep; without placed nights, from the wake hour.
+  const stats = dayStats(day, zone, asleep.length > 0 ? 0 : start, {
+    off,
+    awakeMinutes: 1440 - sleepTarget(routine),
+    asleep,
+  });
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const isToday = date === today;

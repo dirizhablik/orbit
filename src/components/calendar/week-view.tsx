@@ -21,7 +21,7 @@ import { EventCard } from "@/components/editor/event-card";
 import { usePendingDays, useEditorContext } from "@/components/editor/editor-provider";
 import { CalendarHeader } from "./calendar-header";
 import { NowProvider } from "./use-now";
-import { basicsStart, useWeekBasics } from "./use-basics";
+import { asleepRanges, basicsStart, useWeekBasics } from "./use-basics";
 import { EventSheet } from "./event-sheet";
 import { formatDuration, formatShortDate, type TimeFormat } from "./format";
 import { NewEventButton } from "./new-event-button";
@@ -85,10 +85,12 @@ export function WeekView({
   const startMinute = timelineStart(days, zone, wake);
   const off = offAreas(areas);
   const statsCtx = { off, awakeMinutes: 1440 - sleepTarget(routine) };
-  const stats = days.map((day) => ({
-    date: day.date,
-    stats: dayStats(day, zone, startMinute, statsCtx),
-  }));
+  const stats = days.map((day, i) => {
+    const asleep = asleepRanges(basics[i] ?? []);
+    // Free is the whole day less what's planned and asleep; without placed nights, from the wake hour.
+    const from = asleep.length > 0 ? 0 : startMinute;
+    return { date: day.date, stats: dayStats(day, zone, from, { ...statsCtx, asleep }) };
+  });
   const empty = days.every((d) => d.allDay.length + d.timed.length + d.due.length === 0);
   const sentence = empty ? "Nothing planned." : weekSentence(stats);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));

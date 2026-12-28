@@ -491,6 +491,12 @@ describe("areas that don't count", () => {
       { name: "Sleep", minutes: 3360 },
     ]);
   });
+  it("gives an event in an off area and a counting one wholly to the counting one", () => {
+    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaId: GYM };
+    const me = meSummary(history({ past: [shared], areas }));
+    expect(me.bars.map((b) => [b.areaId, b.thisWeek])).toEqual([[GYM, 600]]);
+    expect(me.trends.map((t) => t.areaId)).not.toContain(SLEEP);
+  });
   it("still sees Sam at a free dinner or an off-area event (spec §5), for the pattern and history", () => {
     const sam = person("Sam", { everyDays: 14 });
     // Weekly with Sam from the first full week: the only spans, so they also open the history gate.

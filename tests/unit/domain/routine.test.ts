@@ -86,6 +86,20 @@ describe("routine", () => {
     ]);
   });
 
+  it("a cutoff at the wake time is no cutoff, not a day with no awake hours", () => {
+    const r = (over: Partial<typeof DEFAULT_ROUTINE>) => ({ ...DEFAULT_ROUTINE, ...over });
+    // Up 08:00, heavy work until 08:00, bed 00:00: only the 23:00 wind-down ends the day.
+    expect(offRanges(r({ heavyAfter: 480 }))).toEqual([
+      [0, 480],
+      [1380, 1440],
+    ]);
+    // Bed 09:00, an hour after an 08:00 wake: the 22:00 cutoff ends the day.
+    expect(offRanges(r({ bed: 540 }))).toEqual([
+      [0, 480],
+      [1320, 1440],
+    ]);
+  });
+
   it("winds down the hour before bed at bed 0 (midnight) and bed 720 (noon)", () => {
     const zone = TimeZoneIdSchema.parse("America/New_York");
     const date = "2026-03-02" as LocalDate;

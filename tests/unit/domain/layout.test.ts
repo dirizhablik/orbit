@@ -330,6 +330,20 @@ describe("dayStats", () => {
     expect(dayStats(sleep({ alsoLifeAreaId: restArea }), ny, 0, ctx).plannedMinutes).toBe(480);
   });
 
+  it("free leaves out the day's sleep, and an event in it isn't taken twice", () => {
+    const empty = day("2026-11-04");
+    // Asleep 00:30 to 08:30 New York: 16h free from a timeline that starts at midnight.
+    const asleep = [
+      [Date.parse("2026-11-04T05:30:00Z"), Date.parse("2026-11-04T13:30:00Z")],
+    ] as const;
+    const ctx = { ...DEFAULT_DAY, asleep };
+    expect(dayStats(empty, ny, 0, ctx).freeMinutes).toBe(960);
+    const early = day("2026-11-04", {
+      timed: [timed("Flight", "2026-11-04T12:00:00Z", "2026-11-04T15:00:00Z")], // 7am-10am
+    });
+    expect(dayStats(early, ny, 0, ctx)).toMatchObject({ plannedMinutes: 180, freeMinutes: 870 });
+  });
+
   it("on the spring-forward day, planned is real minutes and free is 16 real hours from 8am", () => {
     const early = timed("Early shift", "2026-03-08T07:00:00Z", "2026-03-08T09:00:00Z"); // 3–5am EDT
     const stats = dayStats(day("2026-03-08", { timed: [early] }), ny, 480, DEFAULT_DAY);

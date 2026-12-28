@@ -80,19 +80,26 @@ export function useWeekBasics(
   }, [days, ctx, mealSaves, sleepSaves, zone, now]);
 }
 
+/** The placed nights among `basics`, as the epoch-ms ranges `dayStats` leaves out of free time. */
+export const asleepRanges = (basics: readonly Basic[]) =>
+  basics.flatMap((b) =>
+    b.kind === "sleep" ? [[Date.parse(b.start), Date.parse(b.end)] as const] : [],
+  );
+
 /**
- * The hour (floor) the timeline must start by for `date`'s basics (spec §2, R5): an hour before
- * waking when the date starts asleep, so the night shows; 00:00 when its first minute is awake (a
- * night shift, a bed after midnight); the earliest meal if sooner. 1440 with no basics.
+ * The hour (floor) `date` opens at for its basics: an hour before the night that ends on it ends,
+ * so the end of the night shows (a bed after midnight too); the earliest meal if sooner; 00:00 with
+ * no night ending on it. 1440 with no basics.
  */
 export function basicsStart(basics: readonly Basic[], date: LocalDate, zone: TimeZoneId): number {
   if (basics.length === 0) return 1440;
   const midnight = Date.parse(localMidnightInstant(date, zone));
-  const asleep = basics.find(
+  const nextMidnight = Date.parse(localMidnightInstant(addDays(date, 1), zone));
+  const night = basics.find(
     (b): b is SleepBasic =>
-      b.kind === "sleep" && Date.parse(b.start) <= midnight && Date.parse(b.end) > midnight,
+      b.kind === "sleep" && Date.parse(b.end) > midnight && Date.parse(b.end) <= nextMidnight,
   );
-  const wake = asleep ? Math.max(0, minuteOfDay(asleep.end, date, zone) - 60) : 0;
+  const wake = night ? Math.max(0, minuteOfDay(night.end, date, zone) - 60) : 0;
   const meals = basics.flatMap((b) =>
     b.kind === "meal" && "start" in b ? [minuteOfDay(b.start, date, zone)] : [],
   );

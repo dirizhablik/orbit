@@ -96,6 +96,10 @@ export function noticesFor(input: {
     ...spans,
     ...meals.filter((m) => !m.skipped).map((m) => ({ from: minutes(m.start), to: minutes(m.end) })),
     ...walks.map((w) => ({ from: minutes(w.start), to: minutes(w.end) })),
+    // Nothing is offered on top of a night's sleep (its piece on this date).
+    ...input.basics.flatMap((b) =>
+      b.kind === "sleep" ? [{ from: minutes(b.start), to: minutes(b.end) }] : [],
+    ),
   ];
   const free = (from: number, length: number, busy: readonly { from: number; to: number }[]) =>
     !busy.some((b) => from < b.to && b.from < from + length);

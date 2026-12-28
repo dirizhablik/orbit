@@ -266,6 +266,13 @@ describe("Meals on Today", () => {
     expect(top(meal("breakfast"))).toBe("420px"); // 7am
   });
 
+  it("bed at 00:30: 16h free, not counting sleep, and a day that isn't today opens at waking", () => {
+    const late = ctx({ routine: { ...DEFAULT_ROUTINE, bed: 30, up: 510 } });
+    const { opened } = renderToday([], late, "08:00", DATE, { today: addDays(DATE, -1) });
+    expect(screen.getByText("16h free")).toBeInTheDocument();
+    expect(opened).toBe(420 - 60); // 7am, the hour before waking at 8:30, less the margin
+  });
+
   it("a class over 12:30 moves lunch to the next free spot, labelled Moved from 12:30pm", () => {
     renderToday([event(ID_1, "Class", "12:00", "13:30")]);
     expect(top(meal("lunch"))).toBe("810px"); // 1:30pm
@@ -573,6 +580,18 @@ describe("Sleep on Today", () => {
     expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual([
       "Sleep",
     ]);
+  });
+
+  it("a night pushed off the 15-minute grid (party until 01:20) saves on the grid", () => {
+    const late = { ...party, timing: { ...party.timing, end: ny("01:20") } } as CalendarItem;
+    const { actions } = renderToday([], ctx(), "08:00", DATE, { ...h24, prev: [late] });
+    fireEvent.click(sleepButton("Sleep · after Party, 01:20 to 09:20"));
+    const card = screen.getByRole("dialog", { name: "Sleep" });
+    expect(within(card).getByRole("combobox", { name: "Bed" })).toHaveValue("75"); // 01:15
+    fireEvent.change(within(card).getByRole("combobox", { name: "Wake" }), {
+      target: { value: "600" },
+    });
+    expect(actions.moveSleep).toHaveBeenCalledWith({ night: YESTERDAY, bed: 75, wake: 600 });
   });
 
   it("a failed save puts the night back and shows Couldn't save", async () => {
