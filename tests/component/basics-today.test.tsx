@@ -560,6 +560,21 @@ describe("Sleep on Today", () => {
     expect(sleepButton("Sleep, 00:00 to 08:00")).toBeInTheDocument();
   });
 
+  it("pressing and clicking the card's Bed menu opens no new event: the card is not empty time", () => {
+    renderToday([], ctx(), "08:00", DATE, h24);
+    fireEvent.click(sleepButton("Sleep, 00:00 to 08:00"));
+    const bed = within(screen.getByRole("dialog", { name: "Sleep" })).getByRole("combobox", {
+      name: "Bed",
+    });
+    fireEvent.pointerDown(bed, { pointerId: 1, pointerType: "mouse", button: 0 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.click(bed);
+    expect(document.querySelector("[data-draft-block]")).toBeNull();
+    expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual([
+      "Sleep",
+    ]);
+  });
+
   it("a failed save puts the night back and shows Couldn't save", async () => {
     const { actions } = renderToday([], ctx(), "08:00", DATE, h24);
     actions.moveSleep.mockRejectedValueOnce(new Error("offline"));
