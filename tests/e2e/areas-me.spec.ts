@@ -35,6 +35,8 @@ async function seedIn(owner: string, area: string, title: string, start: string,
   const { error } = await adminClient().from("events").insert({
     owner_id: owner,
     life_area_id: area,
+    // Set by the student, so the area guesser leaves it alone.
+    area_set_by_user: true,
     title,
     start_at: start,
     end_at: end,
@@ -174,8 +176,9 @@ test("Me with two areas' events: This week shows both areas' hours; no axe viola
   page,
 }) => {
   const monday = thisMonday();
-  // This week's events sit at fixed times from Monday 00:00 New York, so they are always in this
-  // week; the longest ends at 02:00, so the test waits out a week under 2 hours old.
+  // Every event sits between Monday 00:00 and 02:00 New York, this week's and last week's, so this
+  // week holds them and a usual week "so far" counts them whatever the time; the test waits out a
+  // week under 2 hours old.
   test.skip(
     Date.now() < Date.parse(newYorkTime(monday, "02:00")),
     "this week is under 2 hours old",
@@ -184,8 +187,8 @@ test("Me with two areas' events: This week shows both areas' hours; no axe viola
   const school = await areaId(owner, "School");
   const friends = await areaId(owner, "Friends");
   const lastMonday = addDays(monday, -7);
-  await seedIn(owner, school, "Lecture", ...on(lastMonday, "09:00", "12:00"));
-  await seedIn(owner, friends, "Dinner", ...on(lastMonday, "18:00", "19:00"));
+  await seedIn(owner, school, "Lecture", ...on(lastMonday, "00:00", "02:00")); // 2h
+  await seedIn(owner, friends, "Dinner", ...on(lastMonday, "00:20", "01:20")); // 1h
   await seedIn(owner, school, "Study", ...on(monday, "00:00", "02:00")); // 2h
   await seedIn(owner, friends, "Coffee", ...on(monday, "00:20", "01:20")); // 1h
   // A fuller area page for axe: a habit, a person and a checklist item.
@@ -210,8 +213,8 @@ test("Me with two areas' events: This week shows both areas' hours; no axe viola
 
   await page.goto("/me");
   const week = page.getByRole("region", { name: "This week" });
-  // The average is over the 6 full weeks before this one: 3h and 1h last week.
-  await expect(week.getByText("School: 2h this week, usual 30m")).toBeAttached();
+  // The average is over the 6 weeks before this one, each to the same time: 2h and 1h last week.
+  await expect(week.getByText("School: 2h this week, usual 20m")).toBeAttached();
   await expect(week.getByText("Friends: 1h this week, usual 10m")).toBeAttached();
   await expectNoAxeViolations(page);
 
