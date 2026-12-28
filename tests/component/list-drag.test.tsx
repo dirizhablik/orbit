@@ -128,7 +128,7 @@ const up = (y: number, x = 50) =>
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
 const settle = () => act(() => new Promise((resolve) => setImmediate(resolve)));
 /** y on Today's column for a minute of the day. */
-const yAt = (minute: number) => minute - 480;
+const yAt = (minute: number) => minute;
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -147,7 +147,7 @@ describe("Drag from Today's list", () => {
     down(row("Buy groceries"));
     move(yAt(620));
     expect(ghost()).toHaveTextContent("Buy groceries10:15am to 10:45am");
-    expect(ghost()).toHaveStyle({ top: "135px", height: "30px" });
+    expect(ghost()).toHaveStyle({ top: "615px", height: "30px" });
     up(yAt(620));
     expect(ghost()).toBeNull();
     expect(actions.schedule).toHaveBeenCalledWith({
@@ -296,7 +296,7 @@ describe("Drag from Week's tray", () => {
     ).mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 700, height: 2000 }));
     const wednesday = screen.getByRole("group", { name: "Wednesday, Dec 9" });
     pointerOver(() => wednesday);
-    const y = (620 - 480) * 0.6; // 10:20am
+    const y = 620 * 0.6; // 10:20am
     down(screen.getByRole("button", { name: "Buy groceries, 30 min" }));
     move(y);
     expect(within(wednesday).getByText("10:15am to 10:45am")).toBeInTheDocument();

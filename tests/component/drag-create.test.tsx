@@ -112,7 +112,7 @@ function renderWeek() {
   return { actions };
 }
 
-/** Today's hours: 1 px a minute from 8am, its top at y = 0 in jsdom. */
+/** Today's hours: 1 px a minute from midnight, its top at y = 0 in jsdom. */
 const timeline = () => screen.getByRole("region", { name: "Timeline" }).lastElementChild!;
 const card = () => screen.getByRole("dialog");
 const ghost = () => document.querySelector("[data-drag-ghost]");
@@ -140,13 +140,13 @@ afterEach(() => {
 describe("Drag on empty time (mouse)", () => {
   it("2pm to 3:15pm: the ghost shows the range, the card opens for it, Escape creates it", () => {
     const { actions } = renderToday();
-    down(timeline(), 360);
-    move(400);
+    down(timeline(), 840);
+    move(880);
     expect(ghost()).toHaveTextContent("2pm to 2:45pm");
-    move(435);
+    move(915);
     expect(ghost()).toHaveTextContent("2pm to 3:15pm");
     expect(screen.queryByRole("dialog")).toBeNull();
-    up(timeline(), 435);
+    up(timeline(), 915);
 
     expect(ghost()).toBeNull();
     const title = within(card()).getByLabelText("Title");
@@ -169,31 +169,31 @@ describe("Drag on empty time (mouse)", () => {
 
   it("dragging up from 3:15pm to 2pm gives the same range", () => {
     renderToday();
-    down(timeline(), 435);
-    move(360);
+    down(timeline(), 915);
+    move(840);
     expect(ghost()).toHaveTextContent("2pm to 3:15pm");
-    up(timeline(), 360);
+    up(timeline(), 840);
     expect(within(card()).getByLabelText("Start time")).toHaveValue("14:00");
     expect(within(card()).getByLabelText("End time")).toHaveValue("15:15");
   });
 
   it("a 2 px drag is a click: a 1-hour event at the half hour", () => {
     renderToday();
-    down(timeline(), 167); // 10:47
-    move(169);
+    down(timeline(), 647); // 10:47
+    move(649);
     expect(ghost()).toBeNull();
-    up(timeline(), 169);
+    up(timeline(), 649);
     expect(within(card()).getByLabelText("Start time")).toHaveValue("10:30");
     expect(within(card()).getByLabelText("End time")).toHaveValue("11:30");
   });
 
   it("Escape during the drag leaves no ghost and no card", () => {
     const { actions } = renderToday();
-    down(timeline(), 360);
-    move(435);
+    down(timeline(), 840);
+    move(915);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(ghost()).toBeNull();
-    up(timeline(), 435);
+    up(timeline(), 915);
     expect(ghost()).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-draft-block]")).toBeNull();
@@ -205,8 +205,8 @@ describe("Drag on empty time (mouse)", () => {
     const lectureBlock = screen.getByRole("button", { name: /^Lecture,/ });
     fireEvent.click(lectureBlock);
     within(card()).getByLabelText("Title").focus();
-    down(timeline(), 360);
-    move(435);
+    down(timeline(), 840);
+    move(915);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(lectureBlock).not.toHaveFocus();
   });
@@ -221,24 +221,24 @@ describe("Drag on empty time (mouse)", () => {
     const panel = screen.getByRole("region", { name: "Event details" });
     expect(within(panel).getByLabelText("Title")).toHaveValue("Lecture notes");
 
-    down(timeline(), 360);
-    move(435);
+    down(timeline(), 840);
+    move(915);
     expect(screen.queryByRole("region", { name: "Event details" })).toBeNull();
     expect(actions.update).toHaveBeenCalledWith({
       target: lecture.ref,
       patch: { title: "Lecture notes" },
     });
-    up(timeline(), 435);
+    up(timeline(), 915);
     expect(within(card()).getByLabelText("Start time")).toHaveValue("14:00");
   });
 
   it("on Week (0.6 px a minute) the same drag in Thursday's column creates on Thursday", () => {
     renderWeek();
     const thursday = screen.getByRole("group", { name: "Thursday, Dec 10" });
-    down(thursday, 360 * 0.6);
-    move(435 * 0.6);
+    down(thursday, 840 * 0.6);
+    move(915 * 0.6);
     expect(within(thursday).getByText("2pm to 3:15pm")).toBeInTheDocument();
-    up(thursday, 435 * 0.6);
+    up(thursday, 915 * 0.6);
     expect(within(card()).getByLabelText("Starts")).toHaveValue("2026-12-10");
     expect(within(card()).getByLabelText("Start time")).toHaveValue("14:00");
     expect(within(card()).getByLabelText("End time")).toHaveValue("15:15");
@@ -263,11 +263,11 @@ describe("A card that asks", () => {
     fireEvent.click(lectureBlock);
     fireEvent.change(within(card()).getByLabelText("Title"), { target: { value: "Seminar" } });
 
-    down(hours, 360);
-    move(435);
+    down(hours, 840);
+    move(915);
     expect(screen.getByRole("alertdialog", { name: "Change repeating event" })).toBeVisible();
     expect(ghost()).toBeNull();
-    up(hours, 435);
+    up(hours, 915);
     await act(async () => {});
     expect(actions.create).not.toHaveBeenCalled();
     expect(actions.update).not.toHaveBeenCalled();
@@ -280,9 +280,9 @@ describe("A card that asks", () => {
 describe("Touch on empty time", () => {
   it("a quick tap with no editor open opens nothing", () => {
     renderToday();
-    down(timeline(), 167, "touch");
+    down(timeline(), 647, "touch");
     vi.advanceTimersByTime(100);
-    up(timeline(), 167);
+    up(timeline(), 647);
     vi.advanceTimersByTime(1000);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-draft-block]")).toBeNull();
@@ -294,9 +294,9 @@ describe("Touch on empty time", () => {
     fireEvent.change(within(card()).getByLabelText("Title"), {
       target: { value: "Lecture notes" },
     });
-    down(timeline(), 400, "touch");
+    down(timeline(), 880, "touch");
     vi.advanceTimersByTime(100);
-    up(timeline(), 400);
+    up(timeline(), 880);
     vi.advanceTimersByTime(1000);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-draft-block]")).toBeNull();
@@ -306,13 +306,13 @@ describe("Touch on empty time", () => {
 
   it("a 500 ms hold at 10:47 shows 10:30–11:30 and, released, opens a card for exactly that", () => {
     renderToday();
-    down(timeline(), 167, "touch");
+    down(timeline(), 647, "touch");
     act(() => {
       vi.advanceTimersByTime(500);
     });
     // The lift shows what a release keeps, not a 15-minute range from the press point.
     expect(ghost()).toHaveTextContent("10:30am to 11:30am");
-    up(timeline(), 167);
+    up(timeline(), 647);
     expect(ghost()).toBeNull();
     expect(within(card()).getByLabelText("Start time")).toHaveValue("10:30");
     expect(within(card()).getByLabelText("End time")).toHaveValue("11:30");

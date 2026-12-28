@@ -173,15 +173,15 @@ describe("Meals on Week", () => {
       expect(basic(date, "lunch")).not.toBeNull();
     }
     expect(basic(MONDAY, "wind")).toBeNull();
-    // The week starts at 7am, the last hour of sleep: lunch 12:30 is 330 minutes down.
-    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${330 * PX}px`);
+    // The week is drawn from midnight: lunch 12:30 is 750 minutes down.
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${750 * PX}px`);
     expect(basic(MONDAY, "lunch")).toHaveAttribute("data-flip-key");
   });
 
   it("a class over lunch on Monday moves Monday's lunch only", () => {
     renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
-    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${390 * PX}px`); // 1:30pm
-    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${330 * PX}px`);
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${810 * PX}px`); // 1:30pm
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${750 * PX}px`);
   });
 
   it("a free event under Monday's lunch draws that lunch narrow on the right", () => {
@@ -192,7 +192,7 @@ describe("Meals on Week", () => {
 
   it("a pending drag of the class from Monday to Tuesday re-plans both days' lunch", () => {
     renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
-    const y = 300 * PX + 6; // 12:10
+    const y = 720 * PX + 6; // 12:10
     const block = screen.getByRole("button", { name: /^Class,/ });
     down(block, y);
     Object.defineProperty(document, "elementFromPoint", {
@@ -202,20 +202,20 @@ describe("Meals on Week", () => {
     move(y, 400);
     up(block, y, 400);
     // Monday's lunch is back at 12:30; Tuesday's moved to 1:30pm.
-    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${330 * PX}px`);
-    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${390 * PX}px`);
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${750 * PX}px`);
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${810 * PX}px`);
   });
 
   it("dragging Tuesday's lunch within its column saves a move for Tuesday", async () => {
     const actions = renderWeek();
     const lunch = mealButton(TUESDAY, "lunch");
-    const y = 345 * PX;
+    const y = 765 * PX; // 12:45, inside lunch
     down(lunch, y);
     move(y + 45 * PX, 400); // the pointer wanders right: it stays in the column
     up(lunch, y + 45 * PX, 400);
     expect(actions.moveMeal).toHaveBeenCalledWith({ date: TUESDAY, meal: "lunch", minute: 795 });
     expect(actions.update).not.toHaveBeenCalled();
-    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${375 * PX}px`);
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${795 * PX}px`);
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Lunch moved to 1:15pm");
   });

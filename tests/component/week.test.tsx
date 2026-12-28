@@ -122,6 +122,13 @@ describe("WeekView", () => {
       );
   });
 
+  it("draws every hour from 1am, and a week without today opens scrolled to the wake hour", () => {
+    renderWeek("2026-12-14" as LocalDate);
+    const grid = screen.getByRole("region", { name: "Week timeline" });
+    expect(within(grid).getByText("1am")).toBeInTheDocument();
+    expect(grid.scrollTop).toBe(480 * 0.6 - 40);
+  });
+
   it('"New event" on this week starts today at the next half hour', () => {
     renderWeek(TODAY);
     fireEvent.click(screen.getByRole("button", { name: "New event" }));

@@ -10,7 +10,6 @@ vi.mock("next/navigation", () => ({
 import { TodayView } from "@/components/calendar/today-view";
 import { WeekView } from "@/components/calendar/week-view";
 import { EditorProvider } from "@/components/editor/editor-provider";
-import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { makeArea } from "../unit/fixtures";
@@ -203,7 +202,7 @@ describe("Click empty time to create", () => {
     await user.pointer({
       keys: "[MouseLeft]",
       target: timelineBackground(),
-      coords: { clientY: minute - DEFAULT_ROUTINE.up },
+      coords: { clientY: minute },
     });
   }
 
@@ -256,7 +255,7 @@ describe("Click empty time to create", () => {
     await user.pointer({
       keys: "[MouseLeft]",
       target: screen.getByRole("group", { name: "Wednesday, Dec 9" }),
-      coords: { clientY: (10 * 60 + 47 - DEFAULT_ROUTINE.up) * 0.6 },
+      coords: { clientY: (10 * 60 + 47) * 0.6 },
     });
     expect(within(card()).getByLabelText("Starts")).toHaveValue("2026-12-09");
     expect(within(card()).getByLabelText("Start time")).toHaveValue("10:30");

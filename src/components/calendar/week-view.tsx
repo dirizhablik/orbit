@@ -177,7 +177,7 @@ export function WeekView({
           <WeekTopRow days={days} areaColors={areaColors} off={off} />
           <WeekGrid
             days={days}
-            start={startMinute}
+            openAt={startMinute}
             zone={zone}
             timeFormat={timeFormat}
             areaColors={areaColors}

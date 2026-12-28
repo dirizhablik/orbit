@@ -165,7 +165,7 @@ export function TodayView({
           <DayTimeline
             day={day}
             nextDay={nextDay}
-            start={start}
+            openAt={start}
             isToday={isToday}
             zone={zone}
             timeFormat={timeFormat}
