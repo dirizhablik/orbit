@@ -45,7 +45,6 @@ import {
   weeklyMinutes,
   weeklyMinutesSoFar,
   type Bucket,
-  type Share,
   type Span,
   type Week,
 } from "./time";
@@ -133,14 +132,14 @@ const soonest = (spans: Span[]) =>
   spans.length ? spans.reduce((a, b) => (b.start < a.start ? b : a)) : null;
 
 /** Habits and people of unarchived areas, and minutes per area for each history week. */
-function live(h: History, share: Share = "full") {
+function live(h: History) {
   const ids = new Set(h.areas.filter((a) => a.archivedAt === null).map((a) => a.id));
   return {
     ids,
     habits: h.habits.filter((x) => ids.has(x.lifeAreaId)),
     people: h.people.filter((p) => ids.has(p.lifeAreaId)),
-    weekly: weeklyMinutes(h.past, h.weeks, h.now, share),
-    soFar: weeklyMinutesSoFar(h.past, h.weeks, h.now, h.zone, share),
+    weekly: weeklyMinutes(h.past, h.weeks, h.now),
+    soFar: weeklyMinutesSoFar(h.past, h.weeks, h.now, h.zone),
   };
 }
 
@@ -422,7 +421,7 @@ export function meSummary(h: History) {
     ...h,
     past: h.past.filter((s) => countsTowardDay(s, off)).map((s) => withoutOff(s, off)),
   };
-  const { ids, habits, people, weekly, soFar } = live(counting, "half");
+  const { ids, habits, people, weekly, soFar } = live(counting);
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -469,7 +468,7 @@ export function meSummary(h: History) {
       };
     });
 
-  const byArea = bucketMinutes(counting.past, h.zone, "half");
+  const byArea = bucketMinutes(counting.past, h.zone);
   const heat: Array<{
     /** Null for the "Tasks checked off" row. */
     areaId: LifeAreaId | null;

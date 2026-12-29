@@ -398,11 +398,42 @@ describe("a Gym + Friends event", () => {
   it("shows its hour on the Friends page", () => {
     expect(areaDetail(history({ past, areas }), FRIENDS)?.thisWeek).toBe(60);
   });
-  it("gives each area 30m in Me, the week staying 60m", () => {
-    const bars = meSummary(history({ past, areas })).bars;
+  it("a 1-hour event in Health and Friends adds 1h to both bars on Me", () => {
+    const HEALTH = "00000000-0000-4000-8000-0000000000d1" as LifeAreaId;
+    const p = [{ ...span("2026-12-08", "Walk", HEALTH, 60), alsoLifeAreaIds: [FRIENDS] }];
+    const me = meSummary(
+      history({ past: p, areas: [area(HEALTH, "Health", 0), ...areas.slice(1)] }),
+    );
+    expect(me.bars.map((b) => [b.areaId, b.thisWeek])).toEqual([
+      [HEALTH, 60],
+      [FRIENDS, 60],
+    ]);
+    expect(me.heat.map((r) => [r.areaId, r.buckets.morning])).toEqual([
+      [HEALTH, 60],
+      [FRIENDS, 60],
+    ]);
+  });
+  it("with switched-off areas, keeps the counting extras and promotes the first to main", () => {
+    const OFF1 = "00000000-0000-4000-8000-0000000000d2" as LifeAreaId;
+    const HEALTH = "00000000-0000-4000-8000-0000000000d1" as LifeAreaId;
+    const off = (id: LifeAreaId, name: string, o: number) => ({
+      ...area(id, name, o),
+      counts: false,
+    });
+    const as = [
+      off(GYM, "Gym", 0),
+      area(FRIENDS, "Friends", 1),
+      area(HEALTH, "Health", 2),
+      off(OFF1, "Sleep", 3),
+    ];
+    const past = [
+      { ...span("2026-12-08", "Climb", GYM, 60), alsoLifeAreaIds: [FRIENDS, HEALTH] },
+      { ...span("2026-12-09", "Study", HEALTH, 30), alsoLifeAreaIds: [OFF1, FRIENDS] },
+    ];
+    const bars = meSummary(history({ past, areas: as })).bars;
     expect(bars.map((b) => [b.areaId, b.thisWeek])).toEqual([
-      [GYM, 30],
-      [FRIENDS, 30],
+      [FRIENDS, 90],
+      [HEALTH, 90],
     ]);
   });
 });
