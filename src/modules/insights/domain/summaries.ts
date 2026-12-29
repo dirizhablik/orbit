@@ -1,5 +1,18 @@
-import type { BasicOverride, Routine } from "@/modules/basics/domain";
-import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import {
+  basicsOfDay,
+  type BasicOverride,
+  type OffRanges,
+  type Routine,
+  type SleepBasic,
+  type SleepOverride,
+} from "@/modules/basics/domain";
+import {
+  addDays,
+  countsTowardDay,
+  offAreas,
+  type CalendarDay,
+  type CalendarItem,
+} from "@/modules/events/domain";
 import { cadenceText, type Habit, type HabitCheckoff } from "@/modules/habits/domain";
 import type { ChecklistItem, LifeArea, Person } from "@/modules/life-areas/domain";
 import { assignSlots } from "@/modules/planning/domain";
@@ -29,6 +42,7 @@ import {
   bucketOfInstant,
   daysBetween,
   weeklyMinutes,
+  weeklyMinutesSoFar,
   type Bucket,
   type Share,
   type Span,
@@ -37,6 +51,29 @@ import {
 import { trackSuggestion } from "./track";
 
 const DAY_MS = 86_400_000;
+
+/** Each night of the last 4 weeks, placed as the calendar and the user's changes had it. */
+function pastNights(h: History): SleepBasic[] {
+  const from = addDays(h.today, -27);
+  const ctx = {
+    routine: h.routine,
+    places: [],
+    walks: [],
+    overrides: [],
+    sleepOverrides: h.sleepOverrides,
+  };
+  const byDate = new Map(h.days.map((d) => [d.date, d]));
+  // A night placed after midnight shows only on the next day, so read every day and keep each once.
+  const nights = new Map<string, SleepBasic>();
+  for (const day of h.days) {
+    const basics = basicsOfDay(day, ctx, h.zone, h.now, {
+      prev: byDate.get(addDays(day.date, -1)),
+      next: byDate.get(addDays(day.date, 1)),
+    });
+    for (const b of basics) if (b.kind === "sleep") nights.set(b.key, b);
+  }
+  return [...nights.values()].filter((n) => n.night >= from && n.night < h.today);
+}
 
 /** Everything Areas, Slipping and Me read, loaded once per page view. */
 export type History = {
@@ -62,11 +99,14 @@ export type History = {
   open: Task[];
   routine: Routine;
   overrides: BasicOverride[];
+  /** Sleep nights the user set, from the window start (one day earlier for the first morning). */
+  sleepOverrides: SleepOverride[];
   log: LogEntry[];
   hidden: Set<string>;
   /** What a slot must not land on: busy events, meals and walks. */
   busy: InstantRange[];
-  slotEnd: number;
+  /** Where no slot goes: the routine's off hours (`offRanges`). */
+  off: OffRanges;
 };
 
 export type AreaNote =
@@ -84,7 +124,7 @@ const bySortOrder = (a: { sortOrder: number }, b: { sortOrder: number }) =>
   a.sortOrder - b.sortOrder;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const thisWeekOf = (weekly: Minutes, id: LifeAreaId | null) => weekly.at(-1)!.get(id) ?? 0;
-/** Mean of the 6 full weeks before this one. */
+/** Mean of the 6 weeks before this one, each counted to the same weekday and time as now. */
 const averageOf = (weekly: Minutes, id: LifeAreaId | null) =>
   sum(weekly.slice(-7, -1).map((w) => w.get(id) ?? 0)) / 6;
 const areaOf = (s: Slip) => (s.kind === "habit" ? s.habit.lifeAreaId : s.person.lifeAreaId);
@@ -99,6 +139,7 @@ function live(h: History, share: Share = "full") {
     habits: h.habits.filter((x) => ids.has(x.lifeAreaId)),
     people: h.people.filter((p) => ids.has(p.lifeAreaId)),
     weekly: weeklyMinutes(h.past, h.weeks, h.now, share),
+    soFar: weeklyMinutesSoFar(h.past, h.weeks, h.now, h.zone, share),
   };
 }
 
@@ -227,10 +268,10 @@ function personMeta(person: Person, lastSeen: LocalDate | null, today: LocalDate
 export function areaDetail(h: History, areaId: LifeAreaId) {
   const area = h.areas.find((a) => a.id === areaId);
   if (!area) return null;
-  const { habits, people, weekly } = live(h);
+  const { habits, people, weekly, soFar } = live(h);
   const all = slips(h, habits, people);
   const thisWeek = thisWeekOf(weekly, areaId);
-  const average = averageOf(weekly, areaId);
+  const average = averageOf(soFar, areaId);
 
   const habitRows = habits
     .filter((x) => x.lifeAreaId === areaId)
@@ -353,7 +394,7 @@ export function slippingRows(
       now: h.now,
       zone: h.zone,
       minutesOf: (r) => r.minutes,
-      endMinute: h.slotEnd,
+      off: h.off,
     },
   );
   const limit = Date.parse(h.now) + 7 * DAY_MS;
@@ -363,9 +404,23 @@ export function slippingRows(
   });
 }
 
+/** A counting span keeps only its counting areas: one in an off area gets the whole span. */
+function withoutOff<S extends Span>(s: S, off: ReadonlySet<LifeAreaId>): S {
+  if (s.alsoLifeAreaId !== null && off.has(s.alsoLifeAreaId)) return { ...s, alsoLifeAreaId: null };
+  if (s.lifeAreaId !== null && off.has(s.lifeAreaId) && s.alsoLifeAreaId !== null)
+    return { ...s, lifeAreaId: s.alsoLifeAreaId, alsoLifeAreaId: null };
+  return s;
+}
+
 /** Me: the week's recap, 8-week trends, goals, when things happen and patterns. */
 export function meSummary(h: History) {
-  const { ids, habits, people, weekly } = live(h, "half");
+  const off = offAreas(h.areas);
+  // Load consumers see only what counts; habits, people and Slipping keep every span.
+  const counting = {
+    ...h,
+    past: h.past.filter((s) => countsTowardDay(s, off)).map((s) => withoutOff(s, off)),
+  };
+  const { ids, habits, people, weekly, soFar } = live(counting, "half");
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -386,7 +441,7 @@ export function meSummary(h: History) {
     .map((b) => ({
       ...b,
       thisWeek: thisWeekOf(weekly, b.areaId),
-      average: averageOf(weekly, b.areaId),
+      average: averageOf(soFar, b.areaId),
     }))
     .filter((b) => b.thisWeek > 0 || b.average > 0);
 
@@ -412,7 +467,7 @@ export function meSummary(h: History) {
       };
     });
 
-  const byArea = bucketMinutes(h.past, h.zone, "half");
+  const byArea = bucketMinutes(counting.past, h.zone, "half");
   const heat: Array<{
     /** Null for the "Tasks checked off" row. */
     areaId: LifeAreaId | null;
@@ -431,17 +486,33 @@ export function meSummary(h: History) {
     heat.push({ areaId: null, label: "Tasks checked off", color: null, buckets });
   }
 
+  // Minutes of this week in each switched-off area, at full weight, up to now.
+  const offWeekly = weeklyMinutes(
+    // Every area off, busy or free: an imported "Sleep" is often marked free. Tasks always count.
+    h.past.filter((s) => {
+      const ids = [s.lifeAreaId, s.alsoLifeAreaId].filter((id) => id !== null);
+      return !s.task && ids.length > 0 && ids.every((id) => off.has(id));
+    }),
+    h.weeks.slice(-1),
+    h.now,
+  )[0]!;
+  const notCounted = areas
+    .filter((a) => off.has(a.id) && (offWeekly.get(a.id) ?? 0) > 0)
+    .map((a) => ({ name: a.name, minutes: offWeekly.get(a.id)! }));
+
   const input = {
     zone: h.zone,
     today: h.today,
     now: h.now,
     weeks: h.weeks,
     spans: h.past,
+    counting: counting.past,
     areas: areas.filter((a) => ids.has(a.id)),
     completed,
     people,
     routine: h.routine,
     overrides: h.overrides,
+    nights: pastNights(h),
     log: h.log,
   };
   return {
@@ -450,6 +521,7 @@ export function meSummary(h: History) {
     trends,
     goals,
     heat,
+    notCounted,
     patterns: patternsFor(input),
     enoughHistory: firstHistoryWeek(input) !== null,
   };

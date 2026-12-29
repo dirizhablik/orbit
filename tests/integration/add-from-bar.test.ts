@@ -7,6 +7,7 @@ import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-reposi
 import { SupabaseProfileRepository } from "@/infrastructure/db/profile-repository";
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { SupabaseTaskRepository } from "@/infrastructure/db/task-repository";
+import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import type { Actor } from "@/modules/shared/application";
 import { TimeZoneIdSchema, type Instant, type UserId } from "@/modules/shared/domain";
 import { addFromBar } from "@/modules/tasks/application/add-from-bar";
@@ -107,5 +108,23 @@ describe("addFromBar against the database", () => {
     expect(Date.parse(offDay.start!)).toBe(Date.parse("2026-12-13T14:00:00Z"));
     const event = await a.user.client.from("events").select().eq("id", offDay.eventId!).single();
     expect(Date.parse(event.data!.start_at!)).toBe(Date.parse("2026-12-13T14:00:00Z"));
+  });
+
+  it("suggests from the routine's wake, and never in a night shift's sleep", async () => {
+    const a = await setUp("a");
+    const day = await addFromBar(a.actor, { text: "read sunday 30m" }, a.deps, NOW);
+    expect(Date.parse(day.start!)).toBe(Date.parse("2026-12-13T13:00:00Z")); // 08:00, was 09:00
+
+    // Up 15:00, bed 07:00, no heavy work after 05:00: off 05:00 to 15:00.
+    const shift = { ...DEFAULT_ROUTINE, up: 900, bed: 420, heavyAfter: 300 };
+    await a.deps.basics.routine.save(a.actor.userId, shift);
+    const early = await addFromBar(a.actor, { text: "read sunday 1h" }, a.deps, NOW);
+    expect(Date.parse(early.start!)).toBe(Date.parse("2026-12-13T05:00:00Z")); // 00:00
+    // 01:00-05:00 ends right where off hours start; the next block waits for 15:00 or later
+    // (lunch, kept out of sleep, may follow the wake).
+    const edge = await addFromBar(a.actor, { text: "write sunday 4h" }, a.deps, NOW);
+    expect(Date.parse(edge.start!)).toBe(Date.parse("2026-12-13T06:00:00Z")); // 01:00
+    const late = await addFromBar(a.actor, { text: "run sunday 2h" }, a.deps, NOW);
+    expect(Date.parse(late.start!)).toBeGreaterThanOrEqual(Date.parse("2026-12-13T20:00:00Z"));
   });
 });

@@ -1,6 +1,11 @@
 process.env.TZ = "Asia/Tokyo"; // the laptop's zone differs from the profile's
 import { describe, expect, it } from "vitest";
-import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
+import {
+  addDays,
+  wallTimeToInstant,
+  type CalendarDay,
+  type CalendarItem,
+} from "@/modules/events/domain";
 import {
   bucketMinutes,
   bucketOfInstant,
@@ -9,6 +14,7 @@ import {
   minutesByArea,
   spansOf,
   weeklyMinutes,
+  weeklyMinutesSoFar,
 } from "@/modules/insights/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
@@ -32,6 +38,7 @@ function ev(
     timing: { kind: "timed", start: at(start), end: at(end) },
     lifeAreaId: area,
     alsoLifeAreaId: also,
+    busy: true,
   } as CalendarItem;
 }
 function day(date: string, ...timed: CalendarItem[]): CalendarDay {
@@ -228,4 +235,72 @@ describe("hoursText", () => {
     [150, "2.5h"],
     [1620, "27h"],
   ])("%s -> %s", (m, text) => expect(hoursText(m)).toBe(text));
+});
+
+describe("weeklyMinutesSoFar", () => {
+  // One hour at 09:00 and one at 15:00 local every day of every week.
+  const run = (zone: TimeZoneId, firstMonday: string, nowIso: string, n = 2) => {
+    const weeks = Array.from({ length: n }, (_, i) => {
+      const start = addDays(d(firstMonday), i * 7);
+      return { start, end: addDays(start, 7) };
+    });
+    const days = weeks.flatMap((w) =>
+      Array.from({ length: 7 }, (_, k) => {
+        const date = addDays(w.start, k);
+        const iso = (h: number) => wallTimeToInstant(date, h * 60, zone);
+        return day(date, ev(`a${date}`, iso(9), iso(10)), ev(`b${date}`, iso(15), iso(16)));
+      }),
+    );
+    return weeklyMinutesSoFar(spansOf(days, zone), weeks, at(nowIso), zone, "full").map(
+      (m) => m.get(A) ?? 0,
+    );
+  };
+  it("caps the earlier week at the same weekday and wall time (zone differs from server)", () => {
+    // Wed 12:00 New York = 17:00Z: Mon and Tue both hours plus Wed 09:00 = 3 hours.
+    expect(run(NY, "2026-12-07", "2026-12-09T17:00:00.000Z", 1)).toEqual([300]);
+    expect(run(NY, "2026-11-30", "2026-12-09T17:00:00.000Z")).toEqual([300, 300]);
+  });
+  it("keeps the wall time across fall-back (Nov 1)", () => {
+    // Prior week Oct 26-Nov 1 holds the 25-hour day; now is Wed Nov 11 12:00 EST = 17:00Z.
+    expect(run(NY, "2026-11-02", "2026-11-11T17:00:00.000Z")[0]).toBe(300);
+    expect(run(NY, "2026-10-26", "2026-11-04T17:00:00.000Z")).toEqual([300, 300]);
+  });
+  it("keeps the wall time across spring-forward (Mar 8)", () => {
+    // Wed Mar 11 12:00 EDT = 16:00Z; the earlier week holds Sunday Mar 8.
+    expect(run(NY, "2026-03-02", "2026-03-11T16:00:00.000Z")).toEqual([300, 300]);
+  });
+  it("works across month end and year end", () => {
+    expect(run(NY, "2026-12-28", "2027-01-06T17:00:00.000Z")).toEqual([300, 300]);
+  });
+
+  describe("on a transition Sunday (k = 6)", () => {
+    // One all-day event on the transition Sunday of the earlier week; minutes counted = real time up to the cap.
+    const onSunday = (sunday: string, monday: string, nowIso: string) => {
+      const weeks = [0, 7].map((n) => ({
+        start: addDays(d(monday), n),
+        end: addDays(d(monday), n + 7),
+      }));
+      const wholeDay = ev(
+        "all",
+        wallTimeToInstant(d(sunday), 0, NY),
+        wallTimeToInstant(addDays(d(sunday), 1), 0, NY),
+      );
+      const spans = spansOf([day(sunday, wholeDay)], NY);
+      return weeklyMinutesSoFar(spans, weeks, at(nowIso), NY)[0]!.get(A) ?? 0;
+    };
+    it("fall-back: noon is 13 real hours after midnight, not 12", () => {
+      expect(onSunday("2026-11-01", "2026-10-26", "2026-11-08T17:00:00.000Z")).toBe(780);
+    });
+    it("spring-forward: noon is 11 real hours after midnight, not 12", () => {
+      expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T16:00:00.000Z")).toBe(660);
+    });
+    it("spring-forward: a cap at 03:00 is 2 real hours after midnight (naive arithmetic gives 180)", () => {
+      // now = Sun Mar 15 03:00 EDT; Mar 8 03:00 EDT is the first instant after the gap.
+      expect(onSunday("2026-03-08", "2026-03-02", "2026-03-15T07:00:00.000Z")).toBe(120);
+    });
+    it("fall-back: a cap at 02:30 is 3.5 real hours after midnight (naive arithmetic gives 150)", () => {
+      // now = Sun Nov 8 02:30 EST; Nov 1 02:30 EST comes after the repeated hour.
+      expect(onSunday("2026-11-01", "2026-10-26", "2026-11-08T07:30:00.000Z")).toBe(210);
+    });
+  });
 });

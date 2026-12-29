@@ -4,8 +4,9 @@ import {
   RoutineSchema,
   bedMinute,
   heavyAfterMinute,
+  mealWindow,
+  offRanges,
   planBasics,
-  slotEndMinute,
 } from "@/modules/basics/domain";
 import { wallTimeToInstant } from "@/modules/events/domain";
 import { TimeZoneIdSchema, type LocalDate } from "@/modules/shared/domain";
@@ -49,14 +50,54 @@ describe("routine", () => {
     expect(heavyAfterMinute({ ...DEFAULT_ROUTINE, heavyAfter: 720 })).toBe(720);
   });
 
-  it("ends the slot finder's day at 22:00, the heavy-work cutoff, or wind-down, whichever is first", () => {
+  it("puts off hours from the heavy-work cutoff (or wind-down) to the usual wake", () => {
     const r = (over: Partial<typeof DEFAULT_ROUTINE>) => ({ ...DEFAULT_ROUTINE, ...over });
-    expect(slotEndMinute(DEFAULT_ROUTINE)).toBe(1320);
-    expect(slotEndMinute(r({ heavyAfter: 60, bed: 120 }))).toBe(1320); // 1am: 22:00 still caps
-    expect(slotEndMinute(r({ heavyAfter: 1200 }))).toBe(1200);
-    expect(slotEndMinute(r({ bed: 1260 }))).toBe(1200); // bed 21:00: nothing after 20:00
-    expect(slotEndMinute(r({ bed: 0 }))).toBe(1320); // midnight
-    expect(slotEndMinute(r({ bed: 720 }))).toBe(660); // noon
+    expect(offRanges(DEFAULT_ROUTINE)).toEqual([
+      [0, 480],
+      [1320, 1440],
+    ]);
+    // Bed 01:00, heavy work until 23:00, up 09:00.
+    expect(offRanges(r({ bed: 60, heavyAfter: 1380, up: 540 }))).toEqual([
+      [0, 540],
+      [1380, 1440],
+    ]);
+    // Night shift: up 15:00, bed 07:00, heavy work until 05:00.
+    expect(offRanges(r({ up: 900, bed: 420, heavyAfter: 300 }))).toEqual([[300, 900]]);
+    // Bed 21:00: wind-down from 20:00 comes before the 22:00 cutoff.
+    expect(offRanges(r({ bed: 1260 }))).toEqual([
+      [0, 480],
+      [1200, 1440],
+    ]);
+    // Bed at noon: wind-down from 11:00.
+    expect(offRanges(r({ bed: 720 }))).toEqual([
+      [0, 480],
+      [660, 1440],
+    ]);
+  });
+
+  it("measures the awake day from wake when the cutoff and bed sit on opposite sides of noon", () => {
+    const r = (over: Partial<typeof DEFAULT_ROUTINE>) => ({ ...DEFAULT_ROUTINE, ...over });
+    // Afternoon sleeper: up 21:00, heavy work until 11:00, bed 13:00. Off 11:00 to 21:00.
+    expect(offRanges(r({ up: 1260, heavyAfter: 660, bed: 780 }))).toEqual([[660, 1260]]);
+    // Early riser: up 04:00, heavy work until 11:00, bed 20:00. Off 11:00 to 04:00.
+    expect(offRanges(r({ up: 240, heavyAfter: 660, bed: 1200 }))).toEqual([
+      [0, 240],
+      [660, 1440],
+    ]);
+  });
+
+  it("a cutoff at the wake time is no cutoff, not a day with no awake hours", () => {
+    const r = (over: Partial<typeof DEFAULT_ROUTINE>) => ({ ...DEFAULT_ROUTINE, ...over });
+    // Up 08:00, heavy work until 08:00, bed 00:00: only the 23:00 wind-down ends the day.
+    expect(offRanges(r({ heavyAfter: 480 }))).toEqual([
+      [0, 480],
+      [1380, 1440],
+    ]);
+    // Bed 09:00, an hour after an 08:00 wake: the 22:00 cutoff ends the day.
+    expect(offRanges(r({ bed: 540 }))).toEqual([
+      [0, 480],
+      [1320, 1440],
+    ]);
   });
 
   it("winds down the hour before bed at bed 0 (midnight) and bed 720 (noon)", () => {
@@ -71,6 +112,8 @@ describe("routine", () => {
         places: [],
         walks: [],
         overrides: [],
+        nearby: [],
+        sleepOverrides: [],
         now: wallTimeToInstant(date, 0, zone),
       }).find((b) => b.kind === "wind");
     expect(wind(0)).toMatchObject({
@@ -81,5 +124,26 @@ describe("routine", () => {
       start: wallTimeToInstant(date, 660, zone),
       end: wallTimeToInstant(date, 720, zone),
     });
+  });
+});
+
+describe("mealWindow", () => {
+  it("is 90 minutes before to 150 after the meal", () => {
+    expect(mealWindow(DEFAULT_ROUTINE, "lunch")).toEqual({ from: 660, to: 900 });
+  });
+
+  it("starts no earlier than waking", () => {
+    const r = { ...DEFAULT_ROUTINE, up: 330, meals: { ...DEFAULT_ROUTINE.meals, breakfast: 360 } };
+    expect(mealWindow(r, "breakfast")).toEqual({ from: 330, to: 510 });
+  });
+
+  it("never reaches into wind-down", () => {
+    const r = { ...DEFAULT_ROUTINE, bed: 1380, meals: { ...DEFAULT_ROUTINE.meals, dinner: 1260 } };
+    expect(mealWindow(r, "dinner")).toEqual({ from: 1170, to: 1320 });
+  });
+
+  it("is unclipped for a meal outside the usual awake span", () => {
+    const r = { ...DEFAULT_ROUTINE, meals: { ...DEFAULT_ROUTINE.meals, dinner: 120 } };
+    expect(mealWindow(r, "dinner")).toEqual({ from: 30, to: 270 });
   });
 });

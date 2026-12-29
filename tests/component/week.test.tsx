@@ -19,11 +19,13 @@ import {
 import {
   TaskIdSchema,
   type Instant,
+  type LifeAreaId,
   type LocalDate,
   type TimeZoneId,
 } from "@/modules/shared/domain";
 import type { Task } from "@/modules/tasks/domain";
-import { makeTask } from "../unit/fixtures";
+import type { LifeArea } from "@/modules/life-areas/domain";
+import { makeArea, makeTask } from "../unit/fixtures";
 
 const NY = "America/New_York" as TimeZoneId;
 const TODAY = "2026-12-07" as LocalDate; // a Monday
@@ -62,6 +64,7 @@ function renderWeek(
   start: LocalDate,
   edit: (days: CalendarDay[]) => void = () => {},
   needsTime: Task[] = [],
+  areas: LifeArea[] = [],
 ) {
   const days = emptyDays(start, 7);
   edit(days);
@@ -73,7 +76,7 @@ function renderWeek(
         now={Date.now()}
         days={days}
         tasks={{ needsTime, asOf: 0 }}
-        areas={[]}
+        areas={areas}
         asOf={0}
         zone={NY}
         timeFormat="12h"
@@ -90,6 +93,42 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("WeekView", () => {
+  it("draws events lighter when their only area is switched off", () => {
+    const SLEEP = "00000000-0000-4000-8000-0000000000b1" as LifeAreaId;
+    const off = [makeArea({ id: SLEEP, name: "Sleep", counts: false })];
+    renderWeek(
+      TODAY,
+      (days) => {
+        days[0]!.allDay.push(item({ title: "Retreat", lifeAreaId: SLEEP }));
+        days[0]!.timed.push(
+          item({
+            title: "Nap",
+            lifeAreaId: SLEEP,
+            timing: {
+              kind: "timed",
+              start: "2026-12-07T15:00:00.000Z" as Instant,
+              end: "2026-12-07T16:00:00.000Z" as Instant,
+            },
+          }),
+        );
+      },
+      [],
+      off,
+    );
+    for (const name of [/Retreat/, /Nap/])
+      expect(screen.getByRole("button", { name }).closest("[data-counts]")).toHaveAttribute(
+        "data-counts",
+        "false",
+      );
+  });
+
+  it("draws every hour from 1am, and a week without today opens scrolled to the wake hour", () => {
+    renderWeek("2026-12-14" as LocalDate);
+    const grid = screen.getByRole("region", { name: "Week timeline" });
+    expect(within(grid).getByText("1am")).toBeInTheDocument();
+    expect(grid.scrollTop).toBe(480 * 0.6 - 40);
+  });
+
   it('"New event" on this week starts today at the next half hour', () => {
     renderWeek(TODAY);
     fireEvent.click(screen.getByRole("button", { name: "New event" }));
@@ -138,6 +177,39 @@ describe("WeekView", () => {
     // Screen readers hear which day a block is on.
     const tuesday = screen.getByRole("group", { name: "Tuesday, Dec 8" });
     expect(within(tuesday).getByRole("button", { name: /^Lab shift/ })).toBeInTheDocument();
+    expect(screen.getByText(/Tuesday is heavy\./)).toBeInTheDocument();
+  });
+
+  it("9h 36m is heavy for the default 16h awake day, and a switched-off Sleep event adds nothing", () => {
+    const SLEEP = "00000000-0000-4000-8000-0000000000b1" as LifeAreaId;
+    renderWeek(
+      TODAY,
+      (days) => {
+        days[1]!.timed.push(
+          item({
+            title: "Sleep",
+            lifeAreaId: SLEEP,
+            repeat: "Every day",
+            timing: {
+              kind: "timed",
+              start: "2026-12-08T05:00:00Z" as Instant, // 00:00 to 08:00 New York
+              end: "2026-12-08T13:00:00Z" as Instant,
+            },
+          }),
+          item({
+            title: "Lab shift",
+            timing: {
+              kind: "timed",
+              start: "2026-12-08T13:00:00Z" as Instant,
+              end: "2026-12-08T22:36:00Z" as Instant,
+            },
+          }),
+        );
+      },
+      [],
+      [makeArea({ id: SLEEP, name: "Sleep", counts: false })],
+    );
+    expect(screen.getByText("9h 36m planned")).toHaveClass("text-destructive");
     expect(screen.getByText(/Tuesday is heavy\./)).toBeInTheDocument();
   });
 

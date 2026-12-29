@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { addDays, type CalendarDay, type Undo } from "@/modules/events/domain";
 import type { EditDeps } from "@/modules/events/application/ports";
-import { basicsBusy, slotEndMinute } from "@/modules/basics/domain";
+import { basicsBusy, offRanges } from "@/modules/basics/domain";
 import { getBasicsContext, type BasicsDeps } from "@/modules/basics/application";
 import { calendarDays } from "@/modules/integrations/application/views";
 import type { IntegrationDeps } from "@/modules/integrations/application/ports";
@@ -137,7 +137,7 @@ export async function getTaskList(
     now,
     zone,
     minutesOf: taskLength,
-    endMinute: slotEndMinute(ctx.routine),
+    off: offRanges(ctx.routine),
   });
   return {
     needsTime: orbit,

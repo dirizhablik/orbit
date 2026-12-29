@@ -1,27 +1,43 @@
 "use client";
 
 import { type PointerEvent, useState, useSyncExternalStore } from "react";
-import type { Basic } from "@/modules/basics/domain";
+import { sleptText, type Basic, type SleepBasic } from "@/modules/basics/domain";
 import { minuteOfDay } from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/editor/editor-provider";
-import { minuteAtY, movedStart } from "./drag-geometry";
 import type { DragStore } from "./drag-ghost";
+import { LAST_MOVE_START } from "./drag-geometry";
 import { clockOfMinute, formatClock, type TimeFormat } from "./format";
 import { MealCard } from "./meal-card";
-import type { Point, useDragGesture } from "./use-drag-gesture";
+import { SleepBlock } from "./sleep-block";
+import { SleepCard } from "./sleep-card";
+import { shift, sleepTimes } from "./sleep-times";
+import { MEAL_EDGE, useBasicDrag } from "./use-basic-drag";
+import type { useDragGesture } from "./use-drag-gesture";
 
 export type PlacedMeal = Extract<Basic, { kind: "meal"; start: Instant }>;
 type Walk = Extract<Basic, { kind: "walk" }>;
 
 const MEAL_MINUTES = 30;
-const LAST_MEAL_START = 1440 - MEAL_MINUTES;
-/** The prototype's `.blk.auto` edge: quiet gray, no area. */
-const MEAL_EDGE = "#c4c7cc";
 
 /** "lunch" -> "Lunch". */
 export const mealLabel = (meal: PlacedMeal) => meal.name[0]!.toUpperCase() + meal.name.slice(1);
+
+/**
+ * "Sleep", "Sleep · about 5h 30m" (short: the hours really slept, so a DST night counts its lost or
+ * extra hour; to the half hour) or "Sleep · after Party" (moved).
+ */
+function sleepLabel(sleep: SleepBasic): string {
+  const why = sleep.short
+    ? sleptText(sleep)
+    : sleep.moved && (sleep.after ?? sleep.before)
+      ? sleep.after
+        ? `after ${sleep.after}`
+        : `before ${sleep.before}`
+      : null;
+  return why ? `Sleep · ${why}` : "Sleep";
+}
 
 /** The note on the block a walk leads to: "Leave 8:45am, about 15 min". */
 export function leaveText(walk: Walk, zone: TimeZoneId, timeFormat: TimeFormat): string {
@@ -31,8 +47,9 @@ export function leaveText(walk: Walk, zone: TimeZoneId, timeFormat: TimeFormat):
 }
 
 /**
- * The day's meals as quiet blocks (tap for the meal card, drag to move) and wind-down as a faint
- * band that takes no pointer. Walks aren't drawn: the block after one says when to leave.
+ * The day's meals and sleep as quiet blocks (tap for the card, drag to move) and wind-down as a
+ * faint band that takes no pointer. Sleep draws only from the timeline's start. Walks aren't
+ * drawn: the block after one says when to leave.
  */
 export function BasicBlocks({
   basics,
@@ -56,18 +73,18 @@ export function BasicBlocks({
   dragStore: DragStore;
   /** The column's timed blocks: a meal over one draws narrow, so the block stays tappable. */
   timed?: readonly { startMinute: number; endMinute: number }[];
-  /** Week: meals only (no wind-down band), and no time in the label. */
+  /** Week: no wind-down band, and no time or note in the label. */
   compact?: boolean;
 }) {
   const [card, setCard] = useState<{ key: string; from: HTMLElement } | null>(null);
-  const drag = useMealDrag(date, start, pxPerMinute, gesture, dragStore, timeFormat, () =>
-    setCard(null),
-  );
+  const editor = useEditor();
+  const drag = useBasicDrag(date, start, pxPerMinute, gesture, dragStore, () => setCard(null));
+  const clock = (m: number) => clockOfMinute(m, timeFormat);
   const box = (from: Instant, to: Instant) => {
     const [a, b] = [minuteOfDay(from, date, zone), minuteOfDay(to, date, zone)];
     return { top: `${(a - start) * pxPerMinute}px`, height: `${(b - a) * pxPerMinute}px`, a };
   };
-  const open = card && basics.find((b): b is PlacedMeal => b.key === card.key && isPlaced(b));
+  const open = card && basics.find((b) => b.key === card.key);
 
   return (
     <>
@@ -90,9 +107,56 @@ export function BasicBlocks({
             />
           );
         }
+        if (b.kind === "sleep") {
+          const [a, z] = [
+            Math.max(start, minuteOfDay(b.start, date, zone)),
+            minuteOfDay(b.end, date, zone),
+          ];
+          if (z <= a) return null; // before the timeline's start: not drawn
+          const times = sleepTimes(b, zone);
+          // shortcut: last night's piece can't drag above the timeline start; use the card to move it earlier
+          const label = sleepLabel(b);
+          const night = `${clock(times.bed)} to ${clock(times.wake)}`;
+          return (
+            <SleepBlock
+              key={b.key}
+              sleep={b}
+              label={compact ? "Sleep" : label}
+              name={`${label}, ${night}`}
+              top={`${(a - start) * pxPerMinute}px`}
+              height={`${(z - a) * pxPerMinute}px`}
+              dragStore={dragStore}
+              compact={compact}
+              onOpen={(from) => setCard({ key: b.key, from })}
+              onDrag={(event) =>
+                drag(event, {
+                  key: b.key,
+                  title: "Sleep",
+                  from: a,
+                  length: z - a,
+                  // Tonight's piece starts on this day: at least 15 minutes of it stays on it.
+                  latest: b.night === date ? LAST_MOVE_START : undefined,
+                  label: (m) => {
+                    const moved = shift(times, m - a);
+                    return `${clock(moved.bed)} to ${clock(moved.wake)}`;
+                  },
+                  save: (m) => {
+                    const moved = shift(times, m - a);
+                    editor.sleep(
+                      { action: "move", ...moved },
+                      { night: b.night },
+                      `Sleep moved to ${clock(moved.bed)}`,
+                    );
+                  },
+                })
+              }
+            />
+          );
+        }
         if (!isPlaced(b)) return null; // a walk, or a missing meal: the notice covers it
         const { top, a } = box(b.start, b.end);
         const narrow = timed.some((t) => t.startMinute < a + MEAL_MINUTES && a < t.endMinute);
+        const label = mealLabel(b);
         return (
           <MealBlock
             key={b.key}
@@ -106,12 +170,35 @@ export function BasicBlocks({
             compact={compact}
             narrow={narrow}
             onOpen={(from) => setCard({ key: b.key, from })}
-            onDrag={(event) => drag(event, b, a)}
+            onDrag={(event) =>
+              drag(event, {
+                key: b.key,
+                title: label,
+                from: a,
+                length: MEAL_MINUTES,
+                label: (m) => `${clock(m)} to ${clock(m + MEAL_MINUTES)}`,
+                save: (m) =>
+                  editor.meal(
+                    "move",
+                    { date, meal: b.name, minute: m },
+                    `${label} moved to ${clock(m)}`,
+                  ),
+              })
+            }
           />
         );
       })}
-      {open && card && (
+      {open && card && isPlaced(open) && (
         <MealCard meal={open} date={date} from={card.from} onClose={() => setCard(null)} />
+      )}
+      {open && card && open.kind === "sleep" && (
+        <SleepCard
+          sleep={open}
+          zone={zone}
+          timeFormat={timeFormat}
+          from={card.from}
+          onClose={() => setCard(null)}
+        />
       )}
     </>
   );
@@ -203,60 +290,4 @@ function MealBlock({
       </button>
     </div>
   );
-}
-
-/**
- * Moves a meal (mouse drag, or touch hold and drag) on the 15-minute grid. The meal dims while its
- * lifted copy shows the new time; the drop saves a moved override, drawn at once, with Undo.
- */
-function useMealDrag(
-  date: LocalDate,
-  timelineStart: number,
-  pxPerMinute: number,
-  gesture: ReturnType<typeof useDragGesture>,
-  store: DragStore,
-  timeFormat: TimeFormat,
-  onStart: () => void,
-) {
-  const { closeForDrag, meal: save } = useEditor();
-  return (event: PointerEvent<HTMLElement>, meal: PlacedMeal, from: number) => {
-    const column = event.currentTarget.closest<HTMLElement>("[data-day]");
-    if (!column) return;
-    const minuteIn = (at: Point) =>
-      minuteAtY(at.clientY - column.getBoundingClientRect().top, timelineStart, pxPerMinute);
-    const press = minuteIn(event);
-    const label = mealLabel(meal);
-    const clock = (m: number) => clockOfMinute(m, timeFormat);
-    let minute = from;
-    let touch = false;
-    const show = (at: Point) => {
-      minute = Math.min(movedStart(minuteIn(at), press, from, timelineStart), LAST_MEAL_START);
-      store.set({
-        date,
-        start: minute,
-        end: minute + MEAL_MINUTES,
-        label: `${clock(minute)} to ${clock(minute + MEAL_MINUTES)}`,
-        lift: { key: meal.key, title: label, color: MEAL_EDGE, touch },
-      });
-    };
-    const putBack = () => store.set(null);
-    gesture.begin(event, {
-      onStart(at, pointerType) {
-        touch = pointerType === "touch";
-        if (!closeForDrag()) return false;
-        onStart();
-        return show(at);
-      },
-      onMove: show,
-      onDrop() {
-        const ghost = document.querySelector("[data-drag-ghost]");
-        putBack();
-        if (minute === from) return;
-        if (ghost) store.drop = { key: meal.key, rect: ghost.getBoundingClientRect() };
-        save("move", { date, meal: meal.name, minute }, `${label} moved to ${clock(minute)}`);
-      },
-      onCancel: putBack,
-      onHoldRelease: putBack,
-    });
-  };
 }

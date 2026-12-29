@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   canonicalInstant,
   InstantRangeSchema,
@@ -101,6 +101,28 @@ describe("localMidnightInstant", () => {
     expect(localMidnightInstant("2011-12-30", "Pacific/Apia")).toBe(
       localMidnightInstant("2011-12-31", "Pacific/Apia"),
     );
+  });
+});
+
+describe("zone math cost", () => {
+  it("builds one Intl formatter per zone, not one per call (planning a day makes thousands of calls)", () => {
+    const Real = Intl.DateTimeFormat;
+    const made = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (...args) {
+      return new Real(...args);
+    } as typeof Real);
+    try {
+      for (let h = 0; h < 200; h++) {
+        const ms = Date.parse("2026-11-01T00:00:00Z") + h * 3_600_000; // across fall-back
+        localDateAt(ms, "America/New_York");
+        localDateAt(ms, "Asia/Tokyo");
+      }
+      localMidnightInstant("2026-03-08", "America/New_York");
+      expect(made.mock.calls.length).toBeLessThanOrEqual(2);
+    } finally {
+      made.mockRestore();
+    }
+    expect(localDateAt(Date.parse("2026-11-01T05:30:00Z"), "America/New_York")).toBe("2026-11-01");
+    expect(localDateAt(Date.parse("2026-11-01T15:30:00Z"), "Asia/Tokyo")).toBe("2026-11-02");
   });
 });
 

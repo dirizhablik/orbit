@@ -116,8 +116,9 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         maxLength={TITLE_MAX}
         autoFocus={isNew}
         onChange={(e) => change({ title: e.target.value })}
-        // Enter saves and closes, as Escape does; not while an input method is still composing.
+        // Enter is done, as Escape is: closing saves. Not while an input method is composing.
         onKeyDown={(e) => {
+          // preventDefault: focus goes back to the block, and this Enter would click it open again.
           if (e.key === "Enter" && !e.nativeEvent.isComposing) {
             e.preventDefault();
             close();

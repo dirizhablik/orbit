@@ -36,6 +36,8 @@ describe("manage areas under RLS", () => {
     expect(await areas.list(user.id as UserId)).toMatchObject([
       { name: "Yard", color: AREA_PALETTE[4] },
     ]);
+    await updateLifeArea(actor, { id: made.id, counts: false }, { areas });
+    expect(await areas.list(user.id as UserId)).toMatchObject([{ counts: false }]);
     await archiveLifeArea(actor, { id: made.id }, { areas }, now());
     const [listed] = await areas.list(user.id as UserId);
     expect(listed).toMatchObject({ id: made.id });
@@ -51,10 +53,10 @@ describe("manage areas under RLS", () => {
       now(),
     );
     const bobAreas = new SupabaseLifeAreaRepository(bob.client);
-    await bobAreas.update(alice.id as UserId, made.id, { name: "Stolen" });
+    await bobAreas.update(alice.id as UserId, made.id, { name: "Stolen", counts: false });
     await bobAreas.archive(alice.id as UserId, made.id, now());
     expect(await aliceAreas.list(alice.id as UserId)).toMatchObject([
-      { name: "Mine", archivedAt: null },
+      { name: "Mine", counts: true, archivedAt: null },
     ]);
   });
 });

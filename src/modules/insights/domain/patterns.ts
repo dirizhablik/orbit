@@ -1,5 +1,12 @@
-import { bedMinute, type BasicOverride, type Routine } from "@/modules/basics/domain";
-import { addDays, minuteOfDay } from "@/modules/events/domain";
+import {
+  sleepTarget,
+  sleptText,
+  wallMinutes,
+  type BasicOverride,
+  type Routine,
+  type SleepBasic,
+} from "@/modules/basics/domain";
+import { addDays } from "@/modules/events/domain";
 import type { Person } from "@/modules/life-areas/domain/person";
 import {
   localDateAt,
@@ -44,16 +51,22 @@ export type PatternInput = {
   today: LocalDate;
   now: Instant;
   weeks: Week[];
+  /** Every past span: who you saw and how much history there is (spec §5). */
   spans: Span[];
+  /** The spans that count toward the day, for the load patterns; defaults to `spans`. */
+  counting?: Span[];
   areas: ReadonlyArray<Area>;
   completed: readonly Task[];
   people: readonly Person[];
   routine: Routine;
   overrides: readonly BasicOverride[];
+  /** Placed nights; only past ones from the last 4 weeks are read. */
+  nights: readonly SleepBasic[];
   log: readonly LogEntry[];
 };
 
 type Context = PatternInput & {
+  counting: Span[];
   /** Index into `weeks` of the earliest week with a span or a check-off. */
   first: number;
   /** Minutes per area for each full week, oldest first. */
@@ -90,13 +103,6 @@ function mostCommon<T>(values: readonly T[]): [T, number] | null {
   return sorted[0] && sorted[0][1] !== sorted[1]?.[1] ? sorted[0] : null;
 }
 
-/** "1:30am", "11pm": minutes after a midnight, on the 12-hour clock. */
-function clock(minute: number): string {
-  const h = Math.floor(minute / 60) % 24;
-  const m = minute % 60;
-  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
-}
-
 /** Index into `weeks` of the earliest week with a span or a check-off; null under 2 full weeks of it. */
 export function firstHistoryWeek(
   input: Pick<PatternInput, "spans" | "completed" | "weeks" | "zone">,
@@ -117,10 +123,12 @@ export function patternsFor(input: PatternInput): Pattern[] {
   const first = firstHistoryWeek(input);
   if (first === null) return [];
 
+  const counting = input.counting ?? input.spans;
   const c: Context = {
     ...input,
+    counting,
     first,
-    full: weeklyMinutes(input.spans, input.weeks, input.now, "half").slice(0, -1),
+    full: weeklyMinutes(counting, input.weeks, input.now, "half").slice(0, -1),
   };
   return [
     ...input.areas.flatMap((a) => [crowded(c, a), trend(c, a), when(c, a)]),
@@ -179,7 +187,7 @@ function trend(c: Context, area: Area): Pattern | null {
 function when(c: Context, area: Area): Pattern | null {
   const from = c.weeks[0]!.start;
   const to = c.weeks.at(-1)!.start;
-  const spans = c.spans.filter(
+  const spans = c.counting.filter(
     (s) =>
       (s.lifeAreaId === area.id || s.alsoLifeAreaId === area.id) && s.date >= from && s.date < to,
   );
@@ -256,34 +264,27 @@ function person(c: Context, p: Person): Pattern | null {
   };
 }
 
+/** Nights planned under 6h of sleep (the target minus 2h when that is less), in the last 4 weeks. */
 function late(c: Context): Pattern | null {
-  // Each event: its first day and its last piece (pieces of one event share `key`).
-  const events = new Map<string, { date: LocalDate; last: Span }>();
-  for (const s of c.spans) {
-    const e = events.get(s.key);
-    if (!e) events.set(s.key, { date: s.date, last: s });
-    else {
-      if (s.date < e.date) e.date = s.date;
-      if (s.end > e.last.end) e.last = s;
-    }
-  }
   const from = addDays(c.today, -27);
-  const bed = bedMinute(c.routine);
+  const under = Math.min(360, sleepTarget(c.routine) - 120);
   const now = Date.parse(c.now);
-  const nights = new Map<LocalDate, number>(); // start date → latest end, in minutes after its midnight
-  for (const { date, last } of events.values()) {
-    if (date < from || Date.parse(last.end) > now) continue;
-    const end = daysBetween(date, last.date) * 1440 + minuteOfDay(last.end, last.date, c.zone);
-    if (end > bed && end > (nights.get(date) ?? 0)) nights.set(date, end);
-  }
-  if (nights.size < 2) return null;
-  const [date, end] = [...nights].reduce((a, b) => (b[1] > a[1] ? b : a));
+  // Wall-clock length, as the `short` flag judges it; only the shown duration is elapsed.
+  const short = c.nights.filter(
+    (n) =>
+      n.night >= from &&
+      Date.parse(n.end) <= now &&
+      wallMinutes(n.end, n.night, c.zone) - wallMinutes(n.start, n.night, c.zone) < under,
+  );
+  if (short.length < 2) return null;
+  const length = (n: SleepBasic) => Date.parse(n.end) - Date.parse(n.start);
+  const worst = short.reduce((a, b) => (length(b) < length(a) ? b : a));
   return {
     id: "late",
-    text: `${nights.size} nights in the last 4 weeks ran past your bedtime.`,
-    evidence: `Latest: ${WEEKDAYS[weekdayOf(date)]}, until ${clock(end)}.`,
+    text: `${short.length} nights in the last 4 weeks were planned under ${hoursText(under)} of sleep.`,
+    evidence: `Shortest: ${WEEKDAYS[weekdayOf(worst.night)]}, ${sleptText(worst)}.`,
     source: "From your calendar and routine",
-    strength: nights.size / 28, // share of the last 28 nights
+    strength: short.length / 28, // share of the last 28 nights
   };
 }
 

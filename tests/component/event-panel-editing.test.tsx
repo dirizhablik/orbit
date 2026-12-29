@@ -10,12 +10,7 @@ vi.mock("next/navigation", () => ({
 import { TodayView } from "@/components/calendar/today-view";
 import { WeekView } from "@/components/calendar/week-view";
 import { EditorProvider } from "@/components/editor/editor-provider";
-import {
-  DEFAULT_START_MINUTE,
-  addDays,
-  type CalendarDay,
-  type CalendarItem,
-} from "@/modules/events/domain";
+import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 import { makeArea } from "../unit/fixtures";
 
@@ -77,6 +72,9 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    moveSleep: vi.fn(),
+    resetSleep: vi.fn(),
+    undoSleep: vi.fn(),
     batch: vi.fn(),
     undoBatch: vi.fn(),
     answerArea: vi.fn(),
@@ -204,7 +202,7 @@ describe("Click empty time to create", () => {
     await user.pointer({
       keys: "[MouseLeft]",
       target: timelineBackground(),
-      coords: { clientY: minute - DEFAULT_START_MINUTE },
+      coords: { clientY: minute },
     });
   }
 
@@ -234,6 +232,15 @@ describe("Click empty time to create", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
+  it("Enter in the title creates it, as Escape does", async () => {
+    const { actions, user } = renderToday([]);
+    await clickAt(user, 10 * 60 + 47);
+    await user.type(within(card()).getByLabelText("Title"), "Gym{Enter}");
+    expect(actions.create).toHaveBeenCalledTimes(1);
+    expect(actions.create).toHaveBeenCalledWith(expect.objectContaining({ title: "Gym" }));
+    expect(screen.queryByRole("dialog", { name: "Edit event" })).toBeNull();
+  });
+
   it("Escape with an empty title makes nothing", async () => {
     const { actions, user } = renderToday([]);
     await clickAt(user, 10 * 60 + 47);
@@ -257,7 +264,7 @@ describe("Click empty time to create", () => {
     await user.pointer({
       keys: "[MouseLeft]",
       target: screen.getByRole("group", { name: "Wednesday, Dec 9" }),
-      coords: { clientY: (10 * 60 + 47 - DEFAULT_START_MINUTE) * 0.6 },
+      coords: { clientY: (10 * 60 + 47) * 0.6 },
     });
     expect(within(card()).getByLabelText("Starts")).toHaveValue("2026-12-09");
     expect(within(card()).getByLabelText("Start time")).toHaveValue("10:30");

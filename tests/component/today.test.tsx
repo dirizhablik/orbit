@@ -24,7 +24,9 @@ import { makeArea, makeTask } from "../unit/fixtures";
 
 const NY = "America/New_York" as TimeZoneId;
 const DATE = "2026-12-07" as LocalDate;
+const TOMORROW = "2026-12-08" as LocalDate;
 const SCHOOL = "00000000-0000-4000-8000-000000000001" as LifeAreaId;
+const SLEEP = "00000000-0000-4000-8000-0000000000b1" as LifeAreaId;
 const AREAS = [makeArea({ id: SCHOOL, name: "School", color: "#3563d9" })];
 
 const base = (over: Partial<CalendarItem>): CalendarItem => ({
@@ -80,18 +82,20 @@ function renderToday(
   dueItems: CalendarItem[] = [],
   tasks: TaskList = NO_TASKS,
   actions: EditorActions = {} as EditorActions,
+  areas = AREAS,
+  date = DATE,
 ) {
   return render(
     <EditorProvider actions={actions}>
       <TodayView
-        date={DATE}
+        date={date}
         today={DATE}
         now={Date.now()}
         day={day}
         dueDays={[{ ...empty(), due: dueItems }]}
         showDue={dueItems.length > 0}
         tasks={tasks}
-        areas={AREAS}
+        areas={areas}
         asOf={0}
         zone={NY}
         timeFormat="12h"
@@ -108,14 +112,53 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("TodayView", () => {
-  it('renders hour lines from 8am to 11pm and "Nothing planned." for an empty day', () => {
+  it("draws events lighter when their only area is switched off", () => {
+    const off = [makeArea({ id: SLEEP, name: "Sleep", color: "#3563d9", counts: false })];
+    const timed = base({
+      title: "Nap",
+      lifeAreaId: SLEEP,
+      timing: {
+        kind: "timed",
+        start: "2026-12-07T15:00:00.000Z" as Instant,
+        end: "2026-12-07T16:00:00.000Z" as Instant,
+      },
+    });
+    const allDay = base({ title: "Retreat", lifeAreaId: SLEEP });
+    renderToday(
+      { ...empty(), timed: [timed], allDay: [allDay] },
+      [],
+      NO_TASKS,
+      {} as EditorActions,
+      off,
+    );
+    expect(screen.getByRole("button", { name: /^Nap/ }).parentElement).toHaveAttribute(
+      "data-counts",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: /^Retreat/ })).toHaveAttribute(
+      "data-counts",
+      "false",
+    );
+  });
+
+  it('draws every hour from 12am to 11pm and "Nothing planned." for an empty day', () => {
     renderToday(empty());
     const timeline = screen.getByRole("region", { name: "Timeline" });
-    expect(within(timeline).getByText("8am")).toBeInTheDocument();
+    expect(within(timeline).getByText("12am")).toBeInTheDocument();
+    expect(within(timeline).getByText("2am")).toBeInTheDocument();
     expect(within(timeline).getByText("11pm")).toBeInTheDocument();
-    expect(within(timeline).queryByText("7am")).toBeNull();
     expect(screen.getByText("Nothing planned.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Monday, Dec 7");
+  });
+
+  it("today opens scrolled to now (10:20am), an hour of margin above", () => {
+    renderToday(empty());
+    expect(screen.getByRole("region", { name: "Timeline" }).scrollTop).toBe(620 - 60);
+  });
+
+  it("an empty day that isn't today opens scrolled to the wake hour, 8am", () => {
+    renderToday(empty(TOMORROW), [], NO_TASKS, {} as EditorActions, AREAS, TOMORROW);
+    expect(screen.getByRole("region", { name: "Timeline" }).scrollTop).toBe(480 - 60);
   });
 
   it("an all-day event is in the all-day row, not on the timeline", () => {

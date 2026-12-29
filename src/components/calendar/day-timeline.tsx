@@ -9,10 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import type { Basic } from "@/modules/basics/domain";
-import { InstantSchema, type TimeZoneId } from "@/modules/shared/domain";
+import { InstantSchema, type LifeAreaId, type TimeZoneId } from "@/modules/shared/domain";
 import { BasicBlocks } from "./basic-blocks";
 import { itemColor } from "./color";
 import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
@@ -27,33 +27,39 @@ import { useDragGesture } from "./use-drag-gesture";
 const PX_PER_MINUTE = 1;
 const SCROLL_MARGIN = 60;
 
-/** One day's hours from `start` to midnight, with its timed blocks and the now line. */
+/** One day's 24 hours, with its timed blocks and the now line; opens at now, else `openAt`. */
 export function DayTimeline({
   day,
   nextDay,
-  start,
+  openAt,
   isToday,
   zone,
   timeFormat,
   areaColors,
   areaNames,
+  off,
   dropTarget,
   basics,
 }: {
   day: CalendarDay;
   /** Searched for overlaps too, not shown. */
   nextDay?: CalendarDay;
-  start: number;
+  /** The minute an empty day that isn't today opens at (the wake hour, or an earlier event). */
+  openAt: number;
   isToday: boolean;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
+  /** Areas switched off (offAreas): their events draw lighter. */
+  off: ReadonlySet<LifeAreaId>;
   /** Filled in for drags from the view's task list. */
   dropTarget?: RefObject<DropTarget | null>;
   /** Meals and wind-down drawn; walks as the leave note on the block they lead to. */
   basics: readonly Basic[];
 }) {
+  // The whole day is drawn, so any hour can be clicked; it opens scrolled to openAt or now.
+  const start = 0;
   const blocks = layoutDay(day, zone);
   const empty = day.allDay.length + day.timed.length + day.due.length === 0;
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
@@ -80,13 +86,6 @@ export function DayTimeline({
       b.kind === "walk" && b.before && Date.parse(b.start) > now ? [[b.before, b]] : [],
     ),
   );
-  // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
-  const shownStart = useRef(start);
-  useLayoutEffect(() => {
-    if (scroller.current)
-      scroller.current.scrollTop += (shownStart.current - start) * PX_PER_MINUTE;
-    shownStart.current = start;
-  }, [start]);
   // After useFlip's effect: the drop's rect is for one commit only.
   useLayoutEffect(() => {
     dragStore.clearDrop();
@@ -114,9 +113,9 @@ export function DayTimeline({
     if (scroller.current)
       scroller.current.scrollTop = Math.max(
         0,
-        ((target ?? start) - start) * PX_PER_MINUTE - SCROLL_MARGIN,
+        ((target ?? openAt) - start) * PX_PER_MINUTE - SCROLL_MARGIN,
       );
-  }, [day.date, isToday, zone, firstBlock, start]);
+  }, [day.date, isToday, zone, firstBlock, openAt]);
 
   return (
     <section
@@ -163,6 +162,7 @@ export function DayTimeline({
               day={day.date}
               drag={drag}
               dragStore={dragStore}
+              counts={countsTowardDay(block.item, off)}
               leave={leaves.get(block.item.key)}
             />
           );

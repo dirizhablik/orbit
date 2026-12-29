@@ -263,14 +263,14 @@ isOneToOne: false
                   ]
                 },"life_areas": {
                   Row: {
-                    "archived_at": string | null,"color": string,"created_at": string,"description": string | null,"id": string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at": string,"weight": number
+                    "archived_at": string | null,"color": string,"counts": boolean,"created_at": string,"description": string | null,"id": string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at": string,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"color": string,"created_at"?: string,"description"?: string | null,"id"?: string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at"?: string,"weight": number
+                    "archived_at"?: string | null,"color": string,"counts"?: boolean,"created_at"?: string,"description"?: string | null,"id"?: string,"kind": string,"name": string,"owner_id": string,"sort_order": number,"updated_at"?: string,"weight": number
                   }
                   Update: {
-                    "archived_at"?: string | null,"color"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"kind"?: string,"name"?: string,"owner_id"?: string,"sort_order"?: number,"updated_at"?: string,"weight"?: number
+                    "archived_at"?: string | null,"color"?: string,"counts"?: boolean,"created_at"?: string,"description"?: string | null,"id"?: string,"kind"?: string,"name"?: string,"owner_id"?: string,"sort_order"?: number,"updated_at"?: string,"weight"?: number
                   }
                   Relationships: [
                     
@@ -373,6 +373,20 @@ isOneToOne: false
                   }
                   Update: {
                     "owner_id"?: string,"settings"?: NonNullable<Json>,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"sleep_overrides": {
+                  Row: {
+                    "bed_minute": number,"night": string,"owner_id": string,"wake_minute": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bed_minute": number,"night": string,"owner_id": string,"wake_minute": number
+                  }
+                  Update: {
+                    "bed_minute"?: number,"night"?: string,"owner_id"?: string,"wake_minute"?: number
                   }
                   Relationships: [
                     

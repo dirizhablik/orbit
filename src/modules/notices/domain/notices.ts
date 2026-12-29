@@ -1,5 +1,12 @@
 import type { Basic, Place, Routine } from "@/modules/basics/domain";
-import { heavyAfterMinute, MEAL_WINDOWS, type RoutineSuggestion } from "@/modules/basics/domain";
+import {
+  heavyAfterMinute,
+  mealWindow,
+  sleptText,
+  wallMinutes,
+  type RoutineSuggestion,
+  type SleepBasic,
+} from "@/modules/basics/domain";
 import { addDays, minuteOfDay, wallTimeToInstant } from "@/modules/events/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import type { LifeArea } from "@/modules/life-areas/domain/life-area";
@@ -33,6 +40,8 @@ const GRID = 15;
 const LONG_ITEM = 90;
 const MAX_EARLIER = 30;
 const WALK_LOOKAHEAD_MS = 60 * 60_000;
+const SLEEP_WARN_FROM = 18 * 60;
+const EARLY_BED = 45;
 const HEAVY_KINDS = new Set(["academics", "career", "projects"]);
 
 type Meal = Extract<Basic, { kind: "meal"; start: Instant }>;
@@ -48,6 +57,11 @@ export function noticesFor(input: {
   now: Instant;
   items: readonly CalendarItem[];
   basics: readonly Basic[];
+  /**
+   * The next two days' basics. A night placed after midnight shows only on the day it ends, so
+   * tonight's night, and tomorrow's from 6pm, are read from here too.
+   */
+  ahead?: readonly Basic[];
   routine: Routine;
   places: readonly Place[];
   areas: readonly LifeArea[];
@@ -82,6 +96,10 @@ export function noticesFor(input: {
     ...spans,
     ...meals.filter((m) => !m.skipped).map((m) => ({ from: minutes(m.start), to: minutes(m.end) })),
     ...walks.map((w) => ({ from: minutes(w.start), to: minutes(w.end) })),
+    // Nothing is offered on top of a night's sleep (its piece on this date).
+    ...input.basics.flatMap((b) =>
+      b.kind === "sleep" ? [{ from: minutes(b.start), to: minutes(b.end) }] : [],
+    ),
   ];
   const free = (from: number, length: number, busy: readonly { from: number; to: number }[]) =>
     !busy.some((b) => from < b.to && b.from < from + length);
@@ -107,7 +125,7 @@ export function noticesFor(input: {
 
   /** Ending an Orbit item up to 30 minutes earlier, to open a meal slot inside the window. */
   const endEarlierFix = (name: Meal["name"]) => {
-    const window = MEAL_WINDOWS[name];
+    const window = mealWindow(routine, name);
     for (let shift = GRID; shift <= MAX_EARLIER; shift += GRID) {
       for (const span of spans) {
         const end = span.to - shift;
@@ -141,7 +159,7 @@ export function noticesFor(input: {
 
   for (const meal of input.basics) {
     if (meal.kind !== "meal" || !("missing" in meal) || !protect) continue;
-    if (Date.parse(at(MEAL_WINDOWS[meal.name].to)) <= nowMs) continue;
+    if (Date.parse(at(mealWindow(routine, meal.name).to)) <= nowMs) continue;
     const found = endEarlierFix(meal.name);
     const fix = found ?? snackFix("meal_fix");
     out.push({
@@ -227,7 +245,49 @@ export function noticesFor(input: {
     });
   }
 
-  if (date === localDateAt(nowMs, zone)) {
+  // Sleep: tonight's night all day, and tomorrow's from 6pm. Titles stay in the text, never an id.
+  const isToday = date === localDateAt(nowMs, zone);
+  const sleeps = new Map<string, SleepBasic>();
+  for (const b of [...input.basics, ...(input.ahead ?? [])]) {
+    if (b.kind === "sleep") sleeps.set(b.key, b);
+  }
+  const nights = [...sleeps.values()].filter(
+    (n) =>
+      n.night === date || (isToday && nowMin >= SLEEP_WARN_FROM && n.night === addDays(date, 1)),
+  );
+  for (const night of nights) {
+    if (night.pinned || Date.parse(night.end) <= nowMs) continue;
+    const weekday = (d: LocalDate) =>
+      new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" }).format(Date.parse(d));
+    if (night.short) {
+      const clauses = [
+        night.after && night.afterAt && `${night.after} ends at ${clock(night.afterAt)}`,
+        night.before && night.beforeAt && `${night.before} starts at ${clock(night.beforeAt)}`,
+      ]
+        .filter(Boolean)
+        .join(" and ");
+      out.push({
+        id: `sleep-short:${night.night}`,
+        title: `${weekday(night.night)} night: ${sleptText(night)} of sleep.`,
+        body: clauses ? `${clauses}.` : "",
+        fix: null,
+        areaId: null,
+      });
+    }
+    // Wall-clock, so a DST night is not "earlier".
+    const bed = wallMinutes(night.start, night.night, zone);
+    if (night.usual.bed - bed >= EARLY_BED) {
+      out.push({
+        id: `sleep-early:${night.night}`,
+        title: `Early start ${weekday(addDays(night.night, 1))}: aim for bed at ${clock(night.start)}.`,
+        body: "",
+        fix: null,
+        areaId: null,
+      });
+    }
+  }
+
+  if (isToday) {
     for (const s of input.routineSuggestions ?? []) {
       out.push({
         id: s.id,

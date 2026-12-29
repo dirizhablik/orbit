@@ -16,7 +16,11 @@ export interface LifeAreaRepository {
     area: { name: string; color: string; kind: "custom"; weight: 5; sortOrder: number },
     now: Instant,
   ): Promise<LifeArea>;
-  update(ownerId: UserId, id: LifeAreaId, fields: { name?: string; color?: string }): Promise<void>;
+  update(
+    ownerId: UserId,
+    id: LifeAreaId,
+    fields: { name?: string; color?: string; counts?: boolean },
+  ): Promise<void>;
   archive(ownerId: UserId, id: LifeAreaId, now: Instant): Promise<void>;
 }
 

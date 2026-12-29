@@ -16,7 +16,7 @@ export function weekRecap(ctx: AssistantContext): AssistantAnswer {
   const slipping = ctx.slipping[0];
   const facts = [
     thisWeek > 0
-      ? `${hours(thisWeek)} so far this week${usual > 0 ? `, against ${hours(usual)} in a usual week` : ""}.`
+      ? `${hours(thisWeek)} so far this week${usual > 0 ? `, against ${hours(usual)} by now in a usual week` : ""}.`
       : null,
     goals.length > 0
       ? `You've kept ${kept} of ${goals.length} ${goals.length === 1 ? "habit" : "habits"} this week.`

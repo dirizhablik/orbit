@@ -35,6 +35,8 @@ export const LifeAreaSchema = z.object({
   description: NotesSchema.nullable(),
   /** Relative importance 0–10 used to balance planning; 0 means "track only". */
   weight: z.number().int().min(0).max(10),
+  /** Off: its events still show and keep their time, but don't fill the day or Me. */
+  counts: z.boolean(),
   sortOrder: z.number().int().min(0),
   archivedAt: InstantSchema.nullable(),
 });

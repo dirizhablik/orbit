@@ -62,6 +62,9 @@ function setup(rows: UnsureRow[], result: { ok: boolean } = { ok: true }) {
       "moveMeal",
       "resetMeal",
       "undoMeal",
+      "moveSleep",
+      "resetSleep",
+      "undoSleep",
     ].map((k) => [k, vi.fn()]),
   ) as never;
   const answer = vi.fn(async () => ({ ...result, savedAt: 0, updated: 1 }) as never);

@@ -33,6 +33,7 @@ export function FromOrbit({
   timeFormat,
   items,
   basics,
+  ahead = [],
   context,
   areas,
   dismissed,
@@ -45,6 +46,8 @@ export function FromOrbit({
   /** The day's timed items as drawn, pending saves included. */
   items: readonly CalendarItem[];
   basics: readonly Basic[];
+  /** The next two days' basics (their nights, for the sleep notices). */
+  ahead?: readonly Basic[];
   context: BasicsContext;
   areas: readonly LifeArea[];
   /** Dismissed on the server for `date`. */
@@ -65,6 +68,7 @@ export function FromOrbit({
         now: canonicalInstant(nowMs),
         items,
         basics,
+        ahead,
         routine: context.routine,
         places: context.places,
         areas,
@@ -72,7 +76,19 @@ export function FromOrbit({
         routineSuggestions,
         clock: (at) => formatClock(at, zone, timeFormat),
       }),
-    [date, zone, nowMs, items, basics, context, areas, dismissed, routineSuggestions, timeFormat],
+    [
+      date,
+      zone,
+      nowMs,
+      items,
+      basics,
+      ahead,
+      context,
+      areas,
+      dismissed,
+      routineSuggestions,
+      timeFormat,
+    ],
   );
   const notices = all.filter((n) => !hidden.has(n.id));
   // Back to the first notice whenever the set changes.

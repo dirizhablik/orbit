@@ -57,6 +57,14 @@ describe("managing areas", () => {
     ).rejects.toMatchObject({ code: "validation_failed" });
   });
 
+  it("rejects a non-boolean counts", async () => {
+    const areas = await seeded();
+    const id = areas.rows[0]!.id;
+    await expect(updateLifeArea(actor, { id, counts: "no" }, { areas })).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+  });
+
   it("renames (trimmed) and recolors", async () => {
     const areas = await seeded();
     const id = areas.rows[0]!.id;

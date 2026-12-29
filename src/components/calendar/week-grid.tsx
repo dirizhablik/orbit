@@ -10,9 +10,14 @@ import {
   useState,
 } from "react";
 import type { Basic } from "@/modules/basics/domain";
-import { layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
-import { InstantSchema, localDateAt, type TimeZoneId } from "@/modules/shared/domain";
+import {
+  InstantSchema,
+  localDateAt,
+  type LifeAreaId,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { BasicBlocks } from "./basic-blocks";
 import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
@@ -29,25 +34,31 @@ const SCROLL_MARGIN = 40;
 /** Seven day columns of timed blocks under shared hour labels, the now line in today's column. */
 export function WeekGrid({
   days,
-  start,
+  openAt,
   zone,
   timeFormat,
   areaColors,
   areaNames,
+  off,
   dropTarget,
   basics,
 }: {
   days: readonly CalendarDay[];
   /** Each day's meals (useWeekBasics), in `days` order; omitted, none are drawn. */
   basics?: readonly (readonly Basic[])[];
-  start: number;
+  /** The minute a week without today opens at when it has no events (the earliest wake hour). */
+  openAt: number;
   zone: TimeZoneId;
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
   areaNames: ReadonlyMap<string, string>;
+  /** Areas switched off (offAreas): their events draw lighter. */
+  off: ReadonlySet<LifeAreaId>;
   /** Filled in for drags from the view's task list. */
   dropTarget?: RefObject<DropTarget | null>;
 }) {
+  // The whole day is drawn, so any hour can be clicked; it opens scrolled to now or openAt.
+  const start = 0;
   const columns = days.map((day, i) => ({
     day,
     blocks: layoutDay(day, zone),
@@ -71,13 +82,6 @@ export function WeekGrid({
   const content = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => [days, basics], [days, basics]);
   useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE);
-  // A new first hour redraws everything lower or higher: scroll as much, so the view stays put.
-  const shownStart = useRef(start);
-  useLayoutEffect(() => {
-    if (scroller.current)
-      scroller.current.scrollTop += (shownStart.current - start) * PX_PER_MINUTE;
-    shownStart.current = start;
-  }, [start]);
   // After useFlip's effect: the drop's rect is for one commit only.
   useLayoutEffect(() => {
     dragStore.clearDrop();
@@ -97,11 +101,11 @@ export function WeekGrid({
       ? minuteOfDay(InstantSchema.parse(new Date(nowMs).toISOString()), today, zone)
       : Number.isFinite(firstBlock)
         ? firstBlock
-        : start;
+        : openAt;
     if (scroller.current)
       scroller.current.scrollTop = Math.max(0, (target - start) * PX_PER_MINUTE - SCROLL_MARGIN);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run per week, not per render
-  }, [weekKey, zone, firstBlock, start]);
+  }, [weekKey, zone, firstBlock, openAt]);
 
   return (
     <div
@@ -149,6 +153,7 @@ export function WeekGrid({
                     day={day.date}
                     drag={drag}
                     dragStore={dragStore}
+                    counts={countsTowardDay(block.item, off)}
                     compact
                   />
                 );

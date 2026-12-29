@@ -88,7 +88,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   days: [],
   busy: [],
   pastBusy: [],
-  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] },
+  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [], sleepOverrides: [] },
   tasks: [],
   slipping: [],
   people: [],
@@ -154,7 +154,7 @@ describe("freeTime", () => {
     });
     expect(answer.lines[0]).toBe("Tomorrow, 6pm to 10pm is free.");
     expect(answer.picker?.slots).toContainEqual({
-      start: at("2026-12-10", "09:00"),
+      start: at("2026-12-10", "08:00"),
       end: at("2026-12-10", "22:00"),
     });
   });
@@ -253,8 +253,8 @@ describe("freeTime", () => {
       request(),
       context({ busy: [range("2026-12-09", "14:00", "22:00")], ...pool }),
     );
-    expect(answer.picker?.slot?.start).toBe(at("2026-12-10", "09:00"));
-    expect(answer.lines[0]).toBe("Tomorrow, 9am to 10pm is free.");
+    expect(answer.picker?.slot?.start).toBe(at("2026-12-10", "08:00"));
+    expect(answer.lines[0]).toBe("Tomorrow, 8am to 10pm is free.");
   });
 
   it("says so, with no actions, when the next 7 days are full", () => {
@@ -275,19 +275,28 @@ describe("freeTime", () => {
       context({ zone: berlin, now: at("2026-12-31", "21:30", berlin), timeFormat: "24h" }),
     );
     expect(answer.picker?.slot).toEqual({
-      start: at("2027-01-01", "09:00", berlin),
+      start: at("2027-01-01", "08:00", berlin),
       end: at("2027-01-01", "22:00", berlin),
     });
-    expect(answer.lines[0]).toBe("Tomorrow, 09:00 to 22:00 is free.");
+    expect(answer.lines[0]).toBe("Tomorrow, 08:00 to 22:00 is free.");
   });
 
   it("keeps a day's wall-clock window across DST changes", () => {
     // Fall back (2026-11-01) and spring forward (2026-03-08) in New York.
     const fallBack = freeTime(request(), context({ now: at("2026-11-01", "07:00") })).picker?.slot;
-    expect(fallBack).toEqual({ start: "2026-11-01T14:00:00Z", end: "2026-11-02T03:00:00Z" });
+    expect(fallBack).toEqual({ start: "2026-11-01T13:00:00Z", end: "2026-11-02T03:00:00Z" });
     const springForward = freeTime(request(), context({ now: at("2026-03-08", "07:00") })).picker
       ?.slot;
-    expect(springForward).toEqual({ start: "2026-03-08T13:00:00Z", end: "2026-03-09T02:00:00Z" });
+    expect(springForward).toEqual({ start: "2026-03-08T12:00:00Z", end: "2026-03-09T02:00:00Z" });
+  });
+
+  it("starts the day when off hours end: 07:00 for a 07:00 riser", () => {
+    const basics = { ...context().basics, routine: { ...DEFAULT_ROUTINE, up: 420 } };
+    const answer = freeTime(request(), context({ basics, now: at("2026-12-10", "05:00") }));
+    expect(answer.picker?.slot).toEqual({
+      start: at("2026-12-10", "07:00"),
+      end: at("2026-12-10", "22:00"),
+    });
   });
 });
 
@@ -317,13 +326,26 @@ describe("weekRecap", () => {
     );
     expect(answer.lines).toEqual([
       "Mostly School this week.",
-      "12h 30m so far this week, against 20h in a usual week.",
+      "12h 30m so far this week, against 20h by now in a usual week.",
       "You've kept 1 of 2 habits this week.",
       "Gym: 9 days since.",
     ]);
     expect(answer.actions).toEqual([{ label: "Open Me", kind: "open", href: "/me" }]);
     expect(answer.misfits).toEqual([]);
     expect(answer.picker).toBeNull();
+  });
+
+  it("reads 'against 10h by now' when this week matches a usual week so far", () => {
+    const answer = weekRecap(
+      context({
+        me: {
+          lead: "Mostly School this week.",
+          bars: [{ areaId: GYM, name: "School", color: null, thisWeek: 600, average: 600 }],
+          goals: [],
+        },
+      }),
+    );
+    expect(answer.lines[1]).toBe("10h so far this week, against 10h by now in a usual week.");
   });
 
   it("leaves out facts it has no data for", () => {

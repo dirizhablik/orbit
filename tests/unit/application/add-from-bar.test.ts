@@ -115,13 +115,13 @@ describe("planAdd", () => {
   });
 
   it("is full when lunch holds the only free half hour", async () => {
-    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T17:30:00Z" }); // 9:00-12:30
+    event({ start: "2026-12-13T13:00:00Z", end: "2026-12-13T17:30:00Z" }); // 8:00-12:30
     event({ start: "2026-12-13T18:00:00Z", end: "2026-12-14T03:00:00Z" }); // 13:00-22:00
     expect(await plan("read sunday 30m")).toEqual({ kind: "full" });
   });
 
   it("stops slotting at 'No heavy work after'", async () => {
-    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T23:30:00Z" }); // 9:00-18:30
+    event({ start: "2026-12-13T13:00:00Z", end: "2026-12-13T23:30:00Z" }); // 8:00-18:30
     event({ start: "2026-12-14T00:00:00Z", end: "2026-12-14T02:00:00Z" }); // 19:00-21:00 (dinner 18:30)
     expect(await plan("read sunday 30m")).toMatchObject({
       kind: "slot",
@@ -132,7 +132,7 @@ describe("planAdd", () => {
   });
 
   it("stops slotting where wind-down starts: bed at 21:00 leaves nothing after 20:00", async () => {
-    event({ start: "2026-12-13T14:00:00Z", end: "2026-12-13T23:30:00Z" }); // 9:00-18:30
+    event({ start: "2026-12-13T13:00:00Z", end: "2026-12-13T23:30:00Z" }); // 8:00-18:30
     event({ start: "2026-12-14T00:00:00Z", end: "2026-12-14T01:00:00Z" }); // 19:00-20:00 (dinner 18:30)
     expect(await plan("read sunday 30m")).toMatchObject({
       kind: "slot",
@@ -249,7 +249,7 @@ describe("addFromBar", () => {
     const fits = await add({ text: "call mom mar 14", start: "2027-03-15T03:30:00Z" });
     expect(fits.start).toBe("2027-03-15T03:30:00Z");
     const over = await add({ text: "call dad mar 14", start: "2027-03-15T03:45:00Z" });
-    expect(over.start).toBe("2027-03-14T13:00:00Z");
+    expect(over.start).toBe("2027-03-14T12:00:00Z"); // 08:00 EDT, where off hours end
   });
 
   it("plans again when the start is before now, so a past time goes to the Inbox", async () => {

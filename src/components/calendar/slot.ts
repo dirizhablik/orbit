@@ -15,6 +15,11 @@ export function slotAt(offsetY: number, timelineStartMinute: number, pxPerMinute
 // Presses on these are theirs, not the empty time's.
 const NOT_EMPTY = "button, a, [data-draft-block]";
 
+/** Not empty time: a control, or a card portaled out of the column (React still bubbles to it). */
+const notEmpty = (event: { target: EventTarget; currentTarget: Element }) =>
+  !event.currentTarget.contains(event.target as Node) ||
+  (event.target as Element).closest(NOT_EMPTY) !== null;
+
 /**
  * Handlers for a day's column of empty time. Drag (mouse) or hold and drag (touch) to create that
  * range; a touch hold released in place makes the 1-hour event a click makes. A mouse click opens a
@@ -32,7 +37,7 @@ export function useEmptyTime(
   return (date: LocalDate) => ({
     "data-day": date,
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      if ((event.target as Element).closest(NOT_EMPTY)) return;
+      if (notEmpty(event)) return;
       const column = event.currentTarget;
       const minuteOf = (at: Point) =>
         minuteAtY(at.clientY - column.getBoundingClientRect().top, timelineStart, pxPerMinute);
@@ -74,7 +79,7 @@ export function useEmptyTime(
     },
     // The card's own click-outside close comes after this (Radix defers it to the document's click).
     onClick: (event: MouseEvent<HTMLElement>) => {
-      if ((event.target as Element).closest(NOT_EMPTY)) return;
+      if (notEmpty(event)) return;
       if (open || gesture.lastPointerType() === "touch") return close();
       const top = event.currentTarget.getBoundingClientRect().top;
       createAt(date, slotAt(event.clientY - top, timelineStart, pxPerMinute), event.currentTarget);

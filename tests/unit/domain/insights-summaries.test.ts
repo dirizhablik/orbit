@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
-import type { CalendarDay, CalendarItem } from "@/modules/events/domain";
+import { DEFAULT_ROUTINE, offRanges } from "@/modules/basics/domain";
+import { addDays, type CalendarDay, type CalendarItem } from "@/modules/events/domain";
 import type { Habit } from "@/modules/habits/domain";
 import type { Task } from "@/modules/tasks/domain";
 import {
@@ -47,6 +47,7 @@ const area = (id: LifeAreaId, name: string, sortOrder: number, archived = false)
   color: sortOrder === 0 ? "#2e9e6a" : "#7a63d6",
   description: null,
   weight: 5,
+  counts: true,
   sortOrder,
   archivedAt: archived ? LONG_AGO : null,
 });
@@ -82,6 +83,8 @@ const span = (
   title,
   lifeAreaId: areaId,
   alsoLifeAreaId: null,
+  busy: true,
+  kind: "event",
   start: at(`${date}T08:00:00.000Z`),
   end: new Date(Date.parse(`${date}T08:00:00.000Z`) + minutes * 60_000).toISOString() as Instant,
   date: d(date),
@@ -152,10 +155,11 @@ function history(over: Partial<History> = {}): History {
     open: [],
     routine: DEFAULT_ROUTINE,
     overrides: [],
+    sleepOverrides: [],
     log: [],
     hidden: new Set(),
     busy: [],
-    slotEnd: 1320,
+    off: offRanges(DEFAULT_ROUTINE),
     ...over,
   };
 }
@@ -420,5 +424,117 @@ describe("meSummary", () => {
       ["Lift", "#2e9e6a", "3 times a week", 9],
     ]);
     expect(me.enoughHistory).toBe(true);
+  });
+});
+
+describe("a usual week so far", () => {
+  // Wednesday 12:00 UTC: Monday and Friday each hold 10h in every past week.
+  const wed = {
+    ...history({ past: [] }),
+    today: d("2026-12-09"),
+    now: at("2026-12-09T12:00:00.000Z"),
+  };
+  it("caps each past week at the same weekday and time, so Friday is not counted yet", () => {
+    const past = WEEKS.slice(2, 8).flatMap((w) => [
+      span(w.start, "Mon", GYM, 600),
+      span(addDays(w.start, 4), "Fri", GYM, 600),
+    ]);
+    const h = { ...wed, past };
+    expect(meSummary(h).bars[0]!.average).toBe(600);
+    expect(areaDetail(h, GYM)!.average).toBe(600);
+  });
+});
+
+describe("areas that don't count", () => {
+  const SLEEP = "00000000-0000-4000-8000-0000000000c1" as LifeAreaId;
+  const COMMUTE = "00000000-0000-4000-8000-0000000000c2" as LifeAreaId;
+  const off = (id: LifeAreaId, name: string, order: number) => ({
+    ...area(id, name, order),
+    counts: false,
+  });
+  const areas = [area(GYM, "Gym", 0), off(SLEEP, "Sleep", 1), off(COMMUTE, "Commute", 2)];
+  // 56h so far this week: Mon Dec 7 to Wed Dec 9, 1120m each, all before now.
+  const sleep = ["07", "08", "09"].map((day) => span(`2026-12-${day}`, "Sleep", SLEEP, 1120));
+  const past = [...sleep, span("2026-12-08", "Lift", GYM, 60)];
+
+  it("leaves them out of bars, trends, heat and the lead, and lists them as not counted", () => {
+    const me = meSummary(history({ past, areas }));
+    expect(me.bars.map((b) => b.areaId)).toEqual([GYM]);
+    expect(me.trends.map((t) => t.areaId)).not.toContain(SLEEP);
+    expect(me.heat.map((r) => r.areaId)).not.toContain(SLEEP);
+    expect(me.lead).toBe("Mostly Gym this week.");
+    expect(me.notCounted).toEqual([{ name: "Sleep", minutes: 3360 }]);
+  });
+  it("lists several in sort order, and nothing when none are off", () => {
+    const more = [...past, span("2026-12-09", "Drive", COMMUTE, 300)];
+    expect(meSummary(history({ past: more, areas })).notCounted.map((n) => n.name)).toEqual([
+      "Sleep",
+      "Commute",
+    ]);
+    expect(meSummary(history({ past, areas: [area(GYM, "Gym", 0)] })).notCounted).toEqual([]);
+  });
+  it("leaves a free event out of every bar, yet a habit with it is still kept", () => {
+    const free = { ...span("2026-12-08", "Gym", GYM, 60), busy: false };
+    const me = meSummary(
+      history({
+        past: [free],
+        habits: [habit("Gym", { cadence: { kind: "per_week", times: 1 } })],
+      }),
+    );
+    expect(me.bars).toEqual([]);
+    expect(me.goals[0]!.squares.at(-1)).toBe(true);
+  });
+  it("lists a free off-area event, but not one that also has a counting area", () => {
+    const free = { ...span("2026-12-07", "Sleep", SLEEP, 3360), busy: false };
+    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaId: GYM };
+    expect(meSummary(history({ past: [free, shared], areas })).notCounted).toEqual([
+      { name: "Sleep", minutes: 3360 },
+    ]);
+  });
+  it("gives an event in an off area and a counting one wholly to the counting one", () => {
+    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaId: GYM };
+    const me = meSummary(history({ past: [shared], areas }));
+    expect(me.bars.map((b) => [b.areaId, b.thisWeek])).toEqual([[GYM, 600]]);
+    expect(me.trends.map((t) => t.areaId)).not.toContain(SLEEP);
+  });
+  it("still sees Sam at a free dinner or an off-area event (spec §5), for the pattern and history", () => {
+    const sam = person("Sam", { everyDays: 14 });
+    // Weekly with Sam from the first full week: the only spans, so they also open the history gate.
+    const dates = Array.from({ length: 8 }, (_, i) => addDays(WEEKS[0]!.start, 7 * i + 2));
+    for (const seen of [
+      (date: string) => ({ ...span(date, "Dinner with Sam", GYM, 90), busy: false }),
+      (date: string) => span(date, "Drive with Sam", COMMUTE, 90),
+    ]) {
+      const me = meSummary(history({ past: dates.map(seen), areas, people: [sam] }));
+      expect(me.enoughHistory).toBe(true);
+      expect(me.patterns.map((p) => p.text)).toContain("You see Sam about every 7 days.");
+      // Load patterns still read only what counts.
+      expect(me.patterns.filter((p) => p.id.startsWith("when:"))).toEqual([]);
+      expect(me.bars).toEqual([]);
+    }
+  });
+  it("reads the late pattern off the placed nights; a Sleep event over a night takes it over", () => {
+    const timed = (start: string, end: string, title: string) => ({
+      ...item(start, title, SLEEP),
+      timing: { kind: "timed" as const, start: at(start), end: at(end) },
+    });
+    const dates = ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+    // Class at 7:30 every day; the event runs from the evening of each listed date into the next morning.
+    const build = (title: string, from: string, to: string) =>
+      Array.from({ length: 8 }, (_, i) => addDays(d("2026-12-02"), i)).map((date) =>
+        day(date, [
+          timed(`${date}T07:30:00.000Z`, `${date}T09:00:00.000Z`, "Class"),
+          ...(dates.includes(date)
+            ? [timed(`${date}T${from}:00.000Z`, `${addDays(date, 1)}T${to}:00.000Z`, title)]
+            : []),
+        ]),
+      );
+    const gate = span(WEEKS[0]!.start, "Gate", GYM, 30); // enough history for patterns
+    const ids = (days: CalendarDay[]) =>
+      meSummary(history({ past: [gate], days, areas: [area(GYM, "Gym", 0)] })).patterns.map(
+        (p) => p.id,
+      );
+    expect(ids(build("Party", "21:00", "02:00"))).toContain("late");
+    expect(ids(build("Sleep", "22:00", "06:00"))).not.toContain("late");
   });
 });

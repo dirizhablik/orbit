@@ -63,6 +63,7 @@ const area = (over: Partial<LifeArea> = {}): LifeArea => ({
   color: AREA_PALETTE[1]!,
   description: null,
   weight: 5,
+  counts: true,
   sortOrder: 0,
   archivedAt: null,
   createdAt: NOW,
@@ -132,6 +133,8 @@ const span = (title: string, start: Instant) => ({
   title,
   lifeAreaId: AREA_ID,
   alsoLifeAreaId: null,
+  busy: true,
+  kind: "event" as const,
   start,
   end: start,
   date: "2026-12-13" as LocalDate,
@@ -268,6 +271,32 @@ describe("AreaList", () => {
 });
 
 describe("AreaDetail", () => {
+  it("has a Count toward my day switch, on by default, that saves counts", async () => {
+    actions.updateAreaAction.mockClear();
+    renderDetail();
+    const toggle = screen.getByRole("switch", { name: "Count toward my day" });
+    expect(toggle).toBeChecked();
+    expect(
+      screen.getByText(
+        "Off: its events still show and keep their time, but don't fill your day or Me.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.setup().click(toggle);
+    expect(actions.updateAreaAction).toHaveBeenCalledWith({ id: AREA_ID, counts: false });
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("turns the switch back on and says so when the save fails", async () => {
+    notify.mockClear();
+    actions.updateAreaAction.mockResolvedValueOnce({ ok: false });
+    renderDetail();
+    const toggle = screen.getByRole("switch", { name: "Count toward my day" });
+    await userEvent.setup().click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(notify).toHaveBeenCalledWith("Couldn't save");
+    notify.mockClear(); // later tests count its calls
+  });
+
   it("shows the status, the three stats and Coming up", () => {
     renderDetail();
     expect(screen.getByRole("heading", { level: 2, name: "Taekwondo" })).toBeInTheDocument();

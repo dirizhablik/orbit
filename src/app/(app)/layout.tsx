@@ -36,9 +36,12 @@ import { applyBatchAction, undoBatchAction } from "./ask-action";
 import {
   eatMealAction,
   moveMealAction,
+  moveSleepAction,
   resetMealAction,
+  resetSleepAction,
   skipMealAction,
   undoMealAction,
+  undoSleepAction,
 } from "./basics-action";
 
 const editorActions = {
@@ -60,6 +63,9 @@ const editorActions = {
   moveMeal: moveMealAction,
   resetMeal: resetMealAction,
   undoMeal: undoMealAction,
+  moveSleep: moveSleepAction,
+  resetSleep: resetSleepAction,
+  undoSleep: undoSleepAction,
   batch: applyBatchAction,
   undoBatch: undoBatchAction,
 };

@@ -6,10 +6,14 @@ import { logger } from "@/infrastructure/logging/server-logger";
 import {
   eatMeal,
   moveMeal,
+  moveSleep,
   resetMeal,
+  resetSleep,
   skipMeal,
   undoMeal,
+  undoSleep,
   type MealUndo,
+  type SleepUndo,
 } from "@/modules/basics/application";
 import { DomainError } from "@/modules/shared/domain";
 import type { ActionResult } from "./event-action";
@@ -48,6 +52,19 @@ export async function resetMealAction(input: unknown): Promise<ActionResult<Chan
 export async function undoMealAction(input: unknown): Promise<ActionResult<object>> {
   return run("undo", async () => {
     await undoMeal(await getActor(), input, await deps());
+    return {};
+  });
+}
+
+export async function moveSleepAction(input: unknown): Promise<ActionResult<{ undo: SleepUndo }>> {
+  return run("move_sleep", async () => moveSleep(await getActor(), input, await deps()));
+}
+export async function resetSleepAction(input: unknown): Promise<ActionResult<{ undo: SleepUndo }>> {
+  return run("reset_sleep", async () => resetSleep(await getActor(), input, await deps()));
+}
+export async function undoSleepAction(input: unknown): Promise<ActionResult<object>> {
+  return run("undo_sleep", async () => {
+    await undoSleep(await getActor(), input, await deps());
     return {};
   });
 }

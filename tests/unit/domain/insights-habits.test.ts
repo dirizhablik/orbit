@@ -36,6 +36,8 @@ const span = (key: string, date: string, title = "Gym", minutes = 60, area = ARE
   title,
   lifeAreaId: area,
   alsoLifeAreaId: null,
+  busy: true,
+  kind: "event",
   start: `${date}T10:00:00.000Z` as Instant,
   end: new Date(Date.parse(`${date}T10:00:00.000Z`) + minutes * 60_000).toISOString() as Instant,
   date: d(date),

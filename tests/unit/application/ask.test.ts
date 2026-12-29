@@ -115,7 +115,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   days: [dayOf("2026-12-10", [DENTIST]), dayOf("2026-12-12", [PARTY])],
   busy: [],
   pastBusy: [],
-  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] },
+  basics: { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [], sleepOverrides: [] },
   tasks: [],
   slipping: [],
   people: [PRIYA],

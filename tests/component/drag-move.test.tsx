@@ -79,6 +79,9 @@ function fakeActions() {
     moveMeal: vi.fn(),
     resetMeal: vi.fn(),
     undoMeal: vi.fn(),
+    moveSleep: vi.fn(),
+    resetSleep: vi.fn(),
+    undoSleep: vi.fn(),
     batch: vi.fn(),
     undoBatch: vi.fn(),
     answerArea: vi.fn(),
@@ -779,13 +782,13 @@ describe("Scroll after a drop", () => {
     const { rerender } = render(today(DATE, [gym]));
     const scroller = screen.getByRole("region", { name: "Timeline" });
     scroller.scrollTop = 123;
-    // The column's top is 123 px above the scroller's; Gym's top is at y 237.
+    // The column's top is 123 px above the scroller's; Gym's top (2pm) is at y 717.
     vi.spyOn(timeline(), "getBoundingClientRect").mockImplementation(() =>
-      DOMRect.fromRect({ x: 0, y: -scroller.scrollTop, width: 300, height: 960 }),
+      DOMRect.fromRect({ x: 0, y: -scroller.scrollTop, width: 300, height: 1440 }),
     );
-    down(block("Gym"), 247);
-    move(322);
-    up(block("Gym"), 322);
+    down(block("Gym"), 727);
+    move(802);
+    up(block("Gym"), 802);
     expect(actions.update).toHaveBeenCalledTimes(1);
     expect(scroller.scrollTop).toBe(123);
 
@@ -793,10 +796,10 @@ describe("Scroll after a drop", () => {
     rerender(
       today(next, [event(`event:${ID_3}`, "Run", "2026-12-09T19:00:00Z", "2026-12-09T20:00:00Z")]),
     );
-    expect(scroller.scrollTop).toBe(300); // 2pm, 60 px below the top
+    expect(scroller.scrollTop).toBe(840 - 60); // 2pm, 60 px below the top
   });
 
-  it("Today: a block moved before the first hour keeps the view still, and only it slides", () => {
+  it("Today: a block moved earlier in the morning keeps the view still, and only it slides", () => {
     const animate = vi.fn();
     Element.prototype.animate = animate as never;
     const actions = fakeActions();
@@ -815,10 +818,10 @@ describe("Scroll after a drop", () => {
     const { rerender } = render(today([gym, databases]));
     const scroller = screen.getByRole("region", { name: "Timeline" });
     scroller.scrollTop = 300;
-    // The server's days after Gym moved to 6am: the timeline now starts at 6am, not 8am.
+    // The server's days after Gym moved to 6am: the whole day is drawn, so nothing above it moves.
     const early = { ...gym, timing: timed("2026-12-08T11:00:00Z", "2026-12-08T12:00:00Z") };
     rerender(today([early, databases]));
-    expect(scroller.scrollTop).toBe(420); // 120 px more above, so the same hours stay in view
+    expect(scroller.scrollTop).toBe(300);
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate.mock.instances[0]).toBe(wrapper("Gym"));
   });
@@ -842,9 +845,9 @@ describe("Scroll after a drop", () => {
     const { rerender } = render(week(MONDAY, [gym]));
     const scroller = screen.getByRole("region", { name: "Week timeline" });
     scroller.scrollTop = 123;
-    down(block("Gym"), 222);
-    move(258); // an hour later on Tuesday
-    up(block("Gym"), 258);
+    down(block("Gym"), 850 * 0.6); // 2:10pm
+    move(910 * 0.6); // an hour later on Tuesday
+    up(block("Gym"), 910 * 0.6);
     expect(actions.update).toHaveBeenCalledTimes(1);
     expect(scroller.scrollTop).toBe(123);
 
@@ -852,7 +855,7 @@ describe("Scroll after a drop", () => {
     rerender(
       week(next, [event(`event:${ID_3}`, "Run", "2026-12-15T19:00:00Z", "2026-12-15T20:00:00Z")]),
     );
-    expect(scroller.scrollTop).toBe(176); // 2pm at 0.6 px a minute, 40 px below the top
+    expect(scroller.scrollTop).toBe(840 * 0.6 - 40); // 2pm at 0.6 px a minute, 40 px below the top
   });
 });
 

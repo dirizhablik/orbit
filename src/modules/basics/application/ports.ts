@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { LifeAreaId, LocalDate, PlaceId, UserId } from "@/modules/shared/domain";
-import type { BasicOverride, Place, PlaceWalk, Routine } from "../domain";
+import type { BasicOverride, Place, PlaceWalk, Routine, SleepOverride } from "../domain";
 import type { MealName } from "../domain";
 
 /**
@@ -43,6 +43,15 @@ export interface BasicsRepository {
     clear(userId: UserId, date: LocalDate, meal: MealName): Promise<void>;
     /** Every row the user owns (for the account export). */
     listAll(userId: UserId): Promise<BasicOverride[]>;
+  };
+  sleep: {
+    /** Nights in `[from, to)`. */
+    list(userId: UserId, range: { from: LocalDate; to: LocalDate }): Promise<SleepOverride[]>;
+    /** Insert or replace the one row for the night. */
+    set(userId: UserId, override: SleepOverride): Promise<void>;
+    clear(userId: UserId, night: LocalDate): Promise<void>;
+    /** Every row the user owns (for the account export). */
+    listAll(userId: UserId): Promise<SleepOverride[]>;
   };
   dismissals: {
     list(userId: UserId, date: LocalDate): Promise<string[]>;

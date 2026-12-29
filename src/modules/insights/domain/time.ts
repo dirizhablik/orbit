@@ -1,5 +1,5 @@
 import { addDays, minuteOfDay, weekStartOf, wallTimeToInstant } from "@/modules/events/domain";
-import type { CalendarDay } from "@/modules/events/domain/calendar";
+import type { CalendarDay, CalendarItem } from "@/modules/events/domain/calendar";
 import {
   localDateAt,
   localMidnightInstant,
@@ -31,6 +31,10 @@ export type Span = {
   lifeAreaId: LifeAreaId | null;
   /** A second area the event counts under; null for most. */
   alsoLifeAreaId: LifeAreaId | null;
+  /** Copied from the item, so `countsTowardDay` works on a span. */
+  busy: boolean;
+  kind: CalendarItem["kind"];
+  task?: CalendarItem["task"];
   start: Instant;
   end: Instant;
   date: LocalDate;
@@ -51,6 +55,9 @@ export function spansOf(days: readonly CalendarDay[], zone: TimeZoneId): Span[] 
         title: item.title,
         lifeAreaId: item.lifeAreaId,
         alsoLifeAreaId: item.alsoLifeAreaId,
+        busy: item.busy,
+        kind: item.kind,
+        task: item.task,
         start: new Date(start).toISOString() as Instant,
         end: new Date(end).toISOString() as Instant,
         date: day.date,
@@ -121,6 +128,31 @@ export function weeklyMinutes(
   share: Share = "full",
 ): AreaMinutes[] {
   return weeks.map((w) => minutesByArea(spans, { from: w.start, to: w.end }, now, share));
+}
+
+/**
+ * One map per week, each counted up to the same weekday and wall time as `now` in its own week,
+ * so this week so far is compared with a usual week so far.
+ */
+export function weeklyMinutesSoFar(
+  spans: readonly Span[],
+  weeks: readonly Week[],
+  now: Instant,
+  zone: TimeZoneId,
+  share: Share = "full",
+): AreaMinutes[] {
+  const last = weeks.at(-1)!;
+  const today = localDateAt(Date.parse(now), zone) as LocalDate;
+  const k = daysBetween(last.start, today);
+  const minute = minuteOfDay(now, today, zone);
+  return weeks.map((w) =>
+    minutesByArea(
+      spans,
+      { from: w.start, to: w.end },
+      w === last ? now : wallTimeToInstant(addDays(w.start, k), minute, zone),
+      share,
+    ),
+  );
 }
 
 export type Bucket = "morning" | "afternoon" | "evening" | "night";

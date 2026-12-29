@@ -19,6 +19,8 @@ const spanIn = (weekIdx: number, title = "Practice", n = 0): Span => {
     title,
     lifeAreaId: AREA,
     alsoLifeAreaId: null,
+    busy: true,
+    kind: "event",
     start: `${date}T10:00:00.000Z` as Instant,
     end: `${date}T11:00:00.000Z` as Instant,
     date,

@@ -48,7 +48,13 @@ const event = (title: string, start: string, end: string, date: LocalDate): Cale
   task: null,
 });
 
-const ctx: BasicsContext = { routine: DEFAULT_ROUTINE, places: [], walks: [], overrides: [] };
+const ctx: BasicsContext = {
+  routine: DEFAULT_ROUTINE,
+  places: [],
+  walks: [],
+  overrides: [],
+  sleepOverrides: [],
+};
 
 function fakeActions() {
   const change = (input: unknown) =>
@@ -75,26 +81,36 @@ function fakeActions() {
     moveMeal: vi.fn(change),
     resetMeal: vi.fn(change),
     undoMeal: vi.fn(async () => ({ ok: true as const, savedAt: 0 })),
+    moveSleep: vi.fn(async () => ({
+      ok: true as const,
+      savedAt: 0,
+      undo: { night: MONDAY, previous: null },
+    })),
+    resetSleep: vi.fn(),
+    undoSleep: vi.fn(),
     batch: vi.fn(),
     undoBatch: vi.fn(),
     answerArea: vi.fn(),
   };
 }
 
-function renderWeek(on: Partial<Record<LocalDate, CalendarItem[]>> = {}) {
+/** The week from MONDAY; `around` adds the day either side, as the Week page loads them. */
+function renderWeek(
+  on: Partial<Record<LocalDate, CalendarItem[]>> = {},
+  around = false,
+  start = MONDAY,
+) {
   const actions = fakeActions();
   render(
     <EditorProvider actions={actions}>
       <WeekView
-        start={MONDAY}
-        today={MONDAY}
-        now={Date.parse(ny("07:00", MONDAY))}
-        days={Array.from({ length: 7 }, (_, i) => ({
-          date: addDays(MONDAY, i),
-          allDay: [],
-          timed: on[addDays(MONDAY, i)] ?? [],
-          due: [],
-        }))}
+        start={start}
+        today={start}
+        now={Date.parse(ny("07:00", start))}
+        days={Array.from({ length: around ? 9 : 7 }, (_, i) => {
+          const date = addDays(start, around ? i - 1 : i);
+          return { date, allDay: [], timed: on[date] ?? [], due: [] };
+        })}
         tasks={{ needsTime: [], asOf: 0 }}
         areas={[]}
         asOf={0}
@@ -157,15 +173,15 @@ describe("Meals on Week", () => {
       expect(basic(date, "lunch")).not.toBeNull();
     }
     expect(basic(MONDAY, "wind")).toBeNull();
-    // The week starts at 8am: lunch 12:30 is 270 minutes down.
-    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
+    // The week is drawn from midnight: lunch 12:30 is 750 minutes down.
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${750 * PX}px`);
     expect(basic(MONDAY, "lunch")).toHaveAttribute("data-flip-key");
   });
 
   it("a class over lunch on Monday moves Monday's lunch only", () => {
     renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
-    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${330 * PX}px`); // 1:30pm
-    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${810 * PX}px`); // 1:30pm
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${750 * PX}px`);
   });
 
   it("a free event under Monday's lunch draws that lunch narrow on the right", () => {
@@ -176,7 +192,7 @@ describe("Meals on Week", () => {
 
   it("a pending drag of the class from Monday to Tuesday re-plans both days' lunch", () => {
     renderWeek({ [MONDAY]: [event("Class", "12:00", "13:30", MONDAY)] });
-    const y = 240 * PX + 6; // 12:10
+    const y = 720 * PX + 6; // 12:10
     const block = screen.getByRole("button", { name: /^Class,/ });
     down(block, y);
     Object.defineProperty(document, "elementFromPoint", {
@@ -186,20 +202,20 @@ describe("Meals on Week", () => {
     move(y, 400);
     up(block, y, 400);
     // Monday's lunch is back at 12:30; Tuesday's moved to 1:30pm.
-    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${270 * PX}px`);
-    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${330 * PX}px`);
+    expect(basic(MONDAY, "lunch")?.style.top).toBe(`${750 * PX}px`);
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${810 * PX}px`);
   });
 
   it("dragging Tuesday's lunch within its column saves a move for Tuesday", async () => {
     const actions = renderWeek();
     const lunch = mealButton(TUESDAY, "lunch");
-    const y = 285 * PX;
+    const y = 765 * PX; // 12:45, inside lunch
     down(lunch, y);
     move(y + 45 * PX, 400); // the pointer wanders right: it stays in the column
     up(lunch, y + 45 * PX, 400);
     expect(actions.moveMeal).toHaveBeenCalledWith({ date: TUESDAY, meal: "lunch", minute: 795 });
     expect(actions.update).not.toHaveBeenCalled();
-    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${315 * PX}px`);
+    expect(basic(TUESDAY, "lunch")?.style.top).toBe(`${795 * PX}px`);
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent("Lunch moved to 1:15pm");
   });
@@ -208,5 +224,46 @@ describe("Meals on Week", () => {
     renderWeek();
     fireEvent.click(mealButton(TUESDAY, "dinner"));
     expect(screen.getByRole("dialog", { name: "Dinner" })).toBeInTheDocument();
+  });
+});
+
+describe("Sleep on Week", () => {
+  it("draws each morning's last hour of sleep, quiet and labelled Sleep", () => {
+    renderWeek();
+    const piece = basic(addDays(MONDAY, -1), "sleep"); // Sunday night, on Monday's column
+    expect(piece?.style.top).toBe("0px");
+    expect(within(piece!).getByRole("button")).toHaveTextContent(/^Sleep$/);
+    expect(within(piece!).getByRole("button")).toHaveClass("bg-muted");
+  });
+
+  it("plans Monday's first night around Sunday, loaded beside the week but not drawn", () => {
+    const sunday = addDays(MONDAY, -1);
+    const party = {
+      ...event("Party", "22:00", "23:00", sunday),
+      timing: { kind: "timed" as const, start: ny("22:00", sunday), end: ny("01:00", MONDAY) },
+    };
+    renderWeek({ [sunday]: [party] }, true);
+    expect(screen.getAllByRole("group")).toHaveLength(7);
+    expect(screen.queryByRole("group", { name: "Sunday, Dec 6" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Sleep · after Party, 1am to 9am" }),
+    ).toBeInTheDocument();
+  });
+
+  it("across the month and year end, a New Year's Day that starts awake starts the week at 00:00", () => {
+    const monday = "2026-12-28" as LocalDate; // the week runs to Sunday 2027-01-03
+    const [eve, newYear] = ["2026-12-31", "2027-01-01"] as LocalDate[];
+    const party = {
+      ...event("Party", "22:00", "23:00", eve!),
+      timing: { kind: "timed" as const, start: ny("22:00", eve!), end: ny("01:00", newYear!) },
+    };
+    renderWeek({ [eve!]: [party] }, true, monday);
+    expect(screen.getAllByRole("group")).toHaveLength(7);
+    const piece = basic(eve!, "sleep"); // New Year's Eve's night, on New Year's Day's column
+    expect(within(piece!).getByRole("button")).toHaveAccessibleName(
+      "Sleep · after Party, 1am to 9am",
+    );
+    expect(piece?.style.top).toBe(`${60 * PX}px`); // 1am on a week from 00:00
+    expect(basic(addDays(monday, -1), "sleep")?.style.top).toBe("0px"); // Monday asleep from 00:00
   });
 });

@@ -1,8 +1,19 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import type { BasicsContext, RoutineSuggestion } from "@/modules/basics/domain";
-import { dayStats, minuteOfDay, timelineStart, type CalendarDay } from "@/modules/events/domain";
+import {
+  DEFAULT_ROUTINE,
+  sleepTarget,
+  type BasicsContext,
+  type RoutineSuggestion,
+} from "@/modules/basics/domain";
+import {
+  addDays,
+  dayStats,
+  offAreas,
+  timelineStart,
+  type CalendarDay,
+} from "@/modules/events/domain";
 import type { LifeArea } from "@/modules/life-areas/domain";
 import {
   canonicalInstant,
@@ -27,7 +38,7 @@ import { FromOrbit, type NoticeActions } from "./from-orbit";
 import { NewEventButton } from "./new-event-button";
 import { NowStrip } from "./now-strip";
 import { SelectedEventPanel } from "./selected-event-panel";
-import { useBasics } from "./use-basics";
+import { asleepRanges, basicsStart, useBasics, useWeekBasics } from "./use-basics";
 import { WindowNotes } from "./window-notes";
 
 /**
@@ -39,7 +50,9 @@ export function TodayView({
   today,
   now,
   day: serverDay,
+  prevDay: serverPrev,
   nextDay: serverNext,
+  dayAfterNext,
   dueDays: serverDueDays,
   showDue,
   tasks,
@@ -57,8 +70,12 @@ export function TodayView({
   /** The instant the server rendered with, in epoch ms; the now line starts from it. */
   now: number;
   day: CalendarDay;
-  /** The day after: a move past midnight can overlap its events. */
+  /** The day before: last night's sleep is planned around its evening. */
+  prevDay?: CalendarDay;
+  /** The day after: a move past midnight can overlap its events (and tonight's sleep its morning). */
   nextDay?: CalendarDay;
+  /** Two days on: the night that starts tomorrow can end in its morning (the sleep notices). */
+  dayAfterNext?: CalendarDay;
   /** The days whose Due items the list shows. */
   dueDays: readonly CalendarDay[];
   showDue: boolean;
@@ -89,24 +106,42 @@ export function TodayView({
   useEditorContext(zone, areas);
   // Saves still in flight show over the server's day, so nothing flickers back.
   const serverDays = useMemo(
-    () => (serverNext ? [serverDay, serverNext] : [serverDay]),
-    [serverDay, serverNext],
+    () => [serverDay, serverNext, serverPrev].filter((d) => d !== undefined),
+    [serverDay, serverNext, serverPrev],
   );
-  const [day = serverDay, nextDay] = usePendingDays(serverDays, asOf);
+  const shown = usePendingDays(serverDays, asOf);
+  const day = shown[0] ?? serverDay;
+  const nextDay = shown.find((d) => d.date === addDays(date, 1));
+  const prevDay = shown.find((d) => d.date === addDays(date, -1));
   // Checked off, it leaves at once; scheduled, it reads "Working on it" at once.
   const dueItems = usePendingDays(serverDueDays, asOf).flatMap((d) => d.due);
   const dropTarget = useRef<DropTarget>(null);
   const nowAt = canonicalInstant(now);
   // Planned from the day as drawn (pending saves included), so they move as the student edits.
-  const basics = useBasics(day, basicsContext, zone, nowAt);
-  const firstMeal = Math.min(
-    ...basics.map((b) =>
-      b.kind === "meal" && "start" in b ? minuteOfDay(b.start, date, zone) : 1440,
-    ),
+  const basics = useBasics(day, basicsContext, zone, nowAt, { prev: prevDay, next: nextDay });
+  // The two days after: a night placed after midnight shows only on the day it ends.
+  const aheadDays = useMemo(
+    () => [
+      day,
+      nextDay ?? { date: addDays(date, 1), allDay: [], timed: [], due: [] },
+      dayAfterNext ?? { date: addDays(date, 2), allDay: [], timed: [], due: [] },
+    ],
+    [day, nextDay, dayAfterNext, date],
   );
-  // Breakfast before 8am shows.
-  const start = Math.min(timelineStart([day], zone), Math.floor(firstMeal / 60) * 60);
-  const stats = dayStats(day, zone, start);
+  const aheadBasics = useWeekBasics(aheadDays, basicsContext, zone, nowAt);
+  const ahead = useMemo(() => aheadBasics.slice(1).flat(), [aheadBasics]);
+  const routine = basicsContext?.routine ?? DEFAULT_ROUTINE;
+  // From the last hour of last night's sleep (or an earlier breakfast); without basics, the wake time.
+  const wake = basics.length > 0 ? basicsStart(basics, date, zone) : routine.up;
+  const start = timelineStart([day], zone, wake);
+  const off = offAreas(areas);
+  const asleep = asleepRanges(basics);
+  // Free is the whole day less what's planned and asleep; without placed nights, from the wake hour.
+  const stats = dayStats(day, zone, asleep.length > 0 ? 0 : start, {
+    off,
+    awakeMinutes: 1440 - sleepTarget(routine),
+    asleep,
+  });
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
   const isToday = date === today;
@@ -132,16 +167,17 @@ export function TodayView({
           />
           <WindowNotes notes={windowNotes} currentYear={Number(today.slice(0, 4))} />
           {isToday && <NowStrip day={day} zone={zone} timeFormat={timeFormat} basics={basics} />}
-          <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} />
+          <AllDayRow items={day.allDay} areaColors={areaColors} areaNames={areaNames} off={off} />
           <DayTimeline
             day={day}
             nextDay={nextDay}
-            start={start}
+            openAt={start}
             isToday={isToday}
             zone={zone}
             timeFormat={timeFormat}
             areaColors={areaColors}
             areaNames={areaNames}
+            off={off}
             dropTarget={dropTarget}
             basics={basics}
           />
@@ -157,6 +193,7 @@ export function TodayView({
                 timeFormat={timeFormat}
                 items={day.timed}
                 basics={basics}
+                ahead={ahead}
                 context={basicsContext}
                 areas={areas}
                 dismissed={notices.dismissed}

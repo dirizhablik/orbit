@@ -6,6 +6,7 @@ import {
   type BasicOverride,
   type Place,
   type Routine,
+  type SleepOverride,
 } from "@/modules/basics/domain";
 import type { CalendarItem } from "@/modules/events/domain/calendar";
 import { addDays, wallTimeToInstant } from "@/modules/events/domain";
@@ -70,6 +71,8 @@ function plan(
     routine?: Partial<Routine>;
     places?: Place[];
     overrides?: BasicOverride[];
+    nearby?: CalendarItem[];
+    sleepOverrides?: SleepOverride[];
     now?: Instant;
   } = {},
 ): Basic[] {
@@ -81,6 +84,8 @@ function plan(
     places: input.places ?? [],
     walks: [],
     overrides: input.overrides ?? [],
+    nearby: input.nearby ?? [],
+    sleepOverrides: input.sleepOverrides ?? [],
     now: input.now ?? at("06:00"),
   });
 }
@@ -98,7 +103,10 @@ const placed = (basics: Basic[], name: string): Meal => {
   return m;
 };
 const walks = (basics: Basic[]) => basics.filter((b): b is Walk => b.kind === "walk");
-const wind = (basics: Basic[]) => basics.find((b) => b.kind === "wind");
+/** Tonight's wind-down; last night's, after midnight, is keyed by the day before. */
+const wind = (basics: Basic[], night: LocalDate = DAY) =>
+  basics.find((b) => b.kind === "wind" && b.key === `${night}:wind`);
+const sleeps = (basics: Basic[]) => basics.filter((b) => b.kind === "sleep");
 
 describe("planBasics: meals", () => {
   it("places the usual meals and wind-down on an empty day", () => {
@@ -274,6 +282,8 @@ describe("planBasics: walks", () => {
       places: withHome,
       walks: [{ a: home, b: library, minutes: 7, source: "you" }],
       overrides: [],
+      nearby: [],
+      sleepOverrides: [],
       now: at("23:59"),
     });
     expect(walks(basics)[0]).toMatchObject({
@@ -386,6 +396,8 @@ describe("planBasics: bedtime and DST", () => {
   it("clips wind-down to the day when bed is after midnight", () => {
     const basics = plan({ routine: { bed: 30 } });
     expect(wind(basics)).toMatchObject({ start: at("23:30"), end: at("00:00", addDays(DAY, 1)) });
+    // Last night's wind-down ran past midnight into the day.
+    expect(wind(basics, addDays(DAY, -1))).toMatchObject({ start: at("00:00"), end: at("00:30") });
   });
 
   it("keeps meals at New York wall-clock time on both DST days", () => {
@@ -400,7 +412,89 @@ describe("planBasics: bedtime and DST", () => {
   it("has no wind-down on the day when the whole band is after midnight", () => {
     const basics = plan({ routine: { bed: 90 }, items: [item("Rehearsal", "17:00", "23:00")] });
     expect(wind(basics)).toBeUndefined();
+    expect(wind(basics, addDays(DAY, -1))).toMatchObject({ start: at("00:30"), end: at("01:30") });
     // Late dinner may then run to midnight.
     expect(placed(basics, "dinner").start).toBe(at("23:00"));
+  });
+});
+
+describe("planBasics: sleep", () => {
+  const yesterday = addDays(DAY, -1);
+  const tomorrow = addDays(DAY, 1);
+
+  it("has the morning piece of last night, and tonight's wind-down but not its 00:00 bed", () => {
+    const basics = plan();
+    expect(sleeps(basics)).toMatchObject([
+      { key: `${yesterday}:sleep`, start: at("00:00"), end: at("08:00") },
+    ]);
+    expect(wind(basics)).toMatchObject({ start: at("23:00"), end: at("00:00", tomorrow) });
+    // Tonight's night is the next day's.
+    expect(sleeps(plan({ date: tomorrow }))[0]).toMatchObject({ key: `${DAY}:sleep` });
+  });
+
+  it("has tonight's night when bed is before midnight", () => {
+    const basics = plan({ routine: { bed: 1380, up: 420 } });
+    expect(sleeps(basics).map((s) => s.key)).toEqual([`${yesterday}:sleep`, `${DAY}:sleep`]);
+  });
+
+  it("follows a walk home across midnight to its end", () => {
+    const study = item("Study", "22:00", "23:55", { location: "Snell Library" });
+    const next = plan({ date: tomorrow, nearby: [study], places: withHome });
+    expect(sleeps(next)[0]).toMatchObject({ start: at("00:10", tomorrow), after: "Study" });
+    expect(wind(plan({ items: [study], places: withHome }))).toMatchObject({ start: at("23:10") });
+  });
+
+  it("pushes the night past the walk home from a party that ends at 24:00", () => {
+    const party = item("Party", "22:00", "00:00", { endDate: tomorrow, location: "Richards Hall" });
+    const next = plan({ date: tomorrow, nearby: [party], places: withHome });
+    expect(sleeps(next)[0]).toMatchObject({ start: at("00:15", tomorrow), after: "Party" });
+    expect(wind(plan({ items: [party], places: withHome }))).toMatchObject({ start: at("23:15") });
+  });
+
+  it("places last night around yesterday's party from the nearby items", () => {
+    const party = item("Party", "22:00", "01:00", { date: yesterday, endDate: DAY });
+    const basics = plan({ nearby: [party] });
+    expect(sleeps(basics)[0]).toMatchObject({
+      start: at("01:00"),
+      end: at("09:00"),
+      after: "Party",
+    });
+    // Breakfast never lands on sleep.
+    expect(placed(basics, "breakfast").start).toBe(at("09:00"));
+    expect(wind(basics, yesterday)).toMatchObject({ start: at("00:00"), end: at("01:00") });
+  });
+
+  it("moves wind-down with an earlier bed, and a late dinner stops there", () => {
+    const lecture = item("Class", "06:00", "07:00", { date: tomorrow });
+    const basics = plan({ nearby: [lecture], items: [item("Rehearsal", "17:00", "21:00")] });
+    expect(wind(basics)).toMatchObject({ start: at("21:00"), end: at("22:00") });
+    expect(meal(basics, "dinner")).toMatchObject({ missing: true });
+  });
+
+  it("keeps dinner out of an early-start night's wind-down", () => {
+    const lecture = item("Class", "06:00", "07:00", { date: tomorrow });
+    const basics = plan({
+      nearby: [lecture],
+      routine: { meals: { ...DEFAULT_ROUTINE.meals, dinner: 1260 } },
+    });
+    expect(wind(basics)).toMatchObject({ start: at("21:00"), end: at("22:00") });
+    expect(placed(basics, "dinner").start).toBe(at("20:30"));
+  });
+
+  it("drops a night the calendar's Sleep event covers, and its wind-down", () => {
+    const sleep = item("Sleep", "23:00", "07:00", { endDate: tomorrow });
+    const basics = plan({ items: [sleep] });
+    expect(sleeps(basics).map((s) => s.key)).toEqual([`${yesterday}:sleep`]);
+    expect(wind(basics)).toBeUndefined();
+  });
+
+  it("places a pinned night from the sleep overrides", () => {
+    const basics = plan({ sleepOverrides: [{ night: DAY, bed: 1380, wake: 420 }] });
+    expect(sleeps(basics)[1]).toMatchObject({
+      start: at("23:00"),
+      end: at("07:00", tomorrow),
+      pinned: true,
+    });
+    expect(wind(basics)).toMatchObject({ start: at("22:00"), end: at("23:00") });
   });
 });

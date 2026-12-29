@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { MonthView } from "@/components/calendar/month-grid";
 import { WeekView } from "@/components/calendar/week-view";
 import { addDays, monthGridRange, parseMonthParam, parseWeekParam } from "@/modules/events/domain";
+import { syncWindowNotes } from "@/modules/integrations/domain";
 import { InstantSchema, LocalDateSchema, localDateAt } from "@/modules/shared/domain";
 import { loadBasicsContext, loadCalendar, loadProfileOrSignIn, loadTaskList } from "../data";
 
@@ -46,10 +47,12 @@ export default async function WeekPage({
 
   const start = parseWeekParam(one(params.start), today, weekStartsOn);
   const range = { from: start, to: addDays(start, 7) };
+  // A day either side: the nights at the week's edges are planned around them.
+  const around = { from: addDays(start, -1), to: addDays(start, 8) };
   const [view, tasks, basics] = await Promise.all([
-    loadCalendar(range, now),
+    loadCalendar(around, now),
     loadTaskList(now),
-    loadBasicsContext(range),
+    loadBasicsContext(around),
   ]);
   return (
     <WeekView
@@ -62,7 +65,10 @@ export default async function WeekPage({
       asOf={view.asOf}
       zone={zone}
       timeFormat={timeFormat}
-      windowNotes={view.windowNotes}
+      // About the week shown, not the day either side.
+      windowNotes={
+        view.googleConnected ? syncWindowNotes(range, now, zone) : { before: null, after: null }
+      }
       basics={basics}
     />
   );

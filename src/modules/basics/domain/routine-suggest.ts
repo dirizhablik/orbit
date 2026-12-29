@@ -1,7 +1,7 @@
 import { addDays } from "@/modules/events/domain";
 import type { LocalDate } from "@/modules/shared/domain";
 import type { BasicOverride } from "./override";
-import { MEAL_WINDOWS, type MealName, type Routine } from "./routine";
+import { type MealName, type Routine } from "./routine";
 
 export type RoutineSuggestion = { id: string; meal: MealName; minute: number };
 
@@ -25,7 +25,7 @@ export function suggestRoutine(input: {
 }): RoutineSuggestion[] {
   const { routine, overrides, hidden, today } = input;
   const out: RoutineSuggestion[] = [];
-  for (const meal of Object.keys(MEAL_WINDOWS) as MealName[]) {
+  for (const meal of Object.keys(routine.meals) as MealName[]) {
     const days: (number | null)[] = []; // a moved minute, or null for a day left as planned
     for (let back = 1; back <= LOOKBACK && days.length < DAYS; back++) {
       const date = addDays(today, -back);

@@ -32,6 +32,12 @@ const rows = {
     meal: "lunch",
     skipped: true,
   }),
+  sleep_overrides: (o: string) => ({
+    owner_id: o,
+    night: "2026-12-09",
+    bed_minute: 60,
+    wake_minute: 540,
+  }),
   notice_dismissals: (o: string) => ({ owner_id: o, notice_id: "late:1", date: "2026-12-09" }),
   suggestion_log: (o: string) => ({
     owner_id: o,
@@ -46,6 +52,7 @@ const updates = {
   routine_settings: { settings: { breakfast: 520 } },
   places: { name: "Hacked" },
   basic_overrides: { skipped: false, moved_minute: 600 },
+  sleep_overrides: { bed_minute: 90 },
   notice_dismissals: { notice_id: "other" },
   suggestion_log: { outcome: "dismissed" },
 } as const;
@@ -71,6 +78,16 @@ describe("autopilot tables: row level security", () => {
 
     // B cannot insert a row owned by A.
     expect((await loose(b.client).from(table).insert(row(table, a.id))).error).not.toBeNull();
+  });
+
+  it("sleep_overrides refuses an off-step or out-of-range minute", async () => {
+    const a = await newUser("a");
+    for (const bad of [{ bed_minute: 61 }, { wake_minute: 1440 }, { bed_minute: -15 }]) {
+      const res = await a.client
+        .from("sleep_overrides")
+        .insert({ ...rows.sleep_overrides(a.id), ...bad });
+      expect(res.error).not.toBeNull();
+    }
   });
 
   it("suggestion_log is insert and read only for its owner", async () => {

@@ -2,7 +2,8 @@
 
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
-import type { CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, type CalendarDay } from "@/modules/events/domain";
+import type { LifeAreaId } from "@/modules/shared/domain";
 import { useEditor } from "@/components/editor/editor-provider";
 import { itemColor } from "./color";
 
@@ -10,9 +11,11 @@ import { itemColor } from "./color";
 export function WeekTopRow({
   days,
   areaColors,
+  off,
 }: {
   days: readonly CalendarDay[];
   areaColors: ReadonlyMap<string, string>;
+  off: ReadonlySet<LifeAreaId>;
 }) {
   const { select } = useEditor();
   const chip = "truncate rounded px-1.5 py-0.5 text-left text-xs";
@@ -31,7 +34,12 @@ export function WeekTopRow({
                   "--c": itemColor(item, areaColors),
                 } as CSSProperties
               }
-              className={cn(chip, "font-medium event-tint")}
+              data-counts={countsTowardDay(item, off) ? undefined : "false"}
+              className={cn(
+                chip,
+                "font-medium event-tint",
+                !countsTowardDay(item, off) && "opacity-60",
+              )}
             >
               {item.title}
             </button>
