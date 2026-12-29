@@ -68,7 +68,14 @@ export function planGoogleImport(input: {
   seenIcalUids: Set<string>;
   /** By series external id. `draft` is the series as imported (null when its event is gone). */
   seriesImportedAt: Map<string, SeriesTemplate>;
-  canvasCandidates: { id: EventId; title: string; range: InstantRange; edited: boolean }[];
+  canvasCandidates: {
+    id: EventId;
+    title: string;
+    range: InstantRange;
+    edited: boolean;
+    /** The user's areas on it; null unless they set them. */
+    areas: { lifeAreaId: LifeAreaId | null; alsoLifeAreaIds: LifeAreaId[] } | null;
+  }[];
   calendar: CalendarInfo;
   areas: LifeArea[];
   viewerZone: TimeZoneId;
@@ -144,9 +151,20 @@ export function planGoogleImport(input: {
     }
     if (item.kind === "one_off") {
       taken.add(key);
+      const swaps = replacements(item.draft, [timingRange(item.draft.timing, input.viewerZone)]);
+      // The Google copy takes the areas the user gave the first Canvas copy it replaces.
+      const kept = swaps
+        .map((step) =>
+          input.canvasCandidates.find((c) => step.kind === "replace" && c.id === step.eventId),
+        )
+        .find((c) => c?.areas)?.areas;
       steps.push(
-        { kind: "create", key, event: fresh(item.draft) },
-        ...replacements(item.draft, [timingRange(item.draft.timing, input.viewerZone)]),
+        {
+          kind: "create",
+          key,
+          event: fresh(item.draft, kept ? { ...kept, areaSetByUser: true } : {}),
+        },
+        ...swaps,
       );
       continue;
     }

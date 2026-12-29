@@ -354,7 +354,7 @@ describe("Google sync", () => {
 
     expect(deps.events.rows.some((e) => e.id === copy)).toBe(false);
     const replacement = deps.events.rows.find((e) => e.title === "Databases")!;
-    expect(areasOf(replacement)).toEqual([GYM.id, [], "confident", false]);
+    expect(areasOf(replacement)).toEqual([GYM.id, [], null, true]);
   });
 });
 

@@ -750,6 +750,37 @@ describe("syncConnection: Canvas", () => {
     expect(deps.events.rows.map((e) => e.title)).toEqual(["Databases"]);
   });
 
+  it("withGuesses never overwrites areas the user set", async () => {
+    await seedCanvas();
+    await deps.areas.insertMany(USER_ID, DEFAULT_LIFE_AREAS, NOW);
+    const [school, friends] = await deps.areas.list(USER_ID);
+    await seedImported(deps, source("feed"), "event-calendar-event-1", {
+      title: "CS3200 Intro to Databases [CS3200.MERGED.202710]",
+      lifeAreaId: school!.id,
+      alsoLifeAreaIds: [friends!.id],
+      areaSetByUser: true,
+    });
+    const google = await seedGoogle([{ externalId: "primary", included: true }]);
+    deps.google.pages.set("primary", [
+      {
+        items: [
+          gEvent("db", "2026-12-06T15:00:00Z", "2026-12-06T16:00:00Z", { summary: "Databases" }),
+        ],
+        nextSyncToken: "t",
+      },
+    ]);
+
+    await syncConnection(USER_ID, google.id, deps, NOW);
+
+    expect(deps.events.rows).toHaveLength(1);
+    expect(deps.events.rows[0]).toMatchObject({
+      lifeAreaId: school!.id,
+      alsoLifeAreaIds: [friends!.id],
+      areaSetByUser: true,
+      areaGuess: null,
+    });
+  });
+
   it("a re-sync keeps a task's done status", async () => {
     const connection = await seedCanvas();
     deps.canvas.results = [

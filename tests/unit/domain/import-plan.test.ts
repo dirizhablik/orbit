@@ -473,14 +473,45 @@ describe("planGoogleImport", () => {
     it("a Google event matching an unedited Canvas event replaces it; an edited one is kept beside it", () => {
       const steps = plan([oneOff("g", google)], {
         canvasCandidates: [
-          { id: eid(1), title: canvasTitle, range, edited: false },
-          { id: eid(2), title: canvasTitle, range, edited: true },
+          { id: eid(1), title: canvasTitle, range, edited: false, areas: null },
+          { id: eid(2), title: canvasTitle, range, edited: true, areas: null },
         ],
       });
       expect(steps).toEqual([
         expect.objectContaining({ kind: "create", key: "g" }),
         { kind: "replace", eventId: eid(1) },
       ]);
+    });
+
+    it("a Google one-off replacing a sorted Canvas copy takes its main and extras, as the user's", () => {
+      const steps = creates(
+        plan([oneOff("g", google)], {
+          canvasCandidates: [
+            {
+              id: eid(1),
+              title: canvasTitle,
+              range,
+              edited: false,
+              areas: { lifeAreaId: school.id, alsoLifeAreaIds: [gym.id] },
+            },
+          ],
+        }),
+      );
+      expect(steps[0]?.event).toMatchObject({
+        lifeAreaId: school.id,
+        alsoLifeAreaIds: [gym.id],
+        areaSetByUser: true,
+        areaGuess: null,
+      });
+    });
+
+    it("replacing an unsorted Canvas copy keeps the Google event's own areas", () => {
+      const [step] = creates(
+        plan([oneOff("g", google)], {
+          canvasCandidates: [{ id: eid(1), title: canvasTitle, range, edited: false, areas: null }],
+        }),
+      );
+      expect(step?.event).toMatchObject({ alsoLifeAreaIds: [], areaSetByUser: false });
     });
 
     it("a series replaces a Canvas event on one of its occurrences, once", () => {
@@ -491,7 +522,7 @@ describe("planGoogleImport", () => {
         timeZone: NY,
       });
       const steps = plan([series("s", weekly, ["RRULE:FREQ=WEEKLY"])], {
-        canvasCandidates: [{ id: eid(1), title: canvasTitle, range, edited: false }],
+        canvasCandidates: [{ id: eid(1), title: canvasTitle, range, edited: false, areas: null }],
       });
       expect(steps.filter((s) => s.kind === "replace")).toEqual([
         { kind: "replace", eventId: eid(1) },
@@ -504,7 +535,7 @@ describe("planGoogleImport", () => {
       end: instant("2026-12-01T21:15:00Z"),
       timeZone: NY,
     });
-    const candidate = { id: eid(1), title: canvasTitle, range, edited: false };
+    const candidate = { id: eid(1), title: canvasTitle, range, edited: false, areas: null };
 
     it("no replace when Google cancelled that occurrence, or an EXDATE removes the slot", () => {
       const cancelled = occurrence(
@@ -555,7 +586,7 @@ describe("planGoogleImport", () => {
     });
 
     it("never replaces for a seen or skipped key, or twice for one Canvas event", () => {
-      const candidates = [{ id: eid(1), title: canvasTitle, range, edited: false }];
+      const candidates = [{ id: eid(1), title: canvasTitle, range, edited: false, areas: null }];
       expect(
         plan([oneOff("g", google)], {
           canvasCandidates: candidates,
