@@ -1,0 +1,11 @@
+import { env, pipeline } from "@huggingface/transformers";
+env.allowRemoteModels = false;
+env.localModelPath = new URL("../models/", import.meta.url).pathname;
+const extract = await pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", { dtype: "q8" });
+const titles = Array.from({ length: 200 }, (_, i) => `meeting about topic number ${i}`);
+let t = performance.now();
+for (const x of titles) await extract(x, { pooling: "mean", normalize: true });
+console.log("200 one-by-one ms", Math.round(performance.now() - t));
+t = performance.now();
+await extract(titles, { pooling: "mean", normalize: true });
+console.log("200 batched ms", Math.round(performance.now() - t));
