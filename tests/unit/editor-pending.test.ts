@@ -38,7 +38,7 @@ const item = (over: Partial<CalendarItem> = {}): CalendarItem => ({
   repeat: null,
   rule: null,
   firstOfSeries: false,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   overdue: false,
   task: null,
@@ -494,14 +494,14 @@ describe("withPatch", () => {
   const area = (n: number) => `00000000-0000-4000-8000-00000000000${n}` as LifeAreaId;
 
   it("an area the user sets is no guess, and an also area left out goes", () => {
-    const guessed = item({ lifeAreaId: area(1), alsoLifeAreaId: area(2), areaGuess: "unsure" });
+    const guessed = item({ lifeAreaId: area(1), alsoLifeAreaIds: [area(2)], areaGuess: "unsure" });
     expect(withPatch(guessed, { lifeAreaId: area(3) })).toMatchObject({
       lifeAreaId: area(3),
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       areaGuess: null,
     });
-    expect(withPatch(guessed, { lifeAreaId: area(3), alsoLifeAreaId: area(1) })).toMatchObject({
-      alsoLifeAreaId: area(1),
+    expect(withPatch(guessed, { lifeAreaId: area(3), alsoLifeAreaIds: [area(1)] })).toMatchObject({
+      alsoLifeAreaIds: [area(1)],
     });
     expect(withPatch(guessed, { title: "X" })).toMatchObject({ areaGuess: "unsure" });
   });

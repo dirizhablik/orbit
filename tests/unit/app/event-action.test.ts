@@ -145,7 +145,7 @@ describe("event actions", () => {
   });
 
   it("answer area: passes the input through, refreshes, and logs only the event id and code", async () => {
-    const answer = { eventId: EVENT_ID, lifeAreaId: null, alsoLifeAreaId: null };
+    const answer = { eventId: EVENT_ID, lifeAreaId: null, alsoLifeAreaIds: [] };
     answerArea.mockResolvedValue({ updated: 3 });
     expect(await answerAreaAction(answer)).toEqual({
       ok: true,

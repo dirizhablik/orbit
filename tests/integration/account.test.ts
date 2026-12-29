@@ -193,7 +193,7 @@ describe("account export and deletion of areas data", () => {
     await new SupabaseAreaExampleRepository(user.client).upsert(userId, {
       title: `${label} example`,
       lifeAreaId: area.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       vector: Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0)),
     });
     return { user, userId, habit, areaId: area.id };
@@ -232,7 +232,7 @@ describe("account export and deletion of areas data", () => {
     expect(result.checklistItems).toMatchObject([{ text: "six-a item", done: false }]);
     expect(result.hiddenSuggestions).toMatchObject([{ key: "six-a-key" }]);
     expect(result.areaExamples).toEqual([
-      { title: "six-a example", lifeAreaId: a.areaId, alsoLifeAreaId: null },
+      { title: "six-a example", lifeAreaId: a.areaId, alsoLifeAreaIds: [] },
     ]);
     expect(JSON.stringify(result)).not.toContain("six-b");
     expect(JSON.stringify(result.areaExamples)).not.toContain("vector");

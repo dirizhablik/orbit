@@ -52,7 +52,7 @@ const owner = (user: TestUser) => user.id as UserId;
 const example = (title: string, lifeAreaId: LifeAreaId | null, vector = [0.1, 0.2]) => ({
   title,
   lifeAreaId,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   vector,
 });
 
@@ -67,17 +67,17 @@ describe("SupabaseAreaExampleRepository", () => {
     await repo.upsert(owner(a), {
       title: "deadlift",
       lifeAreaId: work,
-      alsoLifeAreaId: gym,
+      alsoLifeAreaIds: [gym],
       vector: [0.5, 0.25],
     });
 
     expect(await repo.list(owner(a))).toEqual([
-      { title: "deadlift", lifeAreaId: work, alsoLifeAreaId: gym, vector: [0.5, 0.25] },
-      { title: "standup", lifeAreaId: work, alsoLifeAreaId: null, vector: [0.1, 0.2] },
+      { title: "deadlift", lifeAreaId: work, alsoLifeAreaIds: [gym], vector: [0.5, 0.25] },
+      { title: "standup", lifeAreaId: work, alsoLifeAreaIds: [], vector: [0.1, 0.2] },
     ]);
     expect(await repo.listAll(owner(a))).toEqual([
-      { title: "deadlift", lifeAreaId: work, alsoLifeAreaId: gym },
-      { title: "standup", lifeAreaId: work, alsoLifeAreaId: null },
+      { title: "deadlift", lifeAreaId: work, alsoLifeAreaIds: [gym] },
+      { title: "standup", lifeAreaId: work, alsoLifeAreaIds: [] },
     ]);
   });
 
@@ -125,7 +125,7 @@ describe("guessing on the database", () => {
 
     const result = await answerArea(
       { kind: "user", userId: owner(a) },
-      { eventId: imported, lifeAreaId: gym, alsoLifeAreaId: work },
+      { eventId: imported, lifeAreaId: gym, alsoLifeAreaIds: [work] },
       deps(a),
     );
 
@@ -152,7 +152,7 @@ describe("guessing on the database", () => {
     });
     expect(byId.get(mine)).toMatchObject({ life_area_id: work, area_guess: null });
     expect(await new SupabaseAreaExampleRepository(a.client).list(owner(a))).toEqual([
-      { title: "deadlift", lifeAreaId: gym, alsoLifeAreaId: work, vector: [] },
+      { title: "deadlift", lifeAreaId: gym, alsoLifeAreaIds: [work], vector: [] },
     ]);
   });
 

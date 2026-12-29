@@ -56,7 +56,7 @@ function item(
     title,
     timing: { kind: "timed", start: at(date, from), end: at(endDate, to) },
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     origin: null,
     sourceColor: null,

@@ -3,6 +3,7 @@ import type { AreaExampleRepository } from "@/modules/area-guess/application/por
 import type { AreaExample } from "@/modules/area-guess/domain";
 import { DomainError, type LifeAreaId, type UserId } from "@/modules/shared/domain";
 import type { Database } from "./database.types";
+import { oneExtra } from "./mappers";
 import { readAll } from "./synced-item-repository";
 
 /** Error text carries the operation and Postgres code only, never a title. */
@@ -27,7 +28,7 @@ export class SupabaseAreaExampleRepository implements AreaExampleRepository {
     return rows.map((row) => ({
       title: row.title,
       lifeAreaId: row.life_area_id as LifeAreaId | null,
-      alsoLifeAreaId: row.also_life_area_id as LifeAreaId | null,
+      alsoLifeAreaIds: row.also_life_area_id === null ? [] : [row.also_life_area_id as LifeAreaId],
       vector: row.vector,
     }));
   }
@@ -38,7 +39,7 @@ export class SupabaseAreaExampleRepository implements AreaExampleRepository {
         owner_id: userId,
         title: example.title,
         life_area_id: example.lifeAreaId,
-        also_life_area_id: example.alsoLifeAreaId,
+        also_life_area_id: oneExtra(example.alsoLifeAreaIds),
         vector: [...example.vector],
       },
       { onConflict: "owner_id,title" },
@@ -58,7 +59,7 @@ export class SupabaseAreaExampleRepository implements AreaExampleRepository {
     return rows.map((row) => ({
       title: row.title,
       lifeAreaId: row.life_area_id as LifeAreaId | null,
-      alsoLifeAreaId: row.also_life_area_id as LifeAreaId | null,
+      alsoLifeAreaIds: row.also_life_area_id === null ? [] : [row.also_life_area_id as LifeAreaId],
     }));
   }
 }

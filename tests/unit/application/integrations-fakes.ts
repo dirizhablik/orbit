@@ -449,10 +449,10 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
 
   async setAreas(ownerId: UserId, updates: readonly AreaUpdate[]) {
     this.setAreasCalls.push([...updates]);
-    for (const { id, lifeAreaId, alsoLifeAreaId, guess } of updates) {
+    for (const { id, lifeAreaId, alsoLifeAreaIds, guess } of updates) {
       const event = this.rows.find((e) => e.ownerId === ownerId && e.id === id);
       if (event && !event.areaSetByUser) {
-        Object.assign(event, { lifeAreaId, alsoLifeAreaId, areaGuess: guess });
+        Object.assign(event, { lifeAreaId, alsoLifeAreaIds, areaGuess: guess });
       }
     }
   }
@@ -620,7 +620,7 @@ export class FakeEventRepository implements EventRepository, EventEditRepository
 }
 
 const iso = (ms: number) => new Date(ms).toISOString() as Instant;
-const AREA_KEYS = new Set(["lifeAreaId", "alsoLifeAreaId", "areaGuess", "areaSetByUser"]);
+const AREA_KEYS = new Set(["lifeAreaId", "alsoLifeAreaIds", "areaGuess", "areaSetByUser"]);
 const importKey = (r: ImportKey) => `${r.provider}:${r.calendarExternalId}:${r.externalId}`;
 
 /** Stores one imported one-off, as a sync would have. */
@@ -648,7 +648,7 @@ export async function seedImported(
         busy: true,
         cancelled: false,
         lifeAreaId: null,
-        alsoLifeAreaId: null,
+        alsoLifeAreaIds: [],
         areaGuess: null,
         areaSetByUser: false,
         taskId: null,

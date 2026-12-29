@@ -10,6 +10,7 @@ import {
   NOTES_MAX,
   TITLE_MAX,
   describeRule,
+  extrasFor,
   presetOf,
   repeatPresets,
 } from "@/modules/events/domain";
@@ -58,7 +59,8 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
   const from = variant === "panel" ? fromText(item.origin) : null;
   const areaOptions = areas.filter((a) => a.archivedAt === null || a.id === draft.lifeAreaId);
   const alsoOptions = areas.filter(
-    (a) => a.id !== draft.lifeAreaId && (a.archivedAt === null || a.id === draft.alsoLifeAreaId),
+    (a) =>
+      a.id !== draft.lifeAreaId && (a.archivedAt === null || draft.alsoLifeAreaIds.includes(a.id)),
   );
   // Only active areas can be an answer.
   const activeName = (areaId: LifeAreaId | null) =>
@@ -68,10 +70,10 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
     !isNew && item.ref && item.areaGuess === "unsure" && activeName(item.lifeAreaId)
       ? {
           lifeAreaId: item.lifeAreaId,
-          alsoLifeAreaId: activeName(item.alsoLifeAreaId) ? item.alsoLifeAreaId : null,
+          alsoLifeAreaIds: item.alsoLifeAreaIds.filter((id) => activeName(id)),
         }
       : null;
-  const guess = guessed && answerNames(areas, [guessed.lifeAreaId, guessed.alsoLifeAreaId]);
+  const guess = guessed && answerNames(areas, [guessed.lifeAreaId, ...guessed.alsoLifeAreaIds]);
   const ids = {
     title: `${id}title`,
     starts: `${id}starts`,
@@ -296,7 +298,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
             <button
               type="button"
               aria-label={`Leave ${item.title} unsorted`}
-              onClick={() => editor.answerArea({ lifeAreaId: null, alsoLifeAreaId: null })}
+              onClick={() => editor.answerArea({ lifeAreaId: null, alsoLifeAreaIds: [] })}
               className="rounded-md p-1 text-muted-foreground hover:bg-card"
             >
               <X className="size-3.5" aria-hidden="true" />
@@ -313,9 +315,8 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           value={draft.lifeAreaId ?? ""}
           onChange={(e) => {
             const lifeAreaId = (e.target.value || null) as LifeAreaId | null;
-            // An also area needs a primary and can't be it.
-            const keep = lifeAreaId !== null && lifeAreaId !== draft.alsoLifeAreaId;
-            change({ lifeAreaId, alsoLifeAreaId: keep ? draft.alsoLifeAreaId : null });
+            // Extras need a main area and can't be it.
+            change({ lifeAreaId, alsoLifeAreaIds: extrasFor(lifeAreaId, draft.alsoLifeAreaIds) });
           }}
           className={INPUT}
         >
@@ -334,9 +335,9 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
             </label>
             <select
               id={ids.also}
-              value={draft.alsoLifeAreaId ?? ""}
+              value={draft.alsoLifeAreaIds[0] ?? ""}
               onChange={(e) =>
-                change({ alsoLifeAreaId: (e.target.value || null) as LifeAreaId | null })
+                change({ alsoLifeAreaIds: e.target.value ? [e.target.value as LifeAreaId] : [] })
               }
               className={INPUT}
             >

@@ -6,7 +6,7 @@ import {
   type Routine,
   type SleepBasic,
 } from "@/modules/basics/domain";
-import { addDays } from "@/modules/events/domain";
+import { addDays, areaIdsOf } from "@/modules/events/domain";
 import type { Person } from "@/modules/life-areas/domain/person";
 import {
   localDateAt,
@@ -188,8 +188,7 @@ function when(c: Context, area: Area): Pattern | null {
   const from = c.weeks[0]!.start;
   const to = c.weeks.at(-1)!.start;
   const spans = c.counting.filter(
-    (s) =>
-      (s.lifeAreaId === area.id || s.alsoLifeAreaId === area.id) && s.date >= from && s.date < to,
+    (s) => areaIdsOf(s).includes(area.id) && s.date >= from && s.date < to,
   );
   if (new Set(spans.map((s) => s.key)).size < 5) return null;
   const row = bucketMinutes(spans, c.zone, "half").get(area.id)!;

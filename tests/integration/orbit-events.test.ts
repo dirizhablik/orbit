@@ -548,7 +548,7 @@ describe("event and import repositories", () => {
           busy: false,
           cancelled: false,
           lifeAreaId: null,
-          alsoLifeAreaId: null,
+          alsoLifeAreaIds: [],
           areaGuess: null,
           areaSetByUser: false,
           taskId: null,
@@ -612,7 +612,7 @@ describe("event and import repositories", () => {
           busy: true,
           cancelled: false,
           lifeAreaId: work as never,
-          alsoLifeAreaId: friends as never,
+          alsoLifeAreaIds: [friends] as never,
           areaGuess: "unsure",
           areaSetByUser: false,
           taskId: null,
@@ -635,7 +635,11 @@ describe("event and import repositories", () => {
       replace: [],
     });
     const [saved] = await events.listAll(a.id as never);
-    expect(saved).toMatchObject({ lifeAreaId: work, alsoLifeAreaId: friends, areaGuess: "unsure" });
+    expect(saved).toMatchObject({
+      lifeAreaId: work,
+      alsoLifeAreaIds: [friends],
+      areaGuess: "unsure",
+    });
   });
 
   it("relinkSource links only the owner's unlinked rows of that provider and calendar", async () => {
@@ -705,7 +709,7 @@ describe("event and import repositories", () => {
           busy: false,
           cancelled: false,
           lifeAreaId: null,
-          alsoLifeAreaId: null,
+          alsoLifeAreaIds: [],
           areaGuess: null,
           areaSetByUser: false,
           taskId: null,
@@ -790,7 +794,7 @@ describe("event and import repositories", () => {
         {
           id: ev.id as never,
           lifeAreaId: area.data!.id as never,
-          alsoLifeAreaId: null,
+          alsoLifeAreaIds: [],
           guess: "confident",
         },
       ]);
@@ -841,7 +845,7 @@ describe("event and import repositories", () => {
         {
           id: ev.id as never,
           lifeAreaId: area.data!.id as never,
-          alsoLifeAreaId: null,
+          alsoLifeAreaIds: [],
           guess: "confident",
         },
       ]);

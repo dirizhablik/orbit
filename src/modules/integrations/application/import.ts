@@ -264,7 +264,7 @@ async function withGuesses(
       return {
         ...event,
         lifeAreaId: guess.lifeAreaId,
-        alsoLifeAreaId: guess.alsoLifeAreaId,
+        alsoLifeAreaIds: guess.alsoLifeAreaIds,
         areaGuess: guess.guess,
       };
     });

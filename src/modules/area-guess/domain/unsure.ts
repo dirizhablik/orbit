@@ -16,7 +16,8 @@ export type UnsureRow = {
   eventId: EventId;
   title: string;
   guessAreaId: LifeAreaId;
-  guessAlsoId: LifeAreaId | null;
+  /** 0 or 1 entries: the guesser proposes at most one extra. */
+  guessAlsoIds: readonly LifeAreaId[];
 };
 
 /**
@@ -34,7 +35,7 @@ export function unsureRows(
   const since = Date.parse(localMidnightInstant(from, zone));
   const newest = new Map<EventId, { at: number; row: UnsureRow }>();
   for (const item of days.flatMap((d) => [...d.allDay, ...d.timed])) {
-    const { ref, timing, lifeAreaId, alsoLifeAreaId } = item;
+    const { ref, timing, lifeAreaId, alsoLifeAreaIds } = item;
     if (item.areaGuess !== "unsure" || !ref || !lifeAreaId || !active.has(lifeAreaId)) continue;
     if (timing.kind === "due") continue;
     const at = Date.parse(
@@ -43,10 +44,10 @@ export function unsureRows(
     // The editor answers an occurrence on its series.
     const eventId = ref.kind === "event" ? ref.id : ref.seriesId;
     if (at < since || (newest.get(eventId)?.at ?? -Infinity) >= at) continue;
-    const guessAlsoId = alsoLifeAreaId && active.has(alsoLifeAreaId) ? alsoLifeAreaId : null;
+    const guessAlsoIds = alsoLifeAreaIds.filter((id) => active.has(id));
     newest.set(eventId, {
       at,
-      row: { eventId, title: item.title, guessAreaId: lifeAreaId, guessAlsoId },
+      row: { eventId, title: item.title, guessAreaId: lifeAreaId, guessAlsoIds },
     });
   }
   return [...newest.values()].sort((a, b) => b.at - a.at).map((v) => v.row);

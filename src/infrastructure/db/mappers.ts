@@ -31,6 +31,7 @@ import {
   LifeAreaIdSchema,
   LocalDateSchema,
   TaskIdSchema,
+  type LifeAreaId,
   type UserId,
 } from "@/modules/shared/domain";
 import { TaskSchema, type Task } from "@/modules/tasks/domain";
@@ -169,7 +170,7 @@ export function eventFromRow(row: EventRow): StoredEvent {
       busy: row.busy,
       cancelled: row.cancelled,
       lifeAreaId: row.life_area_id,
-      alsoLifeAreaId: row.also_life_area_id,
+      alsoLifeAreaIds: row.also_life_area_id === null ? [] : [row.also_life_area_id],
       areaGuess: row.area_guess,
       areaSetByUser: row.area_set_by_user,
       taskId: row.task_id,
@@ -180,6 +181,15 @@ export function eventFromRow(row: EventRow): StoredEvent {
       updatedAt: instant(row.updated_at),
     }),
   );
+}
+
+/**
+ * The one `also_life_area_id` column holds at most one extra.
+ * shortcut: refuses a longer list until the extras get their own table (7b Task 3).
+ */
+export function oneExtra(ids: readonly LifeAreaId[]): LifeAreaId | null {
+  if (ids.length > 1) throw new DomainError("validation_failed", "At most one extra area");
+  return ids[0] ?? null;
 }
 
 /** The `events` column names, as `import_events` reads them from JSON. */
@@ -196,7 +206,7 @@ export function newEventToJson(event: NewEvent) {
     busy: event.busy,
     cancelled: event.cancelled,
     life_area_id: event.lifeAreaId,
-    also_life_area_id: event.alsoLifeAreaId,
+    also_life_area_id: oneExtra(event.alsoLifeAreaIds),
     area_guess: event.areaGuess,
     recurrence: event.rule ? formatRule(event.rule) : null,
     recurring_event_id: event.recurringEventId,
@@ -226,7 +236,7 @@ export function storedFieldsToRow(fields: StoredFields) {
     ...(fields.timing && timingToRow(fields.timing)),
     title: fields.title,
     life_area_id: fields.lifeAreaId,
-    also_life_area_id: fields.alsoLifeAreaId,
+    also_life_area_id: fields.alsoLifeAreaIds && oneExtra(fields.alsoLifeAreaIds),
     area_guess: fields.areaGuess,
     area_set_by_user: fields.areaSetByUser,
     location: fields.location,
@@ -288,7 +298,7 @@ const StoredEventSchema = z.object({
   busy: z.boolean(),
   cancelled: z.boolean(),
   lifeAreaId: LifeAreaIdSchema.nullable(),
-  alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+  alsoLifeAreaIds: z.array(LifeAreaIdSchema),
   areaGuess: z.enum(["confident", "unsure", "none"]).nullable(),
   areaSetByUser: z.boolean(),
   taskId: TaskIdSchema.nullable(),

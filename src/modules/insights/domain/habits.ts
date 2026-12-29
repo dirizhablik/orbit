@@ -4,13 +4,13 @@ import {
   type Habit,
   type HabitCheckoff,
 } from "@/modules/habits/domain/habit";
+import { areaIdsOf } from "@/modules/events/domain";
 import { localDateAt, type LocalDate, type TimeZoneId } from "@/modules/shared/domain";
 import { daysBetween, type Span, type Week } from "./time";
 
 export function habitMatches(habit: Habit, span: Span): boolean {
   if (habit.counting === "checkoff") return false;
-  if (span.lifeAreaId !== habit.lifeAreaId && span.alsoLifeAreaId !== habit.lifeAreaId)
-    return false;
+  if (!areaIdsOf(span).includes(habit.lifeAreaId)) return false;
   return habit.keyword === null || span.title.toLowerCase().includes(habit.keyword.toLowerCase());
 }
 

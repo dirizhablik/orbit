@@ -14,7 +14,7 @@ export type StoredFields = Partial<
     | "title"
     | "timing"
     | "lifeAreaId"
-    | "alsoLifeAreaId"
+    | "alsoLifeAreaIds"
     | "areaGuess"
     | "areaSetByUser"
     | "location"

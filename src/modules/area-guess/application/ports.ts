@@ -33,7 +33,7 @@ export interface AreaExampleRepository {
 export type AreaUpdate = {
   id: EventId;
   lifeAreaId: LifeAreaId | null;
-  alsoLifeAreaId: LifeAreaId | null;
+  alsoLifeAreaIds: readonly LifeAreaId[];
   guess: GuessState | null;
 };
 

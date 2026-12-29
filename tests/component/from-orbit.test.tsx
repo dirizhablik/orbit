@@ -50,7 +50,7 @@ const event = (id: string, title: string, start: string, end: string): CalendarI
   repeat: null,
   rule: null,
   firstOfSeries: false,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   overdue: false,
   task: null,

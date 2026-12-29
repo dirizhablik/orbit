@@ -167,7 +167,7 @@ async function areasFor(
     return events.map((e) => ({
       id: e.id,
       lifeAreaId: resolveAreaId(e.title, { defaultLifeAreaId }, areas),
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       guess: null,
     }));
   }
@@ -179,7 +179,7 @@ async function areasFor(
   return [...guesses].map(([id, g]) => ({
     id,
     lifeAreaId: g.lifeAreaId,
-    alsoLifeAreaId: g.alsoLifeAreaId,
+    alsoLifeAreaIds: g.alsoLifeAreaIds,
     guess: g.guess,
   }));
 }

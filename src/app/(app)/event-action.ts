@@ -43,7 +43,7 @@ export async function undoEventAction(input: unknown): Promise<ActionResult<obje
 }
 
 /**
- * The user sorts an event: `{ eventId, lifeAreaId, alsoLifeAreaId }`, `lifeAreaId: null` for "no
+ * The user sorts an event: `{ eventId, lifeAreaId, alsoLifeAreaIds }`, `lifeAreaId: null` for "no
  * area". Teaches Orbit the title and re-sorts the user's other unsorted events with it.
  */
 export async function answerAreaAction(input: unknown): Promise<ActionResult<{ updated: number }>> {

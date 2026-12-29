@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { EventEditRepository } from "@/modules/events/application/ports";
+import { ExtraAreasSchema, extrasFor } from "@/modules/events/domain/edit";
 import { normalizeTitle } from "@/modules/insights/domain/track";
 import { requireActor, requireOwned, type Actor } from "@/modules/shared/application";
 import {
@@ -93,13 +94,10 @@ const AnswerSchema = z
   .object({
     eventId: EventIdSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
-    alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+    alsoLifeAreaIds: ExtraAreasSchema,
   })
   .strict()
-  .refine(
-    (a) =>
-      a.alsoLifeAreaId === null || (a.lifeAreaId !== null && a.alsoLifeAreaId !== a.lifeAreaId),
-  );
+  .refine((a) => extrasFor(a.lifeAreaId, a.alsoLifeAreaIds).length === a.alsoLifeAreaIds.length);
 
 /**
  * The user sorts an event (a "Which area?" answer or a hand-set area; `lifeAreaId: null` is "no
@@ -115,10 +113,10 @@ export async function answerArea(
   const { userId } = owner;
   const parsed = AnswerSchema.safeParse(input);
   if (!parsed.success) throw new DomainError("validation_failed", "Invalid area answer");
-  const { eventId, lifeAreaId, alsoLifeAreaId } = parsed.data;
+  const { eventId, lifeAreaId, alsoLifeAreaIds } = parsed.data;
   const event = requireOwned(owner, await deps.events.get(eventId));
   const areas = await deps.areas.list(userId);
-  for (const id of [lifeAreaId, alsoLifeAreaId]) {
+  for (const id of [lifeAreaId, ...alsoLifeAreaIds]) {
     if (id !== null && !areas.some((a) => a.id === id && a.archivedAt === null)) {
       throw new DomainError("validation_failed", "Unknown area");
     }
@@ -126,7 +124,7 @@ export async function answerArea(
 
   await deps.events.update(userId, eventId, {
     lifeAreaId,
-    alsoLifeAreaId,
+    alsoLifeAreaIds,
     areaGuess: null,
     areaSetByUser: true,
   });
@@ -134,7 +132,7 @@ export async function answerArea(
   try {
     return {
       updated:
-        1 + (await learnArea(userId, { title: event.title, lifeAreaId, alsoLifeAreaId }, deps)),
+        1 + (await learnArea(userId, { title: event.title, lifeAreaId, alsoLifeAreaIds }, deps)),
     };
   } catch (error) {
     deps.warn("area_guess.learn_failed", { code: codeOf(error) });
@@ -148,10 +146,14 @@ export async function answerArea(
  */
 export async function learnArea(
   userId: UserId,
-  sorted: { title: string; lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null },
+  sorted: {
+    title: string;
+    lifeAreaId: LifeAreaId | null;
+    alsoLifeAreaIds: readonly LifeAreaId[];
+  },
   deps: GuessPassDeps,
 ): Promise<number> {
-  const { lifeAreaId, alsoLifeAreaId } = sorted;
+  const { lifeAreaId, alsoLifeAreaIds } = sorted;
   const title = normalizeTitle(sorted.title);
   // A title of only symbols, or longer than an example holds, can't be learned.
   if (title === "" || title.length > EXAMPLE_TITLE_MAX) return 0;
@@ -163,7 +165,7 @@ export async function learnArea(
     // Still an exact-title example; it just doesn't vote by meaning until answered again.
     deps.warn("area_guess.embedder_unavailable", { code: codeOf(error) });
   }
-  await deps.examples.upsert(userId, { title, lifeAreaId, alsoLifeAreaId, vector });
+  await deps.examples.upsert(userId, { title, lifeAreaId, alsoLifeAreaIds, vector });
   return guessPages(userId, deps, { unsortedOnly: false, title });
 }
 
@@ -193,7 +195,7 @@ export async function guessEvents(
   return [...guesses].map(([id, g]) => ({
     id,
     lifeAreaId: g.lifeAreaId,
-    alsoLifeAreaId: g.alsoLifeAreaId,
+    alsoLifeAreaIds: g.alsoLifeAreaIds,
     guess: g.guess,
   }));
 }

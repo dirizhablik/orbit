@@ -53,7 +53,7 @@ function oneOff(id: EventId, extra: Partial<NewEvent> = {}): NewEvent {
     busy: true,
     cancelled: false,
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,
@@ -95,7 +95,7 @@ const importRowOf = async (id: string) =>
 
 function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository["get"]>>>) {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, alsoLifeAreaId, areaGuess, areaSetByUser, taskId, createdAt } = row;
+  const { lifeAreaId, alsoLifeAreaIds, areaGuess, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -106,7 +106,7 @@ function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository[
     busy,
     cancelled,
     lifeAreaId,
-    alsoLifeAreaId,
+    alsoLifeAreaIds,
     areaGuess,
     areaSetByUser,
     taskId,

@@ -40,7 +40,7 @@ const lecture: CalendarItem = {
     end: "2026-12-08T15:00:00Z" as Instant,
   },
   lifeAreaId: SCHOOL,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   origin: null,
   sourceColor: null,
@@ -139,13 +139,13 @@ describe("Also counts for", () => {
     await user.keyboard("{Escape}");
     expect(actions.update).toHaveBeenCalledWith({
       target: { kind: "event", id: ID_1 },
-      patch: { lifeAreaId: SCHOOL, alsoLifeAreaId: GYM },
+      patch: { lifeAreaId: SCHOOL, alsoLifeAreaIds: [GYM] },
     });
     expect(actions.answerArea).not.toHaveBeenCalled();
   });
 
   it("goes when the primary becomes it", async () => {
-    const { actions, user } = await open({ ...lecture, alsoLifeAreaId: GYM });
+    const { actions, user } = await open({ ...lecture, alsoLifeAreaIds: [GYM] });
     expect(field("Also counts for")).toHaveDisplayValue("Gym");
     await user.selectOptions(field("Area"), "Gym");
     expect(field("Also counts for")).toHaveDisplayValue("Nothing else");
@@ -153,18 +153,18 @@ describe("Also counts for", () => {
     await user.keyboard("{Escape}");
     expect(actions.update).toHaveBeenCalledWith({
       target: { kind: "event", id: ID_1 },
-      patch: { lifeAreaId: GYM, alsoLifeAreaId: null },
+      patch: { lifeAreaId: GYM, alsoLifeAreaIds: [] },
     });
   });
 
   it("goes, and hides, when the primary is cleared", async () => {
-    const { actions, user } = await open({ ...lecture, alsoLifeAreaId: GYM });
+    const { actions, user } = await open({ ...lecture, alsoLifeAreaIds: [GYM] });
     await user.selectOptions(field("Area"), "No area");
     expect(within(card()).queryByLabelText("Also counts for")).toBeNull();
     await user.keyboard("{Escape}");
     expect(actions.update).toHaveBeenCalledWith({
       target: { kind: "event", id: ID_1 },
-      patch: { lifeAreaId: null, alsoLifeAreaId: null },
+      patch: { lifeAreaId: null, alsoLifeAreaIds: [] },
     });
   });
 });
@@ -177,7 +177,7 @@ describe("a new event's area", () => {
     expect(field("Area")).toHaveDisplayValue("No area");
     await user.keyboard("{Escape}");
     expect(actions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Gym", lifeAreaId: null, alsoLifeAreaId: null }),
+      expect.objectContaining({ title: "Gym", lifeAreaId: null, alsoLifeAreaIds: [] }),
     );
     expect((actions.create.mock.calls[0] as unknown[])[0]).not.toHaveProperty("areaPicked");
   });
@@ -193,7 +193,7 @@ describe("a new event's area", () => {
       expect.objectContaining({
         title: "Run",
         lifeAreaId: GYM,
-        alsoLifeAreaId: FRIENDS,
+        alsoLifeAreaIds: [FRIENDS],
         areaPicked: true,
       }),
     );
@@ -204,13 +204,13 @@ describe("Orbit isn't sure", () => {
   const unsure: CalendarItem = { ...lecture, areaGuess: "unsure" };
 
   it("asks; the guess answers with both areas and thanks with a toast", async () => {
-    const { actions, user } = await open({ ...unsure, alsoLifeAreaId: GYM });
+    const { actions, user } = await open({ ...unsure, alsoLifeAreaIds: [GYM] });
     expect(within(card()).getByText("Orbit isn't sure.")).toBeInTheDocument();
     await user.click(within(card()).getByRole("button", { name: "School and Gym?" }));
     expect(actions.answerArea).toHaveBeenCalledWith({
       eventId: ID_1,
       lifeAreaId: SCHOOL,
-      alsoLifeAreaId: GYM,
+      alsoLifeAreaIds: [GYM],
     });
     expect(within(card()).queryByText("Orbit isn't sure.")).toBeNull();
     expect(await screen.findByText("Sorted: Lecture → School and Gym")).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe("Orbit isn't sure", () => {
     expect(actions.answerArea).toHaveBeenCalledWith({
       eventId: ID_1,
       lifeAreaId: null,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
     expect(field("Area")).toHaveDisplayValue("No area");
   });
@@ -241,7 +241,7 @@ describe("Orbit isn't sure", () => {
     expect(actions.answerArea).toHaveBeenCalledWith({
       eventId: SERIES_ID,
       lifeAreaId: SCHOOL,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
   });
 
@@ -257,12 +257,12 @@ describe("Orbit isn't sure", () => {
   });
 
   it("an archived also guess is left out of the answer", async () => {
-    const { actions, user } = await open({ ...unsure, alsoLifeAreaId: OLD });
+    const { actions, user } = await open({ ...unsure, alsoLifeAreaIds: [OLD] });
     await user.click(within(card()).getByRole("button", { name: "School?" }));
     expect(actions.answerArea).toHaveBeenCalledWith({
       eventId: ID_1,
       lifeAreaId: SCHOOL,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
   });
 
@@ -275,7 +275,7 @@ describe("Orbit isn't sure", () => {
   });
 
   it("has no axe violations", async () => {
-    const { container } = await open({ ...unsure, alsoLifeAreaId: GYM });
+    const { container } = await open({ ...unsure, alsoLifeAreaIds: [GYM] });
     // jsdom has no layout, so contrast can't be measured here (e2e checks it).
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);

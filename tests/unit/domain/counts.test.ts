@@ -13,7 +13,7 @@ const item = (over: Partial<Parameters<typeof countsTowardDay>[0]> = {}) => ({
   kind: "event" as const,
   busy: true,
   lifeAreaId: null,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   ...over,
 });
 
@@ -28,9 +28,9 @@ describe("countsTowardDay", () => {
     expect(countsTowardDay(item({ lifeAreaId: SLEEP }), off)).toBe(false);
   });
   it("counts unless every area it has is off", () => {
-    expect(countsTowardDay(item({ lifeAreaId: SLEEP, alsoLifeAreaId: REST }), off)).toBe(true);
-    expect(countsTowardDay(item({ lifeAreaId: REST, alsoLifeAreaId: SLEEP }), off)).toBe(true);
-    expect(countsTowardDay(item({ lifeAreaId: SLEEP, alsoLifeAreaId: REST }), both)).toBe(false);
+    expect(countsTowardDay(item({ lifeAreaId: SLEEP, alsoLifeAreaIds: [REST] }), off)).toBe(true);
+    expect(countsTowardDay(item({ lifeAreaId: REST, alsoLifeAreaIds: [SLEEP] }), off)).toBe(true);
+    expect(countsTowardDay(item({ lifeAreaId: SLEEP, alsoLifeAreaIds: [REST] }), both)).toBe(false);
   });
   it("tasks always count, even in an off area", () => {
     expect(countsTowardDay(item({ kind: "due", lifeAreaId: SLEEP }), off)).toBe(true);

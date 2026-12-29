@@ -29,8 +29,8 @@ export type Span = {
   key: string;
   title: string;
   lifeAreaId: LifeAreaId | null;
-  /** A second area the event counts under; null for most. */
-  alsoLifeAreaId: LifeAreaId | null;
+  /** Extra areas the event counts under; empty for most. */
+  alsoLifeAreaIds: readonly LifeAreaId[];
   /** Copied from the item, so `countsTowardDay` works on a span. */
   busy: boolean;
   kind: CalendarItem["kind"];
@@ -54,7 +54,7 @@ export function spansOf(days: readonly CalendarDay[], zone: TimeZoneId): Span[] 
         key: item.key,
         title: item.title,
         lifeAreaId: item.lifeAreaId,
-        alsoLifeAreaId: item.alsoLifeAreaId,
+        alsoLifeAreaIds: item.alsoLifeAreaIds,
         busy: item.busy,
         kind: item.kind,
         task: item.task,
@@ -69,17 +69,14 @@ export function spansOf(days: readonly CalendarDay[], zone: TimeZoneId): Span[] 
 
 type AreaMinutes = Map<LifeAreaId | null, number>;
 
-/** "full" counts a two-area event whole under each area; "half" splits it, so the total stays real time. */
+/** "full" counts a many-area event whole under each area; "half" splits it, so the total stays real time. */
 export type Share = "full" | "half";
 
 /** The areas a span counts under, each with its weight. */
 function sharesOf(s: Span, share: Share): [LifeAreaId | null, number][] {
-  if (s.alsoLifeAreaId === null || s.alsoLifeAreaId === s.lifeAreaId) return [[s.lifeAreaId, 1]];
-  const w = share === "half" ? 0.5 : 1;
-  return [
-    [s.lifeAreaId, w],
-    [s.alsoLifeAreaId, w],
-  ];
+  const ids = [s.lifeAreaId, ...s.alsoLifeAreaIds.filter((id) => id !== s.lifeAreaId)];
+  const w = share === "half" ? 1 / ids.length : 1;
+  return ids.map((id) => [id, w]);
 }
 
 /** Minutes per area on local days `[from, to)`, overlaps in one area on one day merged, counted up to `until`. */

@@ -60,7 +60,7 @@ function row(title: string, timing: EventTiming, extra: Partial<StoredEvent> = {
     busy: true,
     cancelled: false,
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,

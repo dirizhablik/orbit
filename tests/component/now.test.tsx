@@ -25,7 +25,7 @@ const block = (title: string, start: string, end: string): CalendarItem => ({
   repeat: null,
   rule: null,
   firstOfSeries: false,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   meetingLink: null,
 });

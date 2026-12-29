@@ -41,7 +41,7 @@ const lecture: CalendarItem = {
   repeat: null,
   rule: null,
   firstOfSeries: false,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   overdue: false,
   task: null,

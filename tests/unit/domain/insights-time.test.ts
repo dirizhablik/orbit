@@ -37,7 +37,7 @@ function ev(
     title: key,
     timing: { kind: "timed", start: at(start), end: at(end) },
     lifeAreaId: area,
-    alsoLifeAreaId: also,
+    alsoLifeAreaIds: (also ? [also] : []) as readonly LifeAreaId[],
     busy: true,
   } as CalendarItem;
 }

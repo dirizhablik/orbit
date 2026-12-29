@@ -91,7 +91,7 @@ describe("UndoSchema", () => {
     busy: true,
     cancelled: false,
     lifeAreaId: AREA,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,

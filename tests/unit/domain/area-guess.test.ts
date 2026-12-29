@@ -16,11 +16,11 @@ const ex = (
   title: string,
   lifeAreaId: AreaExample["lifeAreaId"],
   vector = at(0),
-  also = null as AreaExample["alsoLifeAreaId"],
+  also: AreaExample["lifeAreaId"] = null,
 ): AreaExample => ({
   title,
   lifeAreaId,
-  alsoLifeAreaId: also,
+  alsoLifeAreaIds: also ? [also] : [],
   vector,
 });
 const person = (name: string, lifeAreaId = FRIENDS.id): Person => ({
@@ -58,11 +58,11 @@ describe("guessAreas", () => {
       titleVector: at(0),
       examples: [ex("leg day", GYM.id, at(0), FRIENDS.id), ex("x", SCHOOL.id)],
     });
-    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaId: FRIENDS.id, guess: "confident" });
+    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaIds: [FRIENDS.id], guess: "confident" });
   });
   it("an exact example answered 'no area' gives none, confident", () => {
     expect(guess({ title: "Nap", examples: [ex("nap", null)], defaultLifeAreaId: GYM.id })).toEqual(
-      { lifeAreaId: null, alsoLifeAreaId: null, guess: "confident" },
+      { lifeAreaId: null, alsoLifeAreaIds: [], guess: "confident" },
     );
   });
   it("ignores examples and areas that are archived", () => {
@@ -74,7 +74,7 @@ describe("guessAreas", () => {
       defaultLifeAreaId: GYM.id,
     });
     expect(r.lifeAreaId).toBeNull();
-    expect(r.alsoLifeAreaId).toBeNull();
+    expect(r.alsoLifeAreaIds).toEqual([]);
   });
   it("default stays primary; meaning only adds also", () => {
     const r = guess({
@@ -82,7 +82,7 @@ describe("guessAreas", () => {
       titleVector: at(0),
       examples: [ex("a", GYM.id, at(10))],
     });
-    expect(r).toEqual({ lifeAreaId: SCHOOL.id, alsoLifeAreaId: GYM.id, guess: "confident" });
+    expect(r).toEqual({ lifeAreaId: SCHOOL.id, alsoLifeAreaIds: [GYM.id], guess: "confident" });
   });
   it("an unsure second area next to a default primary gives no also", () => {
     const r = guess({
@@ -90,7 +90,7 @@ describe("guessAreas", () => {
       titleVector: at(0),
       examples: [ex("a", GYM.id, at(60))],
     });
-    expect(r).toEqual({ lifeAreaId: SCHOOL.id, alsoLifeAreaId: null, guess: "confident" });
+    expect(r).toEqual({ lifeAreaId: SCHOOL.id, alsoLifeAreaIds: [], guess: "confident" });
   });
   it("meaning never makes the default also", () => {
     const r = guess({
@@ -98,27 +98,27 @@ describe("guessAreas", () => {
       titleVector: at(0),
       examples: [ex("a", GYM.id, at(5))],
     });
-    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaId: null, guess: "confident" });
+    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaIds: [], guess: "confident" });
   });
   it("a person's area is primary when nothing else, also otherwise, never a duplicate", () => {
     expect(guess({ title: "Coffee with Sam", people: [person("Sam")] })).toMatchObject({
       lifeAreaId: FRIENDS.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
     expect(
       guess({ title: "Coffee with Sam", people: [person("Sam")], defaultLifeAreaId: SCHOOL.id }),
-    ).toMatchObject({ lifeAreaId: SCHOOL.id, alsoLifeAreaId: FRIENDS.id });
+    ).toMatchObject({ lifeAreaId: SCHOOL.id, alsoLifeAreaIds: [FRIENDS.id] });
     expect(
       guess({ title: "Coffee with Sam", people: [person("Sam")], defaultLifeAreaId: FRIENDS.id }),
-    ).toMatchObject({ lifeAreaId: FRIENDS.id, alsoLifeAreaId: null });
+    ).toMatchObject({ lifeAreaId: FRIENDS.id, alsoLifeAreaIds: [] });
     expect(guess({ title: "Samurai film", people: [person("Sam")] }).lifeAreaId).toBeNull();
   });
   it("example votes: >= 0.6 confident, 0.4-0.6 unsure (best area), below none", () => {
     const run = (deg: number) =>
       guess({ titleVector: at(0), examples: [ex("a", GYM.id, at(deg))] });
-    expect(run(40)).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaId: null, guess: "confident" }); // cos 0.77
+    expect(run(40)).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaIds: [], guess: "confident" }); // cos 0.77
     expect(run(60)).toMatchObject({ lifeAreaId: GYM.id, guess: "unsure" }); // cos 0.5
-    expect(run(70)).toEqual({ lifeAreaId: null, alsoLifeAreaId: null, guess: "none" }); // cos 0.34
+    expect(run(70)).toEqual({ lifeAreaId: null, alsoLifeAreaIds: [], guess: "none" }); // cos 0.34
   });
   it("area-name votes use the weaker bars: 0.44 confident, 0.35 unsure, 0.25 none", () => {
     const run = (sim: number) =>
@@ -135,12 +135,12 @@ describe("guessAreas", () => {
       titleVector: at(0),
       examples: [ex("a", GYM.id, at(30)), ex("b", SCHOOL.id, at(32))],
     });
-    expect(near).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaId: SCHOOL.id });
+    expect(near).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaIds: [SCHOOL.id] });
     const far = guess({
       titleVector: at(0),
       examples: [ex("a", GYM.id, at(30)), ex("b", SCHOOL.id, at(45))],
     });
-    expect(far).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaId: null });
+    expect(far).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaIds: [] });
   });
   it("a confident top takes an unsure second inside the margin as also", () => {
     const deg = (s: number) => (Math.acos(s) * 180) / Math.PI;
@@ -148,7 +148,7 @@ describe("guessAreas", () => {
       titleVector: at(0),
       examples: [ex("a", GYM.id, at(deg(0.62))), ex("b", SCHOOL.id, at(deg(0.58)))],
     });
-    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaId: SCHOOL.id, guess: "confident" });
+    expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaIds: [SCHOOL.id], guess: "confident" });
   });
   it("compares raw sims across vote types: an area-name top and an example second", () => {
     const deg = (s: number) => (Math.acos(s) * 180) / Math.PI;
@@ -157,17 +157,17 @@ describe("guessAreas", () => {
       areaVectors: new Map([[GYM.id, at(deg(0.44))]]),
       examples: [ex("b", SCHOOL.id, at(deg(0.42)))],
     });
-    expect(r).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaId: SCHOOL.id });
+    expect(r).toMatchObject({ lifeAreaId: GYM.id, alsoLifeAreaIds: [SCHOOL.id] });
   });
   it("an example's own also area votes too", () => {
     const r = guess({ titleVector: at(0), examples: [ex("a", GYM.id, at(30), SCHOOL.id)] });
     expect(r.lifeAreaId).toBe(GYM.id);
-    expect(r.alsoLifeAreaId).toBe(SCHOOL.id);
+    expect(r.alsoLifeAreaIds).toEqual([SCHOOL.id]);
   });
   it("keywords only when there are no examples", () => {
     expect(guess({ title: "Gym session" })).toEqual({
       lifeAreaId: GYM.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       guess: "confident",
     });
     expect(guess({ title: "Gym session", examples: [ex("zzz", SCHOOL.id)] }).lifeAreaId).toBeNull();

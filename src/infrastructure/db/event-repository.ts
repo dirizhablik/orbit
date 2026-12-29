@@ -29,6 +29,7 @@ import {
   eventFromRow,
   instant,
   newEventToJson,
+  oneExtra,
   restorableToJson,
   seriesWriteToJson,
   storedFieldsToRow,
@@ -175,7 +176,7 @@ export class SupabaseEventRepository
   async setAreas(ownerId: UserId, updates: readonly AreaUpdate[]) {
     const byResult = new Map<string, { update: AreaUpdate; ids: EventId[] }>();
     for (const update of updates) {
-      const key = JSON.stringify([update.lifeAreaId, update.alsoLifeAreaId, update.guess]);
+      const key = JSON.stringify([update.lifeAreaId, update.alsoLifeAreaIds, update.guess]);
       const group = byResult.get(key) ?? { update, ids: [] };
       group.ids.push(update.id);
       byResult.set(key, group);
@@ -186,7 +187,7 @@ export class SupabaseEventRepository
           .from("events")
           .update({
             life_area_id: update.lifeAreaId,
-            also_life_area_id: update.alsoLifeAreaId,
+            also_life_area_id: oneExtra(update.alsoLifeAreaIds),
             area_guess: update.guess,
           })
           .eq("owner_id", ownerId)

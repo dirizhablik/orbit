@@ -58,7 +58,7 @@ function event(
       key,
       title,
       lifeAreaId: area,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       busy: true,
       kind: "event",
       start,
@@ -237,7 +237,7 @@ describe("when", () => {
   });
   it("counts a two-area event half under each, so the also-area's share drops", () => {
     // Beta: 4 morning events shared with Alpha (30m each) + the 30m gate + 90m evening = 150 vs 90.
-    const shared = mornings(4).map((s) => ({ ...s, lifeAreaId: ALPHA, alsoLifeAreaId: BETA }));
+    const shared = mornings(4).map((s) => ({ ...s, lifeAreaId: ALPHA, alsoLifeAreaIds: [BETA] }));
     const spans = [...GATE, ...shared, ...event(weekDay(6, 3), 1080, 90, BETA)];
     expect(find(run({ spans }), `when:${BETA}`)).toBeUndefined();
   });

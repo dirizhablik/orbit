@@ -82,7 +82,7 @@ const span = (
   key: `event:${++n}`,
   title,
   lifeAreaId: areaId,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   busy: true,
   kind: "event",
   start: at(`${date}T08:00:00.000Z`),
@@ -109,7 +109,7 @@ const item = (start: string, title: string, areaId: LifeAreaId = GYM): CalendarI
   repeat: null,
   rule: null,
   firstOfSeries: false,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   overdue: false,
   task: null,
@@ -360,7 +360,7 @@ describe("areaDetail", () => {
     expect(detail.third).toMatchObject({ kind: "next", title: "At 11" });
   });
   it("comingUp shows an event under its also-area", () => {
-    const shared = { ...item("2026-12-11T11:00:00.000Z", "Climb", OLD), alsoLifeAreaId: GYM };
+    const shared = { ...item("2026-12-11T11:00:00.000Z", "Climb", OLD), alsoLifeAreaIds: [GYM] };
     const h = history({ days: [day("2026-12-11", [shared])] });
     expect(areaDetail(h, GYM)!.comingUp.map((i) => i.title)).toEqual(["Climb"]);
   });
@@ -393,7 +393,7 @@ describe("areaDetail", () => {
 });
 
 describe("a Gym + Friends event", () => {
-  const past = [{ ...span("2026-12-08", "Climb", GYM, 60), alsoLifeAreaId: FRIENDS }];
+  const past = [{ ...span("2026-12-08", "Climb", GYM, 60), alsoLifeAreaIds: [FRIENDS] }];
   const areas = [area(GYM, "Gym", 0), area(FRIENDS, "Friends", 1)];
   it("shows its hour on the Friends page", () => {
     expect(areaDetail(history({ past, areas }), FRIENDS)?.thisWeek).toBe(60);
@@ -486,13 +486,13 @@ describe("areas that don't count", () => {
   });
   it("lists a free off-area event, but not one that also has a counting area", () => {
     const free = { ...span("2026-12-07", "Sleep", SLEEP, 3360), busy: false };
-    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaId: GYM };
+    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaIds: [GYM] };
     expect(meSummary(history({ past: [free, shared], areas })).notCounted).toEqual([
       { name: "Sleep", minutes: 3360 },
     ]);
   });
   it("gives an event in an off area and a counting one wholly to the counting one", () => {
-    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaId: GYM };
+    const shared = { ...span("2026-12-08", "Nap", SLEEP, 600), alsoLifeAreaIds: [GYM] };
     const me = meSummary(history({ past: [shared], areas }));
     expect(me.bars.map((b) => [b.areaId, b.thisWeek])).toEqual([[GYM, 600]]);
     expect(me.trends.map((t) => t.areaId)).not.toContain(SLEEP);

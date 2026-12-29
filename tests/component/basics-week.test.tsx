@@ -42,7 +42,7 @@ const event = (title: string, start: string, end: string, date: LocalDate): Cale
   repeat: null,
   rule: null,
   firstOfSeries: false,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   areaGuess: null,
   overdue: false,
   task: null,

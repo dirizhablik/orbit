@@ -18,6 +18,7 @@ import {
   NewEventInputSchema,
   UndoSchema,
   UpdateInputSchema,
+  areaIdsOf,
   endNotBefore,
   endOfDay,
   invertWrites,
@@ -51,7 +52,7 @@ export async function createEvent(
   const parsed = NewEventInputSchema.safeParse(input);
   if (!parsed.success) throw invalid("Invalid event");
   const { timing: picked, rule: given, areaPicked, ...fields } = parsed.data;
-  await checkAreas(userId, [fields.lifeAreaId, fields.alsoLifeAreaId], deps);
+  await checkAreas(userId, areasOf(fields), deps);
   const id = deps.events.newId();
   const timing: EventTiming =
     picked.kind === "timed" ? { ...picked, timeZone: await profileZone(userId, deps) } : picked;
@@ -63,7 +64,7 @@ export async function createEvent(
     ...fields,
     id,
     timing: start,
-    alsoLifeAreaId: fields.alsoLifeAreaId ?? null,
+    alsoLifeAreaIds: fields.alsoLifeAreaIds ?? [],
     areaGuess: null,
     areaSetByUser,
     taskId: null,
@@ -74,8 +75,8 @@ export async function createEvent(
     ...(!areaSetByUser && (await guessed(userId, { id, title: fields.title }, deps))),
   });
   if (areaSetByUser && areaPicked) {
-    const { title, lifeAreaId, alsoLifeAreaId = null } = fields;
-    await learned(userId, { title, lifeAreaId, alsoLifeAreaId }, deps);
+    const { title, lifeAreaId, alsoLifeAreaIds = [] } = fields;
+    await learned(userId, { title, lifeAreaId, alsoLifeAreaIds }, deps);
   }
   // A "delete" Undo refuses a series row; a new series is undone by a series Undo.
   const undo: Undo = rule
@@ -99,7 +100,7 @@ export async function updateEvent(
   // A hand-set area teaches Orbit the title the event has after the save.
   const done = async (result: { undo: Undo }, title: string) => {
     if (patch.lifeAreaId !== undefined) {
-      const sorted = { lifeAreaId: patch.lifeAreaId, alsoLifeAreaId: patch.alsoLifeAreaId ?? null };
+      const sorted = { lifeAreaId: patch.lifeAreaId, alsoLifeAreaIds: patch.alsoLifeAreaIds ?? [] };
       await learned(owner.userId, { title: patch.title ?? title, ...sorted }, deps);
     }
     return result;
@@ -108,7 +109,7 @@ export async function updateEvent(
   const found = (wide || rule !== undefined) && (await seriesOf(owner, target, deps));
   if (found) {
     const { series } = found;
-    await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps, series);
+    await checkAreas(owner.userId, areasOf(patch), deps, series);
     const fields = await toFields(owner.userId, patch, found.chosen.timing, deps);
     // A renamed series is guessed again, but never over areas the user set.
     const renamed =
@@ -156,7 +157,7 @@ export async function updateEvent(
   if (row.taskId !== null && patch.timing && patch.timing.kind !== "timed") {
     throw invalid("A task's block stays timed");
   }
-  await checkAreas(owner.userId, [patch.lifeAreaId, patch.alsoLifeAreaId], deps, row);
+  await checkAreas(owner.userId, areasOf(patch), deps, row);
   const fields = await toFields(owner.userId, patch, row.timing, deps);
   if (Object.keys(fields).length === 0) throw invalid("Nothing to change");
   // A new title is guessed again unless the user set the area. An exception goes by its series' calendar.
@@ -322,7 +323,7 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
   const existing = await deps.events.findException(actor.userId, series.id, originalStart);
   if (existing) return { stored: true, row: existing };
   const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = series;
-  const { alsoLifeAreaId, areaGuess } = series;
+  const { alsoLifeAreaIds, areaGuess } = series;
   return {
     stored: false,
     row: {
@@ -333,7 +334,7 @@ async function resolveTarget(actor: Actor, target: EventRef, deps: EditDeps): Pr
       meetingLink,
       busy,
       lifeAreaId,
-      alsoLifeAreaId,
+      alsoLifeAreaIds,
       areaGuess,
       areaSetByUser,
       taskId: null,
@@ -390,10 +391,10 @@ async function toFields(
   const fields = Object.fromEntries(
     Object.entries(rest).filter(([, value]) => value !== undefined),
   ) as StoredFields & Pick<SeriesFields, "rule">;
-  // The user's areas replace the guess; an also area left out goes (it could equal the new primary).
+  // The user's areas replace the guess; extras left out go (one could equal the new main).
   if (patch.lifeAreaId !== undefined) {
-    const alsoLifeAreaId = patch.alsoLifeAreaId ?? null;
-    Object.assign(fields, { areaSetByUser: true, areaGuess: null, alsoLifeAreaId });
+    const alsoLifeAreaIds = patch.alsoLifeAreaIds ?? [];
+    Object.assign(fields, { areaSetByUser: true, areaGuess: null, alsoLifeAreaIds });
   }
   if (timing?.kind === "all_day") fields.timing = timing;
   else if (timing) {
@@ -418,17 +419,20 @@ function withUntil(rule: RepeatRule, timing: EventTiming): RepeatRule {
   return { ...rule, end: { kind: "until", until: endOfDay(date.data, timing.timeZone) } };
 }
 
+/** The areas a patch names: its main and every extra. */
+const areasOf = (patch: EventPatch) => [patch.lifeAreaId, ...(patch.alsoLifeAreaIds ?? [])];
+
 /**
  * Each area must be one of the owner's that isn't archived (`list` returns archived ones too;
- * filter here), unless the event already has it: the editor sends both areas when one changes.
+ * filter here), unless the event already has it: the editor sends every area when one changes.
  */
 async function checkAreas(
   userId: UserId,
   ids: readonly (LifeAreaId | null | undefined)[],
   deps: EditDeps,
-  current?: { lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null },
+  current?: { lifeAreaId: LifeAreaId | null; alsoLifeAreaIds: readonly LifeAreaId[] },
 ) {
-  const kept = [current?.lifeAreaId, current?.alsoLifeAreaId];
+  const kept = current ? areaIdsOf(current) : [];
   const given = ids.filter((id) => id !== null && id !== undefined && !kept.includes(id));
   if (given.length === 0) return;
   const areas = await deps.areas.list(userId);
@@ -484,8 +488,8 @@ async function guessed(
   try {
     const [guess] = await guessEvents(userId, [event], deps);
     if (!guess) return {}; // a Canvas item keeps its calendar's area
-    const { lifeAreaId, alsoLifeAreaId } = guess;
-    return { lifeAreaId, alsoLifeAreaId, areaGuess: guess.guess };
+    const { lifeAreaId, alsoLifeAreaIds } = guess;
+    return { lifeAreaId, alsoLifeAreaIds, areaGuess: guess.guess };
   } catch (error) {
     deps.warn("area_guess.failed", {
       code: error instanceof DomainError ? error.code : "unexpected",
@@ -502,7 +506,7 @@ async function profileZone(userId: UserId, deps: EditDeps): Promise<TimeZoneId> 
 
 function restorable(row: OwnedEvent): RestorableEvent {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, alsoLifeAreaId, areaGuess, areaSetByUser, taskId, createdAt } = row;
+  const { lifeAreaId, alsoLifeAreaIds, areaGuess, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -513,7 +517,7 @@ function restorable(row: OwnedEvent): RestorableEvent {
     busy,
     cancelled,
     lifeAreaId,
-    alsoLifeAreaId,
+    alsoLifeAreaIds,
     areaGuess,
     areaSetByUser,
     taskId,
