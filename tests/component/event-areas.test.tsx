@@ -20,10 +20,12 @@ const SCHOOL = "00000000-0000-4000-8000-000000000001" as LifeAreaId;
 const GYM = "00000000-0000-4000-8000-000000000002" as LifeAreaId;
 const FRIENDS = "00000000-0000-4000-8000-000000000003" as LifeAreaId;
 const OLD = "00000000-0000-4000-8000-000000000004" as LifeAreaId;
+const HEALTH = "00000000-0000-4000-8000-000000000005" as LifeAreaId;
 const AREAS = [
   makeArea({ id: SCHOOL, name: "School" }),
   makeArea({ id: GYM, name: "Gym" }),
   makeArea({ id: FRIENDS, name: "Friends" }),
+  makeArea({ id: HEALTH, name: "Health" }),
   makeArea({ id: OLD, name: "Old", archivedAt: "2026-11-01T00:00:00Z" as Instant }),
 ];
 const ID_1 = "11111111-1111-4111-8111-111111111111";
@@ -121,50 +123,113 @@ async function open(item: CalendarItem) {
 
 const card = () => screen.getByRole("dialog");
 const field = (label: string) => within(card()).getByLabelText(label);
-const optionsOf = (label: string) =>
-  within(field(label))
-    .getAllByRole("option")
-    .map((o) => o.textContent);
+
+const ADD = "Add an area this also counts for";
+const extrasRow = (scope = card()) => within(scope).getByRole("group", { name: "Also counts for" });
+const chips = (scope = card()) =>
+  within(extrasRow(scope))
+    .queryAllByRole("button", { name: /^Remove / })
+    .map((b) => b.getAttribute("aria-label"));
+const offered = async (user: ReturnType<typeof userEvent.setup>, scope = card()) => {
+  await user.click(within(scope).getByRole("button", { name: ADD }));
+  const names = screen.getAllByRole("menuitem").map((i) => i.textContent);
+  await user.keyboard("{Escape}"); // closes only the menu
+  return names;
+};
+const addExtra = async (user: ReturnType<typeof userEvent.setup>, name: string, scope = card()) => {
+  await user.click(within(scope).getByRole("button", { name: ADD }));
+  await user.click(screen.getByRole("menuitem", { name }));
+};
 
 describe("Also counts for", () => {
-  it("lists active areas except the primary, plus Nothing else", async () => {
-    await open(lecture);
-    expect(field("Also counts for")).toHaveDisplayValue("Nothing else");
-    expect(optionsOf("Also counts for")).toEqual(["Nothing else", "Gym", "Friends"]);
-  });
-
-  it("is saved with the primary through the editor's save", async () => {
+  it("adds School, Friends and Health; closing saves all three", async () => {
     const { actions, user } = await open(lecture);
-    await user.selectOptions(field("Also counts for"), "Gym");
+    expect(chips()).toEqual([]);
+    expect(await offered(user)).toEqual(["Gym", "Friends", "Health"]);
+    expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual([
+      "Edit event",
+    ]);
+    await addExtra(user, "Friends");
+    await addExtra(user, "Health");
+    // A pick in the portaled menu neither closes the card nor reaches the day's empty time.
+    expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual([
+      "Edit event",
+    ]);
+    expect(document.querySelector("[data-draft-block]")).toBeNull();
+    expect(actions.update).not.toHaveBeenCalled();
+    expect(chips()).toEqual(["Remove Friends", "Remove Health"]);
+    expect(await offered(user)).toEqual(["Gym"]);
     await user.keyboard("{Escape}");
+    expect(actions.update).toHaveBeenCalledOnce();
     expect(actions.update).toHaveBeenCalledWith({
       target: { kind: "event", id: ID_1 },
-      patch: { lifeAreaId: SCHOOL, alsoLifeAreaIds: [GYM] },
+      patch: { lifeAreaId: SCHOOL, alsoLifeAreaIds: [FRIENDS, HEALTH] },
     });
     expect(actions.answerArea).not.toHaveBeenCalled();
   });
 
-  it("goes when the primary becomes it", async () => {
-    const { actions, user } = await open({ ...lecture, alsoLifeAreaIds: [GYM] });
-    expect(field("Also counts for")).toHaveDisplayValue("Gym");
-    await user.selectOptions(field("Area"), "Gym");
-    expect(field("Also counts for")).toHaveDisplayValue("Nothing else");
-    expect(optionsOf("Also counts for")).toEqual(["Nothing else", "School", "Friends"]);
+  it("× removes an extra; picking an extra as the main removes it from the extras", async () => {
+    const { actions, user } = await open({ ...lecture, alsoLifeAreaIds: [GYM, FRIENDS] });
+    expect(chips()).toEqual(["Remove Gym", "Remove Friends"]);
+    await user.click(within(card()).getByRole("button", { name: "Remove Gym" }));
+    expect(chips()).toEqual(["Remove Friends"]);
+    expect(extrasRow()).toHaveFocus();
+    await user.selectOptions(field("Area"), "Friends");
+    expect(chips()).toEqual([]);
+    expect(await offered(user)).toEqual(["School", "Gym", "Health"]);
     await user.keyboard("{Escape}");
     expect(actions.update).toHaveBeenCalledWith({
       target: { kind: "event", id: ID_1 },
-      patch: { lifeAreaId: GYM, alsoLifeAreaIds: [] },
+      patch: { lifeAreaId: FRIENDS, alsoLifeAreaIds: [] },
     });
   });
 
-  it("goes, and hides, when the primary is cleared", async () => {
+  it("clearing the main hides the row and saves no extras", async () => {
     const { actions, user } = await open({ ...lecture, alsoLifeAreaIds: [GYM] });
     await user.selectOptions(field("Area"), "No area");
-    expect(within(card()).queryByLabelText("Also counts for")).toBeNull();
+    expect(within(card()).queryByRole("group", { name: "Also counts for" })).toBeNull();
+    expect(within(card()).queryByRole("button", { name: ADD })).toBeNull();
     await user.keyboard("{Escape}");
     expect(actions.update).toHaveBeenCalledWith({
       target: { kind: "event", id: ID_1 },
       patch: { lifeAreaId: null, alsoLifeAreaIds: [] },
+    });
+  });
+
+  it("an archived extra still shows and can be removed, but isn't offered in + Add", async () => {
+    const { actions, user } = await open({ ...lecture, alsoLifeAreaIds: [OLD] });
+    expect(chips()).toEqual(["Remove Old"]);
+    expect(await offered(user)).toEqual(["Gym", "Friends", "Health"]);
+    await user.click(within(card()).getByRole("button", { name: "Remove Old" }));
+    expect(chips()).toEqual([]);
+    expect(await offered(user)).toEqual(["Gym", "Friends", "Health"]);
+    await user.keyboard("{Escape}");
+    expect(actions.update).toHaveBeenCalledWith({
+      target: { kind: "event", id: ID_1 },
+      patch: { lifeAreaId: SCHOOL, alsoLifeAreaIds: [] },
+    });
+  });
+
+  it("+ Add is hidden when every active area is chosen", async () => {
+    const { user } = await open({ ...lecture, alsoLifeAreaIds: [GYM, FRIENDS] });
+    await addExtra(user, "Health");
+    expect(within(card()).queryByRole("button", { name: ADD })).toBeNull();
+    // Its button gone, focus stays in the card.
+    expect(extrasRow()).toHaveFocus();
+    await user.click(within(card()).getByRole("button", { name: "Remove Gym" }));
+    expect(await offered(user)).toEqual(["Gym"]);
+  });
+
+  it("works the same in the side panel", async () => {
+    const { actions, user } = await open(lecture);
+    await user.click(within(card()).getByRole("button", { name: "Open details" }));
+    const panel = screen.getByRole("region", { name: "Event details" });
+    await addExtra(user, "Gym", panel);
+    expect(chips(panel)).toEqual(["Remove Gym"]);
+    await user.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(actions.update).toHaveBeenCalledWith({
+      target: { kind: "event", id: ID_1 },
+      patch: { lifeAreaId: SCHOOL, alsoLifeAreaIds: [GYM] },
     });
   });
 });
@@ -187,7 +252,7 @@ describe("a new event's area", () => {
     await user.click(screen.getByRole("button", { name: "New event" }));
     await user.type(field("Title"), "Run");
     await user.selectOptions(field("Area"), "Gym");
-    await user.selectOptions(field("Also counts for"), "Friends");
+    await addExtra(user, "Friends");
     await user.keyboard("{Escape}");
     expect(actions.create).toHaveBeenCalledWith(
       expect.objectContaining({
