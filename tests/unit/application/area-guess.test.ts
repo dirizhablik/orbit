@@ -384,6 +384,27 @@ describe("answerArea", () => {
     ]);
   });
 
+  it("sorting an event into four areas teaches all four", async () => {
+    const extra = [4, 5, 6].map((n) =>
+      makeArea({
+        id: `00000000-0000-4000-8000-00000000000${n}` as LifeAreaId,
+        ownerId: USER_ID,
+        name: `A${n}`,
+        kind: "custom",
+        sortOrder: n,
+      }),
+    );
+    deps.areas.rows = [GYM, ...extra];
+    const id = seedOrbit("Retreat");
+    await answerArea(
+      actor,
+      { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaIds: extra.map((a) => a.id) },
+      deps,
+    );
+    const [saved] = await deps.examples.list(USER_ID);
+    expect(saved!.alsoLifeAreaIds).toHaveLength(3);
+    expect(areasOf(row(id))[1]).toHaveLength(3);
+  });
   it("✕ (no area) is an answer too, and the newest answer for a title wins", async () => {
     const id = seedOrbit("standup");
     await answerArea(actor, { eventId: id, lifeAreaId: WORK.id, alsoLifeAreaIds: [] }, deps);

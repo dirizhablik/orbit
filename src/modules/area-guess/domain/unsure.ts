@@ -16,7 +16,7 @@ export type UnsureRow = {
   eventId: EventId;
   title: string;
   guessAreaId: LifeAreaId;
-  /** 0 or 1 entries: the guesser proposes at most one extra. */
+  /** An exact example can bring back several; every other guess has at most one. */
   guessAlsoIds: readonly LifeAreaId[];
 };
 

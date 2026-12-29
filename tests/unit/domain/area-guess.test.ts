@@ -60,6 +60,33 @@ describe("guessAreas", () => {
     });
     expect(r).toEqual({ lifeAreaId: GYM.id, alsoLifeAreaIds: [FRIENDS.id], guess: "confident" });
   });
+  it("an exact title brings back its main and all three extras, minus archived ones", () => {
+    const [a, b, c] = [4, 5, 6].map((n) =>
+      makeArea({ id: id(n), name: `Area ${n}`, sortOrder: n }),
+    );
+    const gone = {
+      ...makeArea({ id: id(7), name: "Gone", sortOrder: 7 }),
+      archivedAt: instant("2026-02-01T00:00:00Z"),
+    };
+    const r = guess({
+      title: "Trip",
+      areas: [GYM, a!, b!, c!, gone],
+      examples: [{ ...ex("trip", GYM.id), alsoLifeAreaIds: [a!.id, b!.id, c!.id, gone.id] }],
+    });
+    expect(r).toEqual({
+      lifeAreaId: GYM.id,
+      alsoLifeAreaIds: [a!.id, b!.id, c!.id],
+      guess: "confident",
+    });
+  });
+  it("a similar title still guesses at most one extra", () => {
+    const r = guess({
+      title: "Leg day 2",
+      titleVector: at(0),
+      examples: [{ ...ex("leg day", GYM.id), alsoLifeAreaIds: [SCHOOL.id, FRIENDS.id] }],
+    });
+    expect(r.alsoLifeAreaIds.length).toBeLessThanOrEqual(1);
+  });
   it("an exact example answered 'no area' gives none, confident", () => {
     expect(guess({ title: "Nap", examples: [ex("nap", null)], defaultLifeAreaId: GYM.id })).toEqual(
       { lifeAreaId: null, alsoLifeAreaIds: [], guess: "confident" },

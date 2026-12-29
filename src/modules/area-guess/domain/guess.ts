@@ -28,7 +28,7 @@ export type AreaExample = {
 export type GuessState = "confident" | "unsure" | "none";
 export type AreaGuess = {
   lifeAreaId: LifeAreaId | null;
-  /** 0 or 1 extras, except an exact example's. */
+  /** An exact example brings back all its active extras; every other path gives at most one. */
   alsoLifeAreaIds: readonly LifeAreaId[];
   /** null: not guessed yet (the embedder was down), so a later backfill tries again. */
   guess: GuessState | null;
