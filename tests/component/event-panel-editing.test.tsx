@@ -232,6 +232,15 @@ describe("Click empty time to create", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
+  it("Enter in the title creates it, as Escape does", async () => {
+    const { actions, user } = renderToday([]);
+    await clickAt(user, 10 * 60 + 47);
+    await user.type(within(card()).getByLabelText("Title"), "Gym{Enter}");
+    expect(actions.create).toHaveBeenCalledTimes(1);
+    expect(actions.create).toHaveBeenCalledWith(expect.objectContaining({ title: "Gym" }));
+    expect(screen.queryByRole("dialog", { name: "Edit event" })).toBeNull();
+  });
+
   it("Escape with an empty title makes nothing", async () => {
     const { actions, user } = renderToday([]);
     await clickAt(user, 10 * 60 + 47);
