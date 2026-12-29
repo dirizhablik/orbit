@@ -238,6 +238,10 @@ test("an event in School, Friends and Gym keeps all three after a reload, and a 
   const owner = await signInInNewYork(page);
   const school = await areaId(owner, "School");
   await seedIn(owner, school, "Seminar", ...on(today, "00:00", "01:00"));
+  const schoolColor = (
+    await adminClient().from("life_areas").select("color").eq("id", school).single()
+  ).data?.color;
+  expect(schoolColor).toBeTruthy();
   const stored = async () =>
     (
       await adminClient().from("event_extra_areas").select("life_areas(name)").eq("owner_id", owner)
@@ -277,6 +281,12 @@ test("an event in School, Friends and Gym keeps all three after a reload, and a 
 
   await page.reload();
   await calendarHydrated(page);
+  // The block keeps the main area's color, whatever the extras.
+  const block = timeline(page).getByRole("button", { name: /^Seminar, / });
+  const painted = await block.evaluate((el) =>
+    (el.closest("[style*='--c']") as HTMLElement | null)?.style.getPropertyValue("--c"),
+  );
+  expect(painted).toBe(schoolColor);
   await openEditor(page, "Seminar", () =>
     timeline(page)
       .getByRole("button", { name: /^Seminar, / })

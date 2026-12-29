@@ -173,7 +173,10 @@ describe("Also counts for", () => {
     expect(chips()).toEqual(["Remove Gym", "Remove Friends"]);
     await user.click(within(card()).getByRole("button", { name: "Remove Gym" }));
     expect(chips()).toEqual(["Remove Friends"]);
-    expect(extrasRow()).toHaveFocus();
+    // Focus moves to the next chip's ×, else the previous one's, else + Add.
+    expect(within(card()).getByRole("button", { name: "Remove Friends" })).toHaveFocus();
+    await user.click(within(card()).getByRole("button", { name: "Remove Friends" }));
+    expect(within(card()).getByRole("button", { name: ADD })).toHaveFocus();
     await user.selectOptions(field("Area"), "Friends");
     expect(chips()).toEqual([]);
     expect(await offered(user)).toEqual(["School", "Gym", "Health"]);
@@ -214,10 +217,13 @@ describe("Also counts for", () => {
     const { user } = await open({ ...lecture, alsoLifeAreaIds: [GYM, FRIENDS] });
     await addExtra(user, "Health");
     expect(within(card()).queryByRole("button", { name: ADD })).toBeNull();
-    // Its button gone, focus stays in the card.
+    // Its button gone, focus stays in the card, on a group that shows a ring.
     expect(extrasRow()).toHaveFocus();
+    expect(extrasRow()).toHaveClass("focus-visible:ring-2");
+    await user.click(within(card()).getByRole("button", { name: "Remove Friends" }));
+    expect(within(card()).getByRole("button", { name: "Remove Health" })).toHaveFocus();
     await user.click(within(card()).getByRole("button", { name: "Remove Gym" }));
-    expect(await offered(user)).toEqual(["Gym"]);
+    expect(await offered(user)).toEqual(["Gym", "Friends"]);
   });
 
   it("works the same in the side panel", async () => {

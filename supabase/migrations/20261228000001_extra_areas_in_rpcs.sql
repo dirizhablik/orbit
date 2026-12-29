@@ -11,12 +11,14 @@
 --     add check (also_life_area_id <> life_area_id),
 --     add foreign key (owner_id, also_life_area_id) references public.life_areas (owner_id, id)
 --       on delete set null (also_life_area_id);
+--   re-run events_set_updated_at from 20261215000000_ask_orbit.sql first, so the copy-back below
+--   does not bump updated_at (unedited Canvas copies would count as edited).
 --   update public.events e set also_life_area_id = (select min(x.life_area_id::text)::uuid
 --     from public.event_extra_areas x where x.event_id = e.id);
 --   update public.area_examples a set also_life_area_id = (select min(x.life_area_id::text)::uuid
 --     from public.area_example_extras x where x.owner_id = a.owner_id and x.title = a.title);
---   re-run events_set_updated_at from 20261215000000_ask_orbit.sql, apply_series_edit and
---   restore_event from 20261216000000_area_columns_in_event_rpcs.sql, and import_events from
+--   then re-run apply_series_edit and restore_event from
+--   20261216000000_area_columns_in_event_rpcs.sql, and import_events from
 --   20261217000000_import_events_area_columns.sql.
 
 -- Copy anything written to the old columns since 20261228000000.

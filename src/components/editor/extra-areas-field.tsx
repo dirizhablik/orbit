@@ -33,7 +33,8 @@ export function ExtraAreasField({
   onChange(next: LifeAreaId[]): void;
   labelId: string;
 }) {
-  // Removing a chip or the last area to add takes away the focused button: focus stays in the row.
+  // Removing a chip or the last area to add takes away the focused button: focus moves to a
+  // neighbouring control, else the row (which shows a ring).
   const row = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const chosen = areas.filter((a) => value.includes(a.id));
@@ -46,7 +47,7 @@ export function ExtraAreasField({
       role="group"
       aria-labelledby={labelId}
       tabIndex={-1}
-      className="flex min-w-0 flex-wrap items-center gap-1.5 py-1 outline-none"
+      className="flex min-w-0 flex-wrap items-center gap-1.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {chosen.map((area) => (
         <span
@@ -58,9 +59,12 @@ export function ExtraAreasField({
           <button
             type="button"
             aria-label={`Remove ${area.name}`}
-            onClick={() => {
+            data-remove=""
+            onClick={(e) => {
+              const all = [...row.current!.querySelectorAll<HTMLElement>("[data-remove]")];
+              const i = all.indexOf(e.currentTarget);
               onChange(value.filter((id) => id !== area.id));
-              row.current?.focus();
+              (all[i + 1] ?? all[i - 1] ?? add.current ?? row.current)?.focus();
             }}
             className="grid size-5 flex-none place-items-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
