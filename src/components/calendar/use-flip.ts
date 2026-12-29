@@ -22,15 +22,19 @@ const MIN_MOVE = 1;
  * nothing, and a resize of the container takes the new places without a slide. `from` is where the
  * dropped block was drawn (the ghost); it applies once. No animation on first sight of a key, under
  * reduced motion, or for keys that appear twice. `originY` is the container's top in timeline
- * pixels (the first hour's minute times px a minute), so a new first hour moves no block.
+ * pixels (the first hour's minute times px a minute), so a new first hour moves no block. A new
+ * `scope` (another week or day shown) slides nothing: a night drawn on both sides of the edge has one
+ * key, and would fly across the grid.
  */
 export function useFlip(
   container: RefObject<HTMLElement | null>,
   from: FlipFrom | null | undefined,
   data: unknown,
   originY = 0,
+  scope?: string,
 ): void {
   const previous = useRef(new Map<string, Box>());
+  const shownScope = useRef(scope);
   /** The `originY` of the last commit measured: what the drop's ghost was drawn under. */
   const origin = useRef(originY);
   const usedFrom = useRef<FlipFrom | null>(null);
@@ -75,7 +79,10 @@ export function useFlip(
     els.forEach((el) => seen.set(el.dataset.flipKey!, (seen.get(el.dataset.flipKey!) ?? 0) + 1));
     const fresh = from && from !== usedFrom.current ? from : null;
     usedFrom.current = from ?? usedFrom.current;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const moved = scope !== shownScope.current;
+    shownScope.current = scope;
+    const still =
+      moved || (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
     const same = (a: Box, b: Box) =>
       Math.abs(a.x - b.x) < MIN_MOVE &&
       Math.abs(a.y - b.y) < MIN_MOVE &&
@@ -105,13 +112,13 @@ export function useFlip(
         next.set(key, box);
         if (resume) continue;
         running.current.delete(el);
-        if (!was || reduced || same(was, box)) continue;
+        if (!was || still || same(was, box)) continue;
         play(el, was, box);
         continue;
       }
       const box = relative(el.getBoundingClientRect());
       next.set(key, box);
-      if (!was || reduced || same(was, box)) continue;
+      if (!was || still || same(was, box)) continue;
       play(el, was, box);
     }
     previous.current = next;
@@ -130,5 +137,5 @@ export function useFlip(
       );
       if (animation) running.current.set(el, { animation, target: box });
     }
-  }, [container, from, data, originY]);
+  }, [container, from, data, originY, scope]);
 }

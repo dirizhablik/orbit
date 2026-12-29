@@ -81,7 +81,7 @@ export function WeekGrid({
   const drag = useBlockDrag(start, PX_PER_MINUTE, gesture, dragStore, days, zone, timeFormat);
   const content = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => [days, basics], [days, basics]);
-  useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE);
+  useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE, days[0]?.date);
   // After useFlip's effect: the drop's rect is for one commit only.
   useLayoutEffect(() => {
     dragStore.clearDrop();

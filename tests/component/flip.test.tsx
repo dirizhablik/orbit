@@ -8,14 +8,16 @@ function Grid({
   widths = {},
   from,
   originY = 0,
+  scope,
 }: {
   tops: Record<string, number>;
   widths?: Record<string, number>;
   from?: FlipFrom | null;
   originY?: number;
+  scope?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFlip(ref, from, tops, originY); // `tops` stands for the view's days: a new object is new data
+  useFlip(ref, from, tops, originY, scope); // `tops` stands for the view's days: a new object is new data
   return (
     <div ref={ref}>
       {Object.entries(tops).map(([key, top]) => (
@@ -79,6 +81,16 @@ describe("useFlip", () => {
     expect(frames[0].transform).toBe("translate(0px, -60px)");
     expect(frames[1].transform).toBe("none");
     expect(options).toEqual({ duration: 480, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  });
+
+  it("a new week or day (scope) slides nothing: a night shown on both sides doesn't fly across", () => {
+    // Sunday night's sleep sits at the bottom of last week's Sunday, then at the top of this Monday.
+    const { rerender } = render(<Grid tops={{ "2026-12-27:sleep": 1380 }} scope="2026-12-21" />);
+    rerender(<Grid tops={{ "2026-12-27:sleep": 0 }} scope="2026-12-28" />);
+    expect(animate).not.toHaveBeenCalled();
+    // Within the new week, a moved block slides again.
+    rerender(<Grid tops={{ "2026-12-27:sleep": 60 }} scope="2026-12-28" />);
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 
   it("slides the width of a block that only narrows (a new neighbour beside it)", () => {

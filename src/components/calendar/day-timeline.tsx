@@ -78,7 +78,7 @@ export function DayTimeline({
   const content = useRef<HTMLDivElement>(null);
   // Basics re-plan without the day changing (a meal moved or skipped): they glide too.
   const shown = useMemo(() => [day, basics], [day, basics]);
-  useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE);
+  useFlip(content, dragStore.drop, shown, start * PX_PER_MINUTE, day.date);
   // As the Now strip: a walk's note shows until the walk starts, by the live clock.
   const now = useNow();
   const leaves = new Map(
