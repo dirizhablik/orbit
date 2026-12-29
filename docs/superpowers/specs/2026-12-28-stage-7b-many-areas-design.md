@@ -1,6 +1,6 @@
 # Stage 7b: any number of areas per event
 
-Status: written 2026-12-28 from the developer's answers the same day; builder-checked; awaiting the developer's approval.
+Status: written 2026-12-28 from the developer's answers the same day; builder-checked; approved by the developer 2026-12-28.
 
 ## Why
 
