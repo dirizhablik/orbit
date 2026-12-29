@@ -23,7 +23,33 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "area_examples": {
+            "area_example_extras": {
+                  Row: {
+                    "life_area_id": string,"owner_id": string,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "life_area_id": string,"owner_id": string,"title": string
+                  }
+                  Update: {
+                    "life_area_id"?: string,"owner_id"?: string,"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "area_example_extras_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "area_example_extras_owner_id_title_fkey"
+      columns: ["owner_id","title"]
+isOneToOne: false
+      referencedRelation: "area_examples"
+      referencedColumns: ["owner_id","title"]
+    }
+                  ]
+                },"area_examples": {
                   Row: {
                     "also_life_area_id": string | null,"created_at": string,"life_area_id": string | null,"owner_id": string,"title": string,"updated_at": string,"vector": (number)[]
                   }
@@ -142,6 +168,32 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"event_extra_areas": {
+                  Row: {
+                    "event_id": string,"life_area_id": string,"owner_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "event_id": string,"life_area_id": string,"owner_id": string
+                  }
+                  Update: {
+                    "event_id"?: string,"life_area_id"?: string,"owner_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_extra_areas_owner_id_event_id_fkey"
+      columns: ["owner_id","event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "event_extra_areas_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
+isOneToOne: false
+      referencedRelation: "life_areas"
+      referencedColumns: ["owner_id","id"]
+    }
                   ]
                 },"events": {
                   Row: {
@@ -451,6 +503,12 @@ isOneToOne: false
                            },
 "restore_event":
 { Args: { "p_event": Json,"p_import_id": string }; Returns: undefined
+                           },
+"set_event_extras":
+{ Args: { "p_area_ids": (string)[],"p_event_ids": (string)[] }; Returns: undefined
+                           },
+"set_example_extras":
+{ Args: { "p_area_ids": (string)[],"p_title": string }; Returns: undefined
                            },
 "upsert_synced_tasks":
 { Args: { "p_rows": Json }; Returns: number
