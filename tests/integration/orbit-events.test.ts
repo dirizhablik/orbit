@@ -75,6 +75,16 @@ async function insertImport(user: TestUser, extra: Record<string, unknown> = {})
   return res.data!;
 }
 
+async function areaOf(user: TestUser, name: string): Promise<string> {
+  const res = await user.client
+    .from("life_areas")
+    .insert({ owner_id: user.id, name, kind: "custom", color: "#112233", weight: 5, sort_order: 0 })
+    .select("id")
+    .single();
+  expect(res.error).toBeNull();
+  return res.data!.id;
+}
+
 function rpcArgs(
   owner: string,
   events: Record<string, unknown>[],
@@ -642,6 +652,40 @@ describe("event and import repositories", () => {
     });
   });
 
+  it("Undo after delete restores all extras", async () => {
+    const a = await newUser("a");
+    const { events } = await repos(a);
+    const [main, ...three] = await Promise.all(["Main", "X1", "X2", "X3"].map((n) => areaOf(a, n)));
+    const id = events.newId();
+    await events.insert(a.id as never, {
+      id,
+      timing: { kind: "all_day", startDate: "2026-12-08", endDate: "2026-12-09" } as never,
+      title: "Study group",
+      notes: null,
+      location: null,
+      meetingLink: null,
+      busy: true,
+      cancelled: false,
+      lifeAreaId: main as never,
+      alsoLifeAreaIds: three as never,
+      areaGuess: null,
+      areaSetByUser: true,
+      taskId: null,
+      rule: null,
+      recurringEventId: null,
+      originalStart: null,
+    });
+    const row = (await events.get(id))!;
+    expect([...row.alsoLifeAreaIds].sort()).toEqual([...three].sort());
+
+    await events.remove(a.id as never, id);
+    expect(
+      (await admin.from("event_extra_areas").select("event_id").eq("event_id", id)).data,
+    ).toEqual([]);
+    await events.restore(a.id as never, row, null);
+    expect([...(await events.get(id))!.alsoLifeAreaIds].sort()).toEqual([...three].sort());
+  });
+
   it("relinkSource links only the owner's unlinked rows of that provider and calendar", async () => {
     const [a, b] = [await newUser("a"), await newUser("b")];
     const conn = await admin
@@ -821,6 +865,35 @@ describe("event and import repositories", () => {
       const ev = await importedUnedited(a);
       await a.client.from("events").update({ area_set_by_user: true }).eq("id", ev.id);
       const t = await stamps(a, ev.id);
+      expect(t.updated_at).toBe(t.created_at);
+    });
+
+    it("setAreas on the admin client (the daily backfill) writes extras, never over an area the user set", async () => {
+      const a = await newUser("a");
+      const [main, x1, x2] = await Promise.all(["Main", "X1", "X2"].map((n) => areaOf(a, n)));
+      const [auto, mine] = [await importedUnedited(a), await importedUnedited(a)];
+      const mineBefore = await a.client
+        .from("events")
+        .update({ life_area_id: x1, area_set_by_user: true })
+        .eq("id", mine.id);
+      expect(mineBefore.error).toBeNull();
+      const { SupabaseEventRepository } = await import("@/infrastructure/db/event-repository");
+      await new SupabaseEventRepository(admin).setAreas(
+        a.id as never,
+        [auto, mine].map((ev) => ({
+          id: ev.id as never,
+          lifeAreaId: main as never,
+          alsoLifeAreaIds: [x1, x2] as never,
+          guess: "unsure" as const,
+        })),
+      );
+      const extras = async (id: string) =>
+        (await admin.from("event_extra_areas").select("life_area_id").eq("event_id", id))
+          .data!.map((r) => r.life_area_id)
+          .sort();
+      expect(await extras(auto.id)).toEqual([x1, x2].sort());
+      expect(await extras(mine.id)).toEqual([]);
+      const t = await stamps(a, auto.id);
       expect(t.updated_at).toBe(t.created_at);
     });
 

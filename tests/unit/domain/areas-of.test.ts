@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { answerNames } from "@/components/editor/area-answer";
-import { oneExtra } from "@/infrastructure/db/mappers";
 import { areaIdsOf, EventPatchSchema, extrasFor } from "@/modules/events/domain";
 import type { LifeAreaId } from "@/modules/shared/domain";
 import { makeArea } from "../fixtures";
@@ -37,10 +36,5 @@ describe("an event's areas", () => {
     expect(answerNames(areas, [A])).toBe("School");
     expect(answerNames(areas, [A, B])).toBe("School and Friends");
     expect(answerNames(areas, [A, B, C])).toBe("School, Friends and Health");
-  });
-  it("the one-column storage refuses more than one extra", () => {
-    expect(oneExtra([])).toBeNull();
-    expect(oneExtra([B])).toBe(B);
-    expect(() => oneExtra([B, C])).toThrow("At most one extra area");
   });
 });

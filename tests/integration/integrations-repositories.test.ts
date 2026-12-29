@@ -27,8 +27,10 @@ import {
   InstantSchema,
   LocalDateSchema,
   TimeZoneIdSchema,
+  type LifeAreaId,
   type UserId,
 } from "@/modules/shared/domain";
+import type { NewEvent } from "@/modules/events/domain/stored-event";
 import { adminClient, createTestUser, guessingDeps } from "./helpers";
 
 const at = (value: string) => InstantSchema.parse(value);
@@ -455,6 +457,79 @@ describe("integration repositories", () => {
     expect(result.tasks).toMatchObject([
       { id: orbitTask.data!.id, title: "Buy groceries", source: "orbit" },
     ]);
+  });
+
+  it("import_events writes each new event's extras", async () => {
+    const ctx = await setup("google", ["cal-1"]);
+    const area = async (name: string) => {
+      const res = await ctx.user.client
+        .from("life_areas")
+        .insert({
+          owner_id: ctx.ownerId,
+          name,
+          kind: "custom",
+          color: "#112233",
+          weight: 5,
+          sort_order: 0,
+        })
+        .select("id")
+        .single();
+      expect(res.error).toBeNull();
+      return res.data!.id as LifeAreaId;
+    };
+    const [main, x1, x2, x3] = [
+      await area("Main"),
+      await area("X1"),
+      await area("X2"),
+      await area("X3"),
+    ];
+    const events = new SupabaseEventRepository(ctx.user.client);
+    const event = (title: string, alsoLifeAreaIds: LifeAreaId[]): NewEvent => ({
+      id: events.newId(),
+      timing: { kind: "all_day", startDate: day("2026-12-08"), endDate: day("2026-12-09") },
+      title,
+      notes: null,
+      location: null,
+      meetingLink: null,
+      busy: true,
+      cancelled: false,
+      lifeAreaId: main,
+      alsoLifeAreaIds,
+      areaGuess: "unsure",
+      areaSetByUser: false,
+      taskId: null,
+      rule: null,
+      recurringEventId: null,
+      originalStart: null,
+    });
+    const importOf = (e: NewEvent, externalId: string) => ({
+      provider: "google" as const,
+      calendarExternalId: "cal-1",
+      externalId,
+      icalUid: null,
+      calendarSourceId: ctx.source("cal-1").id,
+      calendarName: "Personal",
+      eventId: e.id,
+    });
+    const [three, one] = [event("Gym with Sam", [x1, x2, x3]), event("Lunch", [x1])];
+    await new SupabaseImportRepository(ctx.user.client).commit(ctx.ownerId, {
+      events: [three, one],
+      imports: [importOf(three, "e-1"), importOf(one, "e-2")],
+      replace: [],
+    });
+    // The daily job (admin client) seeing e-1 again adds nothing, not even extras.
+    const again = event("Gym with Sam", [x2]);
+    const n = await new SupabaseImportRepository(adminClient()).commit(ctx.ownerId, {
+      events: [again],
+      imports: [importOf(again, "e-1")],
+      replace: [],
+    });
+    expect(n).toBe(0);
+
+    const saved = new Map((await events.listAll(ctx.ownerId)).map((e) => [e.id, e]));
+    expect(saved.size).toBe(2);
+    expect([...saved.get(three.id)!.alsoLifeAreaIds].sort()).toEqual([x1, x2, x3].sort());
+    expect(saved.get(one.id)!.alsoLifeAreaIds).toEqual([x1]);
   });
 
   it("listAll returns all the owner's tasks, any source and whatever their dates, and no one else's", async () => {

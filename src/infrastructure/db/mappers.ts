@@ -31,7 +31,6 @@ import {
   LifeAreaIdSchema,
   LocalDateSchema,
   TaskIdSchema,
-  type LifeAreaId,
   type UserId,
 } from "@/modules/shared/domain";
 import { TaskSchema, type Task } from "@/modules/tasks/domain";
@@ -92,7 +91,10 @@ export function lifeAreaFromRow(row: LifeAreaRow): LifeArea {
 
 type ConnectionRow = Database["public"]["Tables"]["connections"]["Row"];
 type CalendarSourceRow = Database["public"]["Tables"]["calendar_sources"]["Row"];
-type EventRow = Database["public"]["Tables"]["events"]["Row"];
+/** An events row read with `EVENT_SELECT`: its extra areas come embedded. */
+export type EventRow = Database["public"]["Tables"]["events"]["Row"] & {
+  event_extra_areas: { life_area_id: string }[];
+};
 type TaskRow = Database["public"]["Tables"]["tasks"]["Row"];
 type SecretRow = Database["public"]["Tables"]["connection_secrets"]["Row"];
 
@@ -170,7 +172,7 @@ export function eventFromRow(row: EventRow): StoredEvent {
       busy: row.busy,
       cancelled: row.cancelled,
       lifeAreaId: row.life_area_id,
-      alsoLifeAreaIds: row.also_life_area_id === null ? [] : [row.also_life_area_id],
+      alsoLifeAreaIds: row.event_extra_areas.map((x) => x.life_area_id),
       areaGuess: row.area_guess,
       areaSetByUser: row.area_set_by_user,
       taskId: row.task_id,
@@ -184,15 +186,9 @@ export function eventFromRow(row: EventRow): StoredEvent {
 }
 
 /**
- * The one `also_life_area_id` column holds at most one extra.
- * shortcut: refuses a longer list until the extras get their own table (7b Task 3).
+ * The `events` column names, as `import_events` reads them from JSON, plus `extra_area_ids` (not a
+ * column: the RPCs write it to event_extra_areas).
  */
-export function oneExtra(ids: readonly LifeAreaId[]): LifeAreaId | null {
-  if (ids.length > 1) throw new DomainError("validation_failed", "At most one extra area");
-  return ids[0] ?? null;
-}
-
-/** The `events` column names, as `import_events` reads them from JSON. */
 export function newEventToJson(event: NewEvent) {
   const { timing, originalStart } = event;
   const timed = timing.kind === "timed";
@@ -206,7 +202,7 @@ export function newEventToJson(event: NewEvent) {
     busy: event.busy,
     cancelled: event.cancelled,
     life_area_id: event.lifeAreaId,
-    also_life_area_id: oneExtra(event.alsoLifeAreaIds),
+    extra_area_ids: [...event.alsoLifeAreaIds],
     area_guess: event.areaGuess,
     recurrence: event.rule ? formatRule(event.rule) : null,
     recurring_event_id: event.recurringEventId,
@@ -230,13 +226,15 @@ function timingToRow(timing: EventTiming) {
   };
 }
 
-/** Only the fields given; undefined keys are dropped when the update is sent as JSON. */
+/**
+ * Only the fields given; undefined keys are dropped when the update is sent as JSON. The extras are
+ * not a column: callers write them apart.
+ */
 export function storedFieldsToRow(fields: StoredFields) {
   return {
     ...(fields.timing && timingToRow(fields.timing)),
     title: fields.title,
     life_area_id: fields.lifeAreaId,
-    also_life_area_id: fields.alsoLifeAreaIds && oneExtra(fields.alsoLifeAreaIds),
     area_guess: fields.areaGuess,
     area_set_by_user: fields.areaSetByUser,
     location: fields.location,
@@ -265,6 +263,7 @@ function seriesFieldsToRow(fields: SeriesFields) {
     LocalDateSchema.safeParse(originalStart).success;
   return {
     ...storedFieldsToRow(fields),
+    extra_area_ids: fields.alsoLifeAreaIds && [...fields.alsoLifeAreaIds],
     recurrence: rule === undefined ? undefined : rule && formatRule(rule),
     recurring_event_id: recurringEventId,
     ...(originalStart !== undefined && {

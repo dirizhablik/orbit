@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { adminClient, createTestUser } from "./helpers";
+import { adminClient, anonClient, createTestUser } from "./helpers";
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -110,10 +110,14 @@ describe("event_extra_areas", () => {
     ]);
     expect(ins.error).toBeNull();
 
-    await a.client.from("events").update({ life_area_id: two }).eq("id", ev);
+    expect(
+      (await a.client.from("events").update({ life_area_id: two }).eq("id", ev)).error,
+    ).toBeNull();
     expect(await extrasOf(a, ev)).toEqual([three]);
 
-    await a.client.from("events").update({ life_area_id: null }).eq("id", ev);
+    expect(
+      (await a.client.from("events").update({ life_area_id: null }).eq("id", ev)).error,
+    ).toBeNull();
     expect(await extrasOf(a, ev)).toEqual([]);
   });
 
@@ -148,6 +152,8 @@ describe("event_extra_areas", () => {
 
     const res = await b.client.rpc("set_event_extras", { p_event_ids: [ev], p_area_ids: [] });
     expect(res.error).toBeNull();
+    const anon = await anonClient().rpc("set_event_extras", { p_event_ids: [ev], p_area_ids: [] });
+    expect(anon.error).not.toBeNull();
     expect(await extrasOf(a, ev)).toEqual([extra]);
   });
 });

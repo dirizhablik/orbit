@@ -81,6 +81,26 @@ describe("SupabaseAreaExampleRepository", () => {
     ]);
   });
 
+  it("an example stores and lists three extras", async () => {
+    const a = await newUser("a");
+    const repo = new SupabaseAreaExampleRepository(a.client);
+    const main = await newArea(a, "Main");
+    const three = [await newArea(a, "X1"), await newArea(a, "X2"), await newArea(a, "X3")];
+    await repo.upsert(owner(a), { ...example("gym with sam", main), alsoLifeAreaIds: three });
+
+    const [listed] = await repo.list(owner(a));
+    expect([...listed!.alsoLifeAreaIds].sort()).toEqual([...three].sort());
+    const [all] = await repo.listAll(owner(a));
+    expect([...all!.alsoLifeAreaIds].sort()).toEqual([...three].sort());
+
+    // A new main that was an extra leaves the list.
+    await repo.upsert(owner(a), { ...example("gym with sam", three[0]!), alsoLifeAreaIds: three });
+    expect((await repo.list(owner(a)))[0]).toMatchObject({ lifeAreaId: three[0] });
+    expect([...(await repo.list(owner(a)))[0]!.alsoLifeAreaIds].sort()).toEqual(
+      [three[1], three[2]].sort(),
+    );
+  });
+
   it("an answer of no area and an empty vector (embedder down) are stored as given", async () => {
     const a = await newUser("a");
     const repo = new SupabaseAreaExampleRepository(a.client);
@@ -133,20 +153,20 @@ describe("guessing on the database", () => {
     const { data } = await a.client
       .from("events")
       .select(
-        "id, life_area_id, also_life_area_id, area_guess, area_set_by_user, created_at, updated_at",
+        "id, life_area_id, area_guess, area_set_by_user, created_at, updated_at, event_extra_areas(life_area_id)",
       )
       .order("created_at");
     const byId = new Map(data!.map((r) => [r.id, r]));
     expect(byId.get(imported)).toMatchObject({
       life_area_id: gym,
-      also_life_area_id: work,
+      event_extra_areas: [{ life_area_id: work }],
       area_guess: null,
       area_set_by_user: true,
     });
     expect(byId.get(imported)!.updated_at).toBe(byId.get(imported)!.created_at);
     expect(byId.get(same)).toMatchObject({
       life_area_id: gym,
-      also_life_area_id: work,
+      event_extra_areas: [{ life_area_id: work }],
       area_guess: "confident",
       area_set_by_user: false,
     });
