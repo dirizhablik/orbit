@@ -118,7 +118,11 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
         onChange={(e) => change({ title: e.target.value })}
         // Enter is done, as Escape is: closing saves. Not while an input method is composing.
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) close();
+          // preventDefault: focus goes back to the block, and this Enter would click it open again.
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            close();
+          }
         }}
         className="-mx-1 rounded-md px-1 py-0.5 text-[19px] font-semibold tracking-[-0.01em] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
       />
