@@ -11,13 +11,18 @@ vi.mock("@/app/(app)/settings/actions", () => ({
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
 
 const ON =
-  "To understand your question, Orbit sends it to Google Gemini with today's date and your area names. Nothing else from your calendar is sent.";
+  'When you ask, Orbit sends your question, your conversation so far, and your next two weeks (event and task titles, times and areas, your routine and habits) to Google Gemini. Titles go as you wrote them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list are never sent.';
 const OFF = "Ask Orbit still answers the questions it knows, without AI.";
 const gemini = { providerName: "Google Gemini", noTraining: false };
 
 const aiSwitch = () => screen.getByRole("switch", { name: "Use AI for Ask Orbit" });
 
 describe("PrivacyPanel: Use AI for Ask Orbit", () => {
+  it("the AI switch says what is sent", () => {
+    render(<PrivacyPanel ai={{ providerName: "OpenAI", noTraining: false }} askOrbitAi />);
+    expect(screen.getByText(ON.replace("Google Gemini", "OpenAI"))).toBeInTheDocument();
+  });
+
   it("on: says what is sent, without the training sentence unless the provider promises it", () => {
     render(<PrivacyPanel ai={gemini} askOrbitAi />);
     expect(screen.getByText("Use AI for Ask Orbit")).toBeInTheDocument();
