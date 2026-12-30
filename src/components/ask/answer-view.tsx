@@ -447,7 +447,13 @@ export function AnswerView({
                 </span>
                 {applied[i] === undefined
                   ? live && (
-                      <button type="button" onClick={() => apply(i)} className={QUIET}>
+                      <button
+                        type="button"
+                        onClick={() => apply(i)}
+                        // Every card's button says "Apply": the name says which card.
+                        aria-label={ai ? `Apply: ${action.label}` : undefined}
+                        className={QUIET}
+                      >
                         {ai ? "Apply" : action.label}
                       </button>
                     )

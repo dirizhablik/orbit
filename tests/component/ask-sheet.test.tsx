@@ -795,6 +795,16 @@ describe("Ask Orbit sheet", () => {
     expect(await within(sheet()).findByRole("group", { name: "Time" })).toBeVisible();
   });
 
+  it("each card's Apply button is named by its card", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    expect(
+      await within(sheet()).findByRole("button", { name: "Apply: Add Study, Today 6pm–7pm" }),
+    ).toBeVisible();
+    expect(within(sheet()).getByRole("button", { name: "Apply: Add task Call Sam" })).toBeVisible();
+  });
+
   it("an AI answer's message renders as text", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
     setup();
@@ -812,13 +822,13 @@ describe("Ask Orbit sheet", () => {
     const { actions } = setup();
     await openAndAsk("Can I fit study in?");
     await userEvent.click(
-      within(await findCard(/^Add Study/)).getByRole("button", { name: "Apply" }),
+      within(await findCard(/^Add Study/)).getByRole("button", { name: /^Apply: / }),
     );
     expect(actions.batch).toHaveBeenCalledTimes(1);
     expect(actions.batch).toHaveBeenCalledWith({ steps: [MOVE_STEP, STUDY_STEP] });
     expect(within(card(/^Add Study/)).getByText("Added Study, Today 6pm")).toBeVisible();
     expect(within(card(/^Move/)).getByText("Now from 8pm to 9pm")).toBeVisible();
-    expect(within(card(/^Move/)).queryByRole("button", { name: "Apply" })).toBeNull();
+    expect(within(card(/^Move/)).queryByRole("button", { name: /^Apply: / })).toBeNull();
     // One card is left, so there is nothing to apply all of.
     expect(within(sheet()).queryByRole("button", { name: "Apply all" })).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
@@ -829,10 +839,12 @@ describe("Ask Orbit sheet", () => {
     server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
     const { actions } = setup();
     await openAndAsk("Can I fit study in?");
-    await userEvent.click(within(await findCard(/^Move/)).getByRole("button", { name: "Apply" }));
+    await userEvent.click(
+      within(await findCard(/^Move/)).getByRole("button", { name: /^Apply: / }),
+    );
     expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP] });
     expect(within(card(/^Add Study/)).queryByText(/^Also:/)).toBeNull();
-    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: "Apply" }));
+    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: /^Apply: / }));
     expect(actions.batch).toHaveBeenLastCalledWith({ steps: [STUDY_STEP] });
     expect(actions.batch).toHaveBeenCalledTimes(2);
   });
@@ -841,16 +853,18 @@ describe("Ask Orbit sheet", () => {
     server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
     const { actions } = setup();
     await openAndAsk("Can I fit study in?");
-    await userEvent.click(within(await findCard(/^Move/)).getByRole("button", { name: "Apply" }));
+    await userEvent.click(
+      within(await findCard(/^Move/)).getByRole("button", { name: /^Apply: / }),
+    );
     expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP] });
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
-    expect(await within(card(/^Move/)).findByRole("button", { name: "Apply" })).toBeVisible();
+    expect(await within(card(/^Move/)).findByRole("button", { name: /^Apply: / })).toBeVisible();
     expect(within(card(/^Move/)).queryByText("Now from 8pm to 9pm")).toBeNull();
     expect(
       within(card(/^Add Study/)).getByText("Also: Move Jordan's party to Today 8pm–9pm"),
     ).toBeVisible();
-    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: "Apply" }));
+    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: /^Apply: / }));
     expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP, STUDY_STEP] });
   });
 
@@ -859,12 +873,14 @@ describe("Ask Orbit sheet", () => {
     const { actions } = setup();
     actions.undoBatch.mockResolvedValueOnce({ ok: false, error: "x" });
     await openAndAsk("Can I fit study in?");
-    await userEvent.click(within(await findCard(/^Move/)).getByRole("button", { name: "Apply" }));
+    await userEvent.click(
+      within(await findCard(/^Move/)).getByRole("button", { name: /^Apply: / }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledTimes(1));
     await act(async () => {});
     expect(within(card(/^Move/)).getByText("Now from 8pm to 9pm")).toBeVisible();
-    expect(within(card(/^Move/)).queryByRole("button", { name: "Apply" })).toBeNull();
+    expect(within(card(/^Move/)).queryByRole("button", { name: /^Apply: / })).toBeNull();
   });
 
   it("after a follow-up, an older AI answer's cards are text only: they were checked against another calendar", async () => {
@@ -879,7 +895,7 @@ describe("Ask Orbit sheet", () => {
     const [older, newer] = within(sheet()).getAllByRole("listitem", { name: /^Add Study/ });
     expect(within(older!).queryByRole("button")).toBeNull();
     expect(within(older!).getByText(/^Also:/)).toBeVisible();
-    expect(within(newer!).getByRole("button", { name: "Apply" })).toBeVisible();
+    expect(within(newer!).getByRole("button", { name: /^Apply: / })).toBeVisible();
     expect(within(sheet()).getAllByRole("button", { name: "Apply all" })).toHaveLength(1);
     expect(within(sheet()).getAllByText("Ask again to use this plan.")).toHaveLength(1);
   });
@@ -911,7 +927,7 @@ describe("Ask Orbit sheet", () => {
         "Move Jordan's party to Today 8pm–9pm8pm to 9pm",
       ]),
     );
-    await userEvent.click(within(card(/^Move/)).getByRole("button", { name: "Apply" }));
+    await userEvent.click(within(card(/^Move/)).getByRole("button", { name: /^Apply: / }));
     expect(ghosts()).toEqual(["Study6pm to 7pm"]);
   });
 

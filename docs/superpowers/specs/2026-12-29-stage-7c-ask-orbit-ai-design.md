@@ -207,10 +207,10 @@ need more than 20 writes keeps the first ones that fit and lists the rest under 
 ### Settings → Data and privacy
 
 The "Use AI for Ask Orbit" switch (default off) keeps its place. Its text changes to say what is sent:
-"When you ask, Orbit sends your question, your conversation so far, and your next two weeks (event and
-task titles, times and areas, your routine and habits) to <AI_PROVIDER_NAME>. Titles go as you wrote
-them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list
-are never sent." plus "It isn't used to train models." only when `AI_NO_TRAINING` is true.
+"When you ask, Orbit sends your question, your conversation so far, and this week and the next two
+(event and task titles, times and areas, your routine, habits and hours per area) to <AI_PROVIDER_NAME>.
+Titles go as you wrote them, so a name in a title like "Dinner with Sam" goes too. Notes, places,
+attendees and your People list are never sent." plus "It isn't used to train models." only when `AI_NO_TRAINING` is true.
 Off: "Ask Orbit still answers the questions it knows, without AI."
 
 ### Logging
