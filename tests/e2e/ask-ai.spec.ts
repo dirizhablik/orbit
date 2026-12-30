@@ -60,7 +60,7 @@ async function eventsOf(owner: string) {
   }));
 }
 
-test("plan my saturday: the AI's plan previews, Apply all writes it, Undo takes it back", async ({
+test("plan my saturday: the AI's plan previews, Apply all writes it, Undo takes it back and offers it again", async ({
   page,
   isMobile,
 }) => {
@@ -97,6 +97,9 @@ test("plan my saturday: the AI's plan previews, Apply all writes it, Undo takes 
   await expect
     .poll(() => eventsOf(owner), { timeout: 15_000 })
     .toEqual([{ title: "Gym", ...gymAt }]);
+  // The answer hears of it: its cards are offered again, Study still taking the move along.
+  await expect(sheet.getByRole("button", { name: "Apply all" })).toBeVisible();
+  await expect(study).toContainText("Also: Move Gym to");
 });
 
 test("a follow-up remembers the first question", async ({ page }) => {

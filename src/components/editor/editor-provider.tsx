@@ -230,8 +230,14 @@ export interface Editor {
    * with `text` and one Undo for all of them. Nothing is drawn until the page refreshes. `keys` are
    * the items it writes (`itemQueueKey`): their saves wait for it, and a later one stales its Undo.
    * A failure has no Retry (the answer's button is the retry): "partial" when some writes stayed.
+   * `onUndone` runs once the toast's Undo of it has saved, so the answer can offer its taps again.
    */
-  batch(steps: BatchStep[], text: string, keys: string[]): Promise<BatchOutcome>;
+  batch(
+    steps: BatchStep[],
+    text: string,
+    keys: string[],
+    onUndone?: () => void,
+  ): Promise<BatchOutcome>;
   /** A toast with no Undo, for something refused ("That runs past midnight."). */
   notify(text: string): void;
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
@@ -335,6 +341,11 @@ export function EditorProvider({
   const ids = useRef(0);
   /** Per item key, its last save: the next one waits for it. */
   const queue = useRef(new Map<string, Promise<unknown>>());
+  /**
+   * Per batch save id, what to tell its answer when its Undo has saved.
+   * shortcut: an entry whose Undo went stale stays until reload (a closure each), prune if it grows.
+   */
+  const onUndone = useRef(new Map<number, () => void>());
   const { zone, areas } = view;
   const pending = useMemo(() => pendingOf(state.saves), [state.saves]);
   // Stable while the saves are, so usePendingDays can keep its days.
@@ -704,9 +715,12 @@ export function EditorProvider({
       const { action, ...times } = change;
       start({ op: "sleep", action, input: { night, ...times }, item: null, text });
     },
-    async batch(steps, text, keys) {
+    async batch(steps, text, keys, undone) {
       const save = { op: "batch", input: { steps }, item: null, text, keys } as const;
-      const result = await run({ ...save, id: ++ids.current, failed: false });
+      const id = ++ids.current;
+      if (undone) onUndone.current.set(id, undone);
+      const result = await run({ ...save, id, failed: false });
+      if (!result.ok) onUndone.current.delete(id);
       return result.ok ? "saved" : result.partial ? "partial" : "failed";
     },
     mealSaves: pending.meals,
@@ -768,7 +782,13 @@ export function EditorProvider({
         onUndo={() => {
           if (!done) return;
           dispatch({ type: "hide" });
-          start({ op: "undo", input: done.undo, item: null, key: done.key, keys: done.keys });
+          const undone = onUndone.current.get(done.id);
+          onUndone.current.delete(done.id); // a failed Undo can't be retried: done is cleared
+          const { undo: input, key, keys } = done;
+          const id = ++ids.current;
+          void run({ op: "undo", input, item: null, key, keys, id, failed: false }).then((r) => {
+            if (r.ok) undone?.();
+          });
         }}
         onHide={() => {
           setNotice(null);

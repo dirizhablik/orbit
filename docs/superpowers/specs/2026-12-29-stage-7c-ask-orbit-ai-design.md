@@ -177,7 +177,8 @@ twice: alone, against the calendar as it is, and together with the rest of the a
 alone is its own tap. One that fits only because another proposal moves or skips something (Study at 6pm
 fits only once Gym moves out) names what it needs ("Also moves Gym") and its tap applies it together with
 those proposals, as one batch with one Undo. Once those are applied on their own, it becomes a plain tap.
-So a single tap never lands on top of something Orbit didn't check.
+When the toast's Undo takes a batch back, its cards are offered again, so a card that needed one of them
+takes it along again. So a single tap never lands on top of something Orbit didn't check.
 
 Valid proposals become the existing `AssistantAction` kinds (`add_event`, `edit_event`, `cancel_event`,
 `schedule_task`, `add_task`, `create_habit`) and use the existing apply and Undo paths. When there are
@@ -192,12 +193,15 @@ need more than 20 writes keeps the first ones that fit and lists the rest under 
   question sends the earlier turns along. Closing the sheet clears it. A "New conversation" button
   clears it without closing.
 - Each AI answer shows its message, its proposal cards (each tap previews and applies as today), "Apply
-  all" when there are two or more, and the "Doesn't fit" list.
+  all" when there are two or more, and the "Doesn't fit" list. Only the newest answer's cards apply:
+  once a follow-up comes, an older AI answer's cards show as text with "Ask again to use this plan.",
+  because they were checked against a calendar that may have changed since.
 - **Previews on the calendar for every answer,** not just plan-my-day: the newest answer's add, move
   and schedule proposals not yet applied show as ghost blocks on Today and Week while the sheet is open.
   A move shows the ghost at the new time.
 - While waiting, the sheet shows "Thinking…" and the question input stays usable for the next question
-  only after the answer arrives.
+  only after the answer arrives. One ask at a time: a chip, the add bar's question or the picker while
+  one waits is ignored.
 - The chips under the input stay, so first-time users have something to tap.
 
 ### Settings → Data and privacy

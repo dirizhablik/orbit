@@ -202,7 +202,7 @@ export function AnswerView({
   onClose,
   applied,
   onApplied,
-  preview = false,
+  newest = false,
 }: {
   answer: AskAnswer;
   now: Instant;
@@ -215,8 +215,11 @@ export function AnswerView({
   /** Result lines by action index; "" for a task row that "Add all" booked. */
   applied: Readonly<Record<number, string>>;
   onApplied(next: (prev: Readonly<Record<number, string>>) => Record<number, string>): void;
-  /** The newest answer: a day plan's blocks not yet added show on the calendar while it's open. */
-  preview?: boolean;
+  /**
+   * The newest answer: its blocks not yet added show on the calendar while it's open, and only here
+   * can an AI answer's cards apply (an older one was checked against a calendar since changed).
+   */
+  newest?: boolean;
 }) {
   const editor = useEditor();
   const { showPreviews } = editor;
@@ -224,6 +227,7 @@ export function AnswerView({
   const id = useId();
   const { actions, lines, misfits, picker, intent } = answer;
   const ai = intent === "ai";
+  const live = !ai || newest;
   const indexes = actions.map((_, i) => i);
   const rows = indexes.filter((i) => ai || actions[i]!.detail !== undefined);
   const taskRows = rows.filter((i) => actions[i]!.kind === "schedule_task");
@@ -292,7 +296,14 @@ export function AnswerView({
     onApplied((prev) => ({ ...prev, ...Object.fromEntries(taken) }));
     const steps = taps.flatMap(stepsOf);
     const keys = [...new Set(taps.flatMap(keysOf))];
-    void editor.batch(steps, text, keys).then((outcome) => {
+    // Undone from the toast: the taps come back, and what needs them takes them along again.
+    const undone = () =>
+      onApplied((prev) => {
+        const next = { ...prev };
+        for (const [j] of taken) delete next[j];
+        return next;
+      });
+    void editor.batch(steps, text, keys, undone).then((outcome) => {
       if (outcome === "saved") return;
       // Failed: the buttons come back. Partly saved: sending any of it again would repeat what
       // stayed, so they stay taken and one says so.
@@ -309,7 +320,7 @@ export function AnswerView({
 
   const previews = useMemo(() => {
     // Free-time ideas are alternatives in one slot, not a plan: stacked ghosts would be noise.
-    if (!preview || intent === "free_time") return [];
+    if (!newest || intent === "free_time") return [];
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
@@ -346,7 +357,7 @@ export function AnswerView({
       }
     });
     return [...shown.values()];
-  }, [preview, intent, actions, applied, zone]);
+  }, [newest, intent, actions, applied, zone]);
   useEffect(() => {
     if (previews.length === 0) return;
     showPreviews(previews);
@@ -434,28 +445,31 @@ export function AnswerView({
                     </small>
                   )}
                 </span>
-                {applied[i] === undefined ? (
-                  <button type="button" onClick={() => apply(i)} className={QUIET}>
-                    {ai ? "Apply" : action.label}
-                  </button>
-                ) : (
-                  applied[i] && (
-                    <span className="max-w-[12rem] text-right text-[13px] text-muted-foreground">
-                      {applied[i]}
-                    </span>
-                  )
-                )}
+                {applied[i] === undefined
+                  ? live && (
+                      <button type="button" onClick={() => apply(i)} className={QUIET}>
+                        {ai ? "Apply" : action.label}
+                      </button>
+                    )
+                  : applied[i] && (
+                      <span className="max-w-[12rem] text-right text-[13px] text-muted-foreground">
+                        {applied[i]}
+                      </span>
+                    )}
               </li>
             );
           })}
         </ul>
       )}
-      {cardsLeft.length >= 2 && (
+      {live && cardsLeft.length >= 2 && (
         <div>
           <button type="button" onClick={() => applyAll(cardsLeft)} className={PRIMARY}>
             Apply all
           </button>
         </div>
+      )}
+      {!live && cardsLeft.length > 0 && (
+        <p className="m-0 text-sm text-muted-foreground">Ask again to use this plan.</p>
       )}
       {misfits.length > 0 && (
         <div className="grid gap-1">

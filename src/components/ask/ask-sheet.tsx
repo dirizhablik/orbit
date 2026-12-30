@@ -115,6 +115,7 @@ export function AskProvider({
   const input = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const chipsAsked = useRef(false);
+  const asking = thread.some((e) => e.state.kind === "asking");
 
   // Braced: Chrome's scrollIntoView returns a promise, and React would call it as the cleanup.
   useEffect(() => {
@@ -149,7 +150,9 @@ export function AskProvider({
     );
   }
 
+  /** One ask at a time, whichever way it comes (typed, a chip, the add bar): a second is ignored. */
   function ask(question: string, picker?: Picker) {
+    if (asking) return;
     const id = ++ids.current;
     setThread((all) => [...all, { id, question, state: { kind: "asking" }, version: 0 }]);
     void send(id, 0, question, picker, historyOf(thread));
@@ -183,6 +186,7 @@ export function AskProvider({
 
   /** The picker's slot or mood: the same entry, answered again. */
   function reask(entry: Entry, picker: Picker) {
+    if (asking) return;
     const version = entry.version + 1;
     setThread((all) => all.map((e) => (e.id === entry.id ? { ...e, version } : e)));
     void send(entry.id, version, entry.question, picker);
@@ -210,7 +214,6 @@ export function AskProvider({
     ask(question);
   }
 
-  const asking = thread.some((e) => e.state.kind === "asking");
   const capShownBy = thread.find(
     (e) => e.state.kind === "answered" && e.state.answer.note === CAP_NOTE,
   )?.id;
@@ -284,7 +287,7 @@ export function AskProvider({
                       onClose={() => setOpenAndClear(false)}
                       applied={entry.state.applied}
                       onApplied={(next) => setApplied(entry.id, entry.version, next)}
-                      preview={entry === thread.at(-1)}
+                      newest={entry === thread.at(-1)}
                     />
                   </div>
                 )}
