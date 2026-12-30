@@ -86,11 +86,15 @@ local (6b).
 
 - **AI on and available** (switch on, server configured, under the daily cap): every question typed in
   the sheet, the add bar's questions and the chips go to the AI. The rules don't read the question first.
+  One exception (Claude's call, from the builder check): the "What should I do with my free time?" chip
+  keeps going to the rules, because its answer is the only way into the free-time picker.
 - **AI call fails** (timeout, provider error, invalid reply): the rules answer as today, under one line:
   "Orbit's AI didn't answer, so here's the built-in answer." The message is Orbit's own wording.
 - **AI off, not configured or capped:** today's behaviour exactly, including "I can't answer that yet. Try
   one of these:". When capped, the answer adds "You've used today's AI questions." once.
-- The cap stays `AI_DAILY_CAP` (50 per user per local day), counted from the suggestion log as now.
+- The cap stays `AI_DAILY_CAP` (50 per user per local day), counted from the suggestion log as now. A
+  failed AI call still counts (it is logged as `ai`, as now), so a broken provider can't be retried
+  without limit (Claude's call).
 
 ### What the AI is sent
 
@@ -115,7 +119,9 @@ Built fresh for every question, so changes applied a moment ago are in it.
 - **Area names** (active areas only).
 
 Not sent: notes or descriptions, attendees, emails, locations or addresses, travel details, People names
-or their "last seen", database ids, Canvas links, tokens. Short ids are mapped back to real ones on the
+or their "last seen", database ids, Canvas links, tokens. Titles are sent as written, including any names
+in them: Orbit doesn't strip names. That follows from the developer's decision to send titles, and
+stripping would break "can I go to Sam's party?" (Claude's call, stated in Settings). Short ids are mapped back to real ones on the
 server, for this one request only.
 
 ### What the AI replies
@@ -160,10 +166,19 @@ Pure domain functions, given the snapshot's id map and the busy ranges, with a f
   Orbit's own reason ("Gym at 6:00pm: overlaps dinner"). Orbit doesn't move it somewhere else on its own,
   because the card would no longer match what the AI said.
 
+**Proposals that need each other** (Claude's call, from the builder check). Each proposal is checked
+twice: alone, against the calendar as it is, and together with the rest of the answer. One that fits
+alone is its own tap. One that fits only because another proposal moves or skips something (Study at 6pm
+fits only once Gym moves out) names what it needs ("Also moves Gym") and its tap applies it together with
+those proposals, as one batch with one Undo. Once those are applied on their own, it becomes a plain tap.
+So a single tap never lands on top of something Orbit didn't check.
+
 Valid proposals become the existing `AssistantAction` kinds (`add_event`, `edit_event`, `cancel_event`,
 `schedule_task`, `add_task`, `create_habit`) and use the existing apply and Undo paths. When there are
-two or more, an "Apply all" tap applies them as one batch with one Undo (the batch action's existing
-limit of 20 writes).
+two or more, an "Apply all" tap applies them as one batch with one Undo. The batch action's limit of 20
+counts writes, not cards: a skip with a follow-up task is two writes. An answer whose valid proposals
+need more than 20 writes keeps the first ones that fit and lists the rest under "Doesn't fit" with
+"Too many changes for one tap; ask again for the rest" (Claude's call).
 
 ### The sheet
 
@@ -183,8 +198,9 @@ limit of 20 writes).
 
 The "Use AI for Ask Orbit" switch (default off) keeps its place. Its text changes to say what is sent:
 "When you ask, Orbit sends your question, your conversation so far, and your next two weeks (event and
-task titles, times and areas, your routine and habits) to <AI_PROVIDER_NAME>. Notes, places, people and
-attendees are never sent." plus "It isn't used to train models." only when `AI_NO_TRAINING` is true.
+task titles, times and areas, your routine and habits) to <AI_PROVIDER_NAME>. Titles go as you wrote
+them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list
+are never sent." plus "It isn't used to train models." only when `AI_NO_TRAINING` is true.
 Off: "Ask Orbit still answers the questions it knows, without AI."
 
 ### Logging
@@ -208,7 +224,9 @@ row stays as now so the cap keeps working.
 
 ## Testing
 
-- **Domain:** snapshot building (window edges, DST week, a zone unlike the server's, what is and isn't
+- **Domain:** proposals that need each other (alone vs together, the dependent tap applies both, a
+  plain tap once the needed one is applied); the 20-write limit with skips that add a follow-up task.
+  Snapshot building (window edges, DST week, a zone unlike the server's, what is and isn't
   included), id mapping, every proposal check (unknown id, wrong kind, past, outside the window,
   overlap with an event, a meal, sleep and another proposal, a moved item's old time freed, unknown area
   name).
