@@ -3,6 +3,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)) };
+/** server-only throws outside Next; tests of server code import it as an empty module. */
+const serverAlias = {
+  ...alias,
+  "server-only": fileURLToPath(new URL("./node_modules/server-only/empty.js", import.meta.url)),
+};
 
 export default defineConfig({
   resolve: { alias },
@@ -51,15 +56,8 @@ export default defineConfig({
         },
       },
       {
-        // server-only throws outside Next; the account deleter test needs the real admin client.
-        resolve: {
-          alias: {
-            ...alias,
-            "server-only": fileURLToPath(
-              new URL("./node_modules/server-only/empty.js", import.meta.url),
-            ),
-          },
-        },
+        // The account deleter test needs the real admin client.
+        resolve: { alias: serverAlias },
         test: {
           name: "integration",
           globals: false,
@@ -68,6 +66,17 @@ export default defineConfig({
           globalSetup: ["tests/integration/global-setup.ts"],
           fileParallelism: false,
           testTimeout: 20000,
+        },
+      },
+      {
+        // A manual check against the real AI (`pnpm test:quality`); never in test, check or CI.
+        resolve: { alias: serverAlias },
+        test: {
+          name: "quality",
+          globals: false,
+          environment: "node",
+          include: ["tests/quality/**/*.test.ts"],
+          fileParallelism: false,
         },
       },
     ],
