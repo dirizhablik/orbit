@@ -84,10 +84,14 @@ function stepsOf(action: Tap): BatchStep[] {
     case "cancel_event":
       return [
         { op: "delete", input: { target: action.target, ...scope(action.target) } },
-        {
-          op: "addTask",
-          input: { text: action.followUp.title, lifeAreaId: action.followUp.lifeAreaId },
-        },
+        ...(action.followUp
+          ? [
+              {
+                op: "addTask" as const,
+                input: { text: action.followUp.title, lifeAreaId: action.followUp.lifeAreaId },
+              },
+            ]
+          : []),
       ];
     case "add_task":
       return [{ op: "addTask", input: { text: action.title, lifeAreaId: action.lifeAreaId } }];
@@ -148,7 +152,9 @@ function resultOf(action: Tap, now: Instant, zone: TimeZoneId, timeFormat: TimeF
     case "edit_event":
       return `Now from ${formatClock(action.start, zone, timeFormat)} to ${formatClock(action.end, zone, timeFormat)}`;
     case "cancel_event":
-      return `Skipped. Added "${action.followUp.title}" to your Inbox.`;
+      return action.followUp
+        ? `Skipped. Added "${action.followUp.title}" to your Inbox.`
+        : "Skipped.";
     case "add_task":
       return `Added to Inbox: ${action.title}`;
     case "schedule_task":

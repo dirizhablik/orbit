@@ -280,6 +280,18 @@ describe("Ask Orbit sheet", () => {
     await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
   });
 
+  it("a skip without a follow-up only deletes the event", async () => {
+    const skip = { ...shouldI.actions[1]!, followUp: null } as AskAnswer["actions"][number];
+    server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, actions: [skip] } });
+    const { actions } = setup();
+    await openAndAsk("Skip the party?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Skip it" }));
+    expect(actions.batch).toHaveBeenCalledWith({
+      steps: [{ op: "delete", input: { target: { kind: "event", id: PARTY } } }],
+    });
+    expect(within(sheet()).getByText("Skipped.")).toBeVisible();
+  });
+
   it("a later edit of the event takes the tap's Undo away: it never undoes over the edit", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
     const { actions } = setup();
