@@ -54,7 +54,8 @@ export const AI_DAILY_CAP = 50;
 /** The chip that opens the free-time picker; the sheet sends it as a picker ask, never to the AI. */
 export const FREE_TIME_CHIP = "What should I do with my free time?";
 const FALLBACK_NOTE = "Orbit's AI didn't answer, so here's the built-in answer.";
-const CAP_NOTE = "You've used today's AI questions.";
+/** Shown on rules answers once the AI cap is reached; the sheet shows it once per conversation. */
+export const CAP_NOTE = "You've used today's AI questions.";
 /** fit_new's "last 6 weeks". */
 const PAST_DAYS = 42;
 const DAY_MS = 86_400_000;

@@ -438,13 +438,6 @@ describe("Ask Orbit sheet", () => {
     expect(ghosts()).toEqual(["Read3pm to 4pm"]);
     await userEvent.keyboard("{Escape}");
     expect(ghosts()).toEqual([]);
-    // Reopened, the answer keeps what was added: no second Add, and only the rest previews.
-    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
-    const again = within(sheet()).getByRole("listitem", { name: "Essay" });
-    expect(within(again).queryByRole("button", { name: "Add" })).toBeNull();
-    expect(ghosts()).toEqual(["Read3pm to 4pm"]);
-    await userEvent.click(within(sheet()).getByRole("button", { name: "Add all" }));
-    expect(ghosts()).toEqual([]);
   });
 
   it("previews only the newest answer, and only a day plan", async () => {
@@ -564,7 +557,7 @@ describe("Ask Orbit sheet", () => {
     expect(actions.previewAdd).not.toHaveBeenCalled();
   });
 
-  it("Escape closes it; the thread stays for this visit", async () => {
+  it("closing clears the conversation", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
     setup();
     await openAndAsk("Can I go to the party Saturday?");
@@ -572,7 +565,144 @@ describe("Ask Orbit sheet", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
-    expect(within(sheet()).getByText("Next: Presentation, Sun 9am.")).toBeVisible();
+    expect(within(sheet()).queryByText("Can I go to the party Saturday?")).toBeNull();
+    expect(within(sheet()).queryByText("Next: Presentation, Sun 9am.")).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "New conversation" })).toBeNull();
+    // The next question starts afresh.
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
+  });
+
+  it("New conversation clears it", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    expect(within(sheet()).queryByRole("button", { name: "New conversation" })).toBeNull();
+    await userEvent.type(input(), "Can I go to the party Saturday?{Enter}");
+    await within(sheet()).findByText("Next: Presentation, Sun 9am.");
+    await userEvent.click(within(sheet()).getByRole("button", { name: "New conversation" }));
+    expect(sheet()).toBeVisible();
+    expect(within(sheet()).queryByText("Next: Presentation, Sun 9am.")).toBeNull();
+    expect(await within(sheet()).findByRole("button", { name: CHIPS[1]! })).toBeVisible();
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
+  });
+
+  it("a follow-up sends the earlier question and answer", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    await within(sheet()).findByText("Next: Presentation, Sun 9am.");
+    server.askAction.mockResolvedValueOnce({ ok: false });
+    await userEvent.type(input(), "Hm?{Enter}");
+    await within(sheet()).findByText("Couldn't answer. Try again.");
+    await userEvent.type(input(), "What about Sunday?{Enter}");
+    // The failed ask is left out.
+    expect(server.askAction).toHaveBeenLastCalledWith({
+      question: "What about Sunday?",
+      history: [
+        { who: "you", text: "Can I go to the party Saturday?" },
+        {
+          who: "orbit",
+          text: "You can, if you go late and leave early.\nNext: Presentation, Sun 9am.",
+        },
+      ],
+    });
+  });
+
+  it("history keeps only the newest 20 messages, each answer clipped to 2000 characters", async () => {
+    const long = "x".repeat(2500);
+    server.askAction.mockResolvedValue({ ok: true, answer: answer({ lines: [long] }) });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    for (let n = 1; n <= 11; n++) {
+      await userEvent.type(input(), `q${n}{Enter}`);
+      await waitFor(() => expect(within(sheet()).queryByRole("status")).toBeNull());
+    }
+    await userEvent.type(input(), "q12{Enter}");
+    const { history } = server.askAction.mock.lastCall![0];
+    expect(history).toHaveLength(20);
+    expect(history[0]).toEqual({ who: "you", text: "q2" });
+    expect(history[19]).toEqual({ who: "orbit", text: "x".repeat(2000) });
+  });
+
+  it("an answer arriving after New conversation is dropped", async () => {
+    let finish!: (result: unknown) => void;
+    server.askAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: shouldI });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    await userEvent.type(input(), "Can I go to the party Saturday?{Enter}");
+    await userEvent.click(within(sheet()).getByRole("button", { name: "New conversation" }));
+    await act(async () => finish({ ok: true, answer: planDay }));
+    expect(within(sheet()).queryByText("Today, 2 tasks fit between 2pm and 4pm.")).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "New conversation" })).toBeNull();
+    expect(ghosts()).toEqual([]);
+    // The next question has no history from the cleared conversation.
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
+  });
+
+  it("Thinking… shows and send is disabled while asking", async () => {
+    let finish!: (result: unknown) => void;
+    server.askAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    setup();
+    await openAndAsk("Plan my week");
+    expect(within(sheet()).getByRole("status")).toHaveTextContent("Thinking…");
+    const send = within(sheet()).getByRole("button", { name: "Ask" });
+    expect(send).toBeDisabled();
+    await userEvent.type(input(), "And next week?{Enter}");
+    expect(server.askAction).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, answer: shouldI }));
+    expect(within(sheet()).queryByText("Thinking…")).toBeNull();
+    expect(send).toBeEnabled();
+  });
+
+  it("the free-time chip asks as the picker", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: freeTime("any") });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    await userEvent.click(await within(sheet()).findByRole("button", { name: CHIPS[0]! }));
+    expect(server.askAction).toHaveBeenCalledWith({
+      question: CHIPS[0],
+      picker: { slotStart: null, mood: "any" },
+    });
+    expect(await within(sheet()).findByRole("group", { name: "Time" })).toBeVisible();
+  });
+
+  it("the fallback note shows with a rules answer", async () => {
+    const note = "Orbit's AI didn't answer, so here's the built-in answer.";
+    server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, note } });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    expect(await within(sheet()).findByText(note)).toBeVisible();
+    await userEvent.type(input(), "Really?{Enter}");
+    await waitFor(() => expect(within(sheet()).getAllByText(note)).toHaveLength(2));
+  });
+
+  it("the cap note shows once per conversation", async () => {
+    const note = "You've used today's AI questions.";
+    server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, note } });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    expect(await within(sheet()).findByText(note)).toBeVisible();
+    await userEvent.type(input(), "Really?{Enter}");
+    await waitFor(() =>
+      expect(within(sheet()).getAllByText("Next: Presentation, Sun 9am.")).toHaveLength(2),
+    );
+    expect(within(sheet()).getAllByText(note)).toHaveLength(1);
+    // A new conversation shows it again.
+    await userEvent.click(within(sheet()).getByRole("button", { name: "New conversation" }));
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(await within(sheet()).findByText(note)).toBeVisible();
   });
 
   it("has no axe violations, empty and answered", async () => {
