@@ -90,15 +90,10 @@ describe("OpenAI-compatible language model", () => {
     expect(url).toBe("https://ai.example/v1beta/openai/chat/completions");
     expect(init.method).toBe("POST");
     const body = JSON.parse(String(init.body));
-    expect(Object.keys(body).sort()).toEqual([
-      "messages",
-      "model",
-      "response_format",
-      "temperature",
-    ]);
+    // No temperature: some models (OpenAI's gpt-6-luna) refuse anything but their default.
+    expect(Object.keys(body).sort()).toEqual(["messages", "model", "response_format"]);
     expect(body).toMatchObject({
       model: "model-1",
-      temperature: 0.3,
       response_format: { type: "json_object" },
     });
     expect(body.messages).toEqual([

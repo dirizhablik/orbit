@@ -197,6 +197,8 @@ describe.skipIf(!config)("Ask Orbit with the real model (made-up calendar)", () 
       } else out.push("A: (no valid reply)");
       print(out.join("\n"));
       expect(reply.success).toBe(true);
+      // The ids are for proposals; the person reads titles, never "e9" or "t1".
+      if (reply.success) expect(reply.data.message).not.toMatch(/\b[et]\d+\b/);
     });
   }
 });

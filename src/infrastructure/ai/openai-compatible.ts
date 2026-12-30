@@ -23,7 +23,7 @@ The conversation so far comes first. The last user message is JSON: {"question",
 
 Rules:
 - Answer only from the snapshot and the conversation. Never invent events, tasks, times or facts.
-- Refer to events and tasks only by their ids. Ids are valid for this message only: an id from an earlier message may mean something else now.
+- In proposals, refer to events and tasks only by their ids. In "message", call them by their titles and never write an id: the person never sees ids. Ids are valid for this message only: an id from an earlier message may mean something else now.
 - Put anything new or moved inside one stretch of "free". Respect the routine: meals, sleep, and no heavy work after its time.
 - When they ask you to choose between options, compare them and say why.
 - When the question is unclear or needs something only they know, ask one short question back: set "asks" to true and send no proposals.
@@ -94,7 +94,6 @@ export function createOpenAICompatibleModel(
           },
           body: JSON.stringify({
             model: config.model,
-            temperature: 0.3,
             response_format: { type: "json_object" },
             messages: [
               { role: "system", content: SYSTEM_PROMPT },
