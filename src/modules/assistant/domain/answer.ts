@@ -117,6 +117,8 @@ export type AssistantContext = {
    * included: what the AI snapshot reads (ask-snapshot.ts).
    */
   windowDays: CalendarDay[];
+  /** Per habit id, its occurrences (events and check-offs) in the current week up to today. */
+  habitDoneThisWeek: Record<string, number>;
   /** Every area, archived ones included. */
   areas: LifeArea[];
   /** This week from Me (meSummary): the lead, hours per area and habit goals. */

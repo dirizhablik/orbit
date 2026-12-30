@@ -80,6 +80,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   areas: [],
   me: { lead: "", bars: [], goals: [] },
   windowDays: [],
+  habitDoneThisWeek: {},
   activityAreaId: null,
   ...over,
 });
@@ -161,6 +162,26 @@ describe("buildSnapshot", () => {
     const json = JSON.stringify(snapshot);
     for (const secret of ["Elm Street", "secret folder", "meet.example", "Zed", "ev-"])
       expect(json).not.toContain(secret);
+  });
+
+  it("a habit's done count comes from the context, check-offs included", () => {
+    const habit = {
+      id: "h1",
+      title: "Stretch",
+      cadence: { kind: "per_week", times: 3 },
+      active: true,
+    };
+    const { snapshot } = buildSnapshot(
+      context({
+        habitDoneThisWeek: { h1: 2 },
+        me: {
+          lead: "",
+          bars: [],
+          goals: [{ habit, squares: [null] }],
+        } as unknown as AssistantContext["me"],
+      }),
+    );
+    expect(snapshot.habits).toEqual([{ name: "Stretch", perWeek: 3, doneThisWeek: 2 }]);
   });
 
   it("imported events say where they came from", () => {

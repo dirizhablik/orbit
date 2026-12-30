@@ -14,7 +14,7 @@ import {
   type CalendarDay,
 } from "@/modules/events/domain";
 import { loadHistory, type HistoryDeps } from "@/modules/insights/application";
-import { meSummary, nameMatches, slippingRows } from "@/modules/insights/domain";
+import { habitOccurrences, meSummary, nameMatches, slippingRows } from "@/modules/insights/domain";
 import { calendarDays } from "@/modules/integrations/application/views";
 import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
 import { getProfile } from "@/modules/profile/application/use-cases";
@@ -322,6 +322,13 @@ export async function assistantContext(
     areas: h.areas,
     me: { lead: me.lead, bars: me.bars, goals: me.goals },
     windowDays: days.filter((day) => day.date >= windowFrom && day.date <= windowTo),
+    habitDoneThisWeek: Object.fromEntries(
+      h.habits.map((habit) => [
+        habit.id,
+        habitOccurrences(habit, h.past, h.checkoffs).filter((d) => d >= windowFrom && d <= today)
+          .length,
+      ]),
+    ),
     activityAreaId: null,
   };
 }

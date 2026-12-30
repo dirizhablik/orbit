@@ -1,6 +1,6 @@
 import { basicsOfDay, heavyAfterMinute, type MealName } from "@/modules/basics/domain";
 import { addDays, areaIdsOf, weekStartOf, type CalendarItem } from "@/modules/events/domain";
-import { habitMatches } from "@/modules/insights/domain";
+import { weekTarget } from "@/modules/habits/domain";
 import {
   localDateAt,
   localMidnightInstant,
@@ -210,34 +210,11 @@ export function buildSnapshot(ctx: AssistantContext): {
     }
   });
 
-  // Habits' count this week: this week's events that match, until now (check-offs aren't in the
-  // context; a week the Me goals call met counts as its target).
-  const habits = ctx.me.goals.map(({ habit, squares }) => {
-    const perWeek =
-      habit.cadence.kind === "per_week" ? habit.cadence.times : Math.ceil(7 / habit.cadence.days);
-    const done = new Set<string>();
-    for (const day of ctx.windowDays)
-      for (const item of day.timed)
-        if (
-          item.kind === "event" &&
-          item.timing.kind === "timed" &&
-          day.date >= from &&
-          day.date < addDays(from, 7) &&
-          Date.parse(item.timing.end) <= nowMs &&
-          habitMatches(habit, {
-            ...item,
-            date: day.date,
-            start: item.timing.start,
-            end: item.timing.end,
-          })
-        )
-          done.add(item.key);
-    return {
-      name: habit.title as string,
-      perWeek,
-      doneThisWeek: squares.at(-1) === true ? Math.max(done.size, perWeek) : done.size,
-    };
-  });
+  const habits = ctx.me.goals.map(({ habit }) => ({
+    name: habit.title as string,
+    perWeek: weekTarget(habit.cadence),
+    doneThisWeek: ctx.habitDoneThisWeek[habit.id] ?? 0,
+  }));
 
   const { routine } = ctx.basics;
   const nowMinute = Math.floor((nowMs + zoneOffsetMs(nowMs, zone)) / 60_000) % 1440;
