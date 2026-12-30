@@ -16,12 +16,20 @@ export const AiProposalSchema = z.discriminatedUnion("kind", [
     title: Title(200),
     start: LocalWall,
     end: LocalWall,
-    area: AreaName.nullable(),
+    area: AreaName.nullable().default(null),
   }),
   z.object({ kind: z.literal("move_event"), event: z.string(), start: LocalWall, end: LocalWall }),
-  z.object({ kind: z.literal("skip_event"), event: z.string(), followUp: Title(200).nullable() }),
+  z.object({
+    kind: z.literal("skip_event"),
+    event: z.string(),
+    followUp: Title(200).nullable().default(null),
+  }),
   z.object({ kind: z.literal("schedule_task"), task: z.string(), start: LocalWall }),
-  z.object({ kind: z.literal("add_task"), title: Title(200), area: z.string().nullable() }),
+  z.object({
+    kind: z.literal("add_task"),
+    title: Title(200),
+    area: z.string().nullable().default(null),
+  }),
   z.object({
     kind: z.literal("start_habit"),
     title: Title(100),
@@ -31,10 +39,23 @@ export const AiProposalSchema = z.discriminatedUnion("kind", [
 ]);
 export type AiProposal = z.infer<typeof AiProposalSchema>;
 
-/** The AI's reply; each proposal is parsed on its own (checkProposals), so one bad one sinks none. */
+const MESSAGE_MAX = 2000;
+
+/** At most 2000 characters, cut at the last line end in reach (mid-line only for one long line). */
+function clip(message: string): string {
+  if (message.length <= MESSAGE_MAX) return message;
+  const end = message.slice(0, MESSAGE_MAX + 1).lastIndexOf("\n");
+  return message.slice(0, end > 0 ? end : MESSAGE_MAX);
+}
+
+/**
+ * The AI's reply. It forgives what models commonly get slightly wrong: a missing `asks` or
+ * `proposals`, or a long message. Each proposal is parsed on its own, and only the first 50 are
+ * checked (checkProposals), so one bad one sinks none.
+ */
 export const AiReplySchema = z.object({
-  message: z.string().trim().min(1).max(2000),
-  asks: z.boolean(),
-  proposals: z.array(z.unknown()).max(50),
+  message: z.string().trim().min(1).transform(clip),
+  asks: z.boolean().default(false),
+  proposals: z.array(z.unknown()).default([]),
 });
 export type AiReply = z.infer<typeof AiReplySchema>;

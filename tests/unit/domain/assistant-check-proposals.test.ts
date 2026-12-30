@@ -549,6 +549,31 @@ describe("checkProposals", () => {
     expect(out.actions).toHaveLength(1);
   });
 
+  it("a missing area or follow-up is null, not a dropped proposal", () => {
+    const { check } = setup([event("2027-01-16", "15:00", "16:00")]);
+    const out = check([
+      { kind: "add_event", title: "Study", start: "2027-01-16 10:00", end: "2027-01-16 11:00" },
+      { kind: "skip_event", event: "e1" },
+      { kind: "add_task", title: "Call Sam" },
+    ]);
+    expect(out.dropped).toBe(0);
+    expect(out.actions).toMatchObject([
+      { kind: "add_event", event: { lifeAreaId: null } },
+      { kind: "cancel_event", followUp: null },
+      { kind: "add_task", lifeAreaId: null },
+    ]);
+  });
+
+  it("only the first 50 proposals are checked; the rest are dropped", () => {
+    const { check } = setup();
+    const out = check([
+      ...Array(50).fill({ kind: "teleport" }),
+      add("2027-01-16 14:00", "2027-01-16 15:00"),
+      add("2027-01-16 16:00", "2027-01-16 17:00"),
+    ]);
+    expect(out).toEqual({ actions: [], misfits: [], dropped: 52 });
+  });
+
   it("the same event changed twice: the second is dropped", () => {
     const { check } = setup([event("2027-01-16", "15:00", "16:00")]);
     const out = check([
@@ -561,13 +586,30 @@ describe("checkProposals", () => {
 });
 
 describe("AiReplySchema", () => {
-  it("keeps proposals unparsed, up to 50", () => {
+  it("keeps proposals unparsed; an empty message fails", () => {
     const reply = { message: "Here's a plan.", asks: false, proposals: [{ kind: "x" }] };
     expect(AiReplySchema.parse(reply)).toEqual(reply);
-    expect(AiReplySchema.safeParse({ ...reply, proposals: Array(51).fill({}) }).success).toBe(
-      false,
-    );
     expect(AiReplySchema.safeParse({ ...reply, message: "" }).success).toBe(false);
+  });
+
+  it("a missing asks is false and missing proposals are none", () => {
+    expect(AiReplySchema.parse({ message: "Hi" })).toEqual({
+      message: "Hi",
+      asks: false,
+      proposals: [],
+    });
+  });
+
+  it("a message past 2000 characters is clipped at a line end, or at 2000 in one long line", () => {
+    const line = "x".repeat(999);
+    const lines = `${line}\n${line}\n${line}`; // the third line would end past 2000
+    expect(AiReplySchema.parse({ message: lines }).message).toBe(`${line}\n${line}`);
+    expect(AiReplySchema.parse({ message: "y".repeat(2500) }).message).toBe("y".repeat(2000));
+  });
+
+  it("more than 50 proposals are kept for checkProposals to count", () => {
+    const proposals = Array(60).fill({});
+    expect(AiReplySchema.parse({ message: "Hi", proposals }).proposals).toHaveLength(60);
   });
 });
 

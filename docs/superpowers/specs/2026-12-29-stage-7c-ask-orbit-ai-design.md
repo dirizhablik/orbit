@@ -139,6 +139,11 @@ One JSON object, validated with Zod at the adapter (whatever the provider):
   - `start_habit`: title, area name, times per week (1–14).
 - `asks`: true when the message is a question back to the user and there are no proposals.
 
+Orbit forgives the slips models commonly make rather than falling back to the rules: a missing `asks`
+is false, missing `proposals` are none, a message past 2000 characters is clipped (at a line end where
+one is in reach), only the first 50 proposals are checked (the rest count as dropped), and a missing
+nullable field (`area`, a follow-up) is null.
+
 The system prompt is fixed text and carries no user data. It tells the model: answer from the snapshot
 only; refer to events and tasks only by their ids; put new things inside free stretches; respect the
 routine (meals, sleep, no heavy work late); compare options when asked to choose and say why; ask one

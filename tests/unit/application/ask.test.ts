@@ -272,7 +272,7 @@ describe("ask: the AI first, behind the switch, then the rules", () => {
   it("an invalid reply is a failed call", async () => {
     for (const bad of [
       "just text",
-      { message: "Hi", asks: false },
+      { asks: false, proposals: [] },
       reply({ message: "" }),
       reply({ message: " \n\t " }),
       reply({ asks: "no" }),

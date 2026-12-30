@@ -36,6 +36,9 @@ type Candidate = {
 const overlaps = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
 const sameRange = (a: Range, b: Range) => a.start === b.start && a.end === b.end;
 
+/** The most proposals one reply has checked; the rest are dropped. */
+const MAX_PROPOSALS = 50;
+
 /**
  * Checks the AI's proposals (spec "How Orbit checks proposals") and turns the ones that fit into
  * actions for the existing tap, batch and Undo paths. A proposal that fails its schema, names an
@@ -205,10 +208,10 @@ export function checkProposals(
     }
   }
 
-  let dropped = 0;
+  let dropped = Math.max(0, proposals.length - MAX_PROPOSALS);
   const misfits: Array<Misfit & { at: number }> = [];
   const candidates: Array<Candidate & { at: number }> = [];
-  proposals.forEach((raw, at) => {
+  proposals.slice(0, MAX_PROPOSALS).forEach((raw, at) => {
     const parsed = AiProposalSchema.safeParse(raw);
     const result = parsed.success ? resolve(parsed.data) : null;
     if (result === null) dropped += 1;
