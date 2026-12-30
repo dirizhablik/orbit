@@ -41,15 +41,26 @@ const clockNow = () => canonicalInstant(Date.now());
 /** The server's limits: 20 messages, Orbit's each at most 2000 characters. */
 const HISTORY_MAX = 20;
 const ORBIT_TEXT_MAX = 2000;
+/** Stands in for a built-in answer, whose text can name People and when they were last seen. */
+const BUILT_IN_TURN = "(Orbit's built-in answer)";
 
-/** The answered turns, newest 20 messages; failed asks and empty answers are left out. */
+/**
+ * The answered turns, newest 20 messages; failed asks and empty answers are left out. Only the AI's
+ * own answers go back as text: they were made from what it was sent.
+ */
 function historyOf(thread: readonly Entry[]): Message[] {
   return thread
     .flatMap((e): Message[] =>
       e.state.kind === "answered"
         ? [
             { who: "you", text: e.question },
-            { who: "orbit", text: e.state.answer.lines.join("\n").slice(0, ORBIT_TEXT_MAX) },
+            {
+              who: "orbit",
+              text:
+                e.state.answer.intent === "ai"
+                  ? e.state.answer.lines.join("\n").slice(0, ORBIT_TEXT_MAX)
+                  : BUILT_IN_TURN,
+            },
           ]
         : [],
     )

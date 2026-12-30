@@ -102,7 +102,8 @@ Built fresh for every question, so changes applied a moment ago are in it.
 
 - **The conversation:** the user's turns and the AI's earlier messages (text only), the newest 10 turns.
   Each user turn is at most 500 characters (as now). Earlier proposals aren't resent as data; their text
-  is part of the AI's earlier message.
+  is part of the AI's earlier message. A built-in (rules) answer goes back only as the fixed text
+  "(Orbit's built-in answer)": its text can name People and when they were last seen.
 - **Now:** the local date, weekday, time and IANA zone, the clock style (12h/24h) and the week start.
 - **Window:** from the start of the current week (so "how's my week going" has this week's past days)
   through 14 days after today, in the user's zone. The window is stated in the snapshot.
