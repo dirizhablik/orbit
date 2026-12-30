@@ -8,7 +8,7 @@ import { useEditor, type AddProposal } from "@/components/editor/editor-provider
 import { itemQueueKey } from "@/components/editor/pending";
 import { whenText } from "@/components/tasks/format";
 import type { AskAnswer } from "@/modules/assistant/application";
-import type { AssistantAction, Mood, TaskBooking } from "@/modules/assistant/domain";
+import type { AssistantAction, Mood, NewEvent, TaskBooking } from "@/modules/assistant/domain";
 import { minuteOfDay } from "@/modules/events/domain";
 import {
   localDateAt,
@@ -25,6 +25,7 @@ const QUIET = `${BUTTON} border bg-card hover:bg-muted`;
 const MISFITS: Partial<Record<NonNullable<AskAnswer["intent"]>, string>> = {
   free_time: "Doesn't fit",
   plan_day: "Doesn't fit today",
+  ai: "Doesn't fit",
 };
 
 /** The suggestion chips: each asks its question. */
@@ -187,6 +188,8 @@ function rowOf(action: AssistantAction): { title: string; minutes: number | null
  * One answer (prototype `.a`): its lines, the free-time picker, its taps and what doesn't fit.
  * A tap goes through the editor with one Undo, and its button gives way to its result line.
  * Taps with a "why" are rows (ideas, tasks); the others share one row, and taking one takes the row.
+ * An AI answer's taps are all rows (cards): a card applies what it needs with it, and "Apply all"
+ * applies every card left.
  */
 export function AnswerView({
   answer,
@@ -220,8 +223,9 @@ export function AnswerView({
   const router = useRouter();
   const id = useId();
   const { actions, lines, misfits, picker, intent } = answer;
+  const ai = intent === "ai";
   const indexes = actions.map((_, i) => i);
-  const rows = indexes.filter((i) => actions[i]!.detail !== undefined);
+  const rows = indexes.filter((i) => ai || actions[i]!.detail !== undefined);
   const taskRows = rows.filter((i) => actions[i]!.kind === "schedule_task");
   const shared = indexes.filter((i) => !rows.includes(i));
   const takenShared = shared.find((i) => applied[i] !== undefined);
@@ -245,6 +249,11 @@ export function AnswerView({
         }
       : action;
 
+  // What a card needs and the cards themselves are never "open" (check-proposals.ts).
+  const tapAt = (j: number) => actions[j] as Tap;
+  const unapplied = (j: number) => applied[j] === undefined;
+  const needsOf = (j: number) => (actions[j]!.needs ?? []).filter(unapplied);
+
   function apply(i: number) {
     const action = unbooked(actions[i]!);
     if (action.kind === "open") {
@@ -253,49 +262,87 @@ export function AnswerView({
       return;
     }
     const text = resultOf(action, now, zone, timeFormat);
-    // Shown at once, like the editor's saves; "Add all" also takes the task rows not yet added.
+    // What it needs and isn't applied yet goes first, in the listed order, in the same batch.
+    const needed = needsOf(i);
+    const taps = [...needed.map(tapAt), action];
     const taken = [
-      i,
-      ...(action.kind === "schedule_tasks" ? taskRows.filter((j) => applied[j] === undefined) : []),
+      ...needed.map((j) => [j, resultOf(tapAt(j), now, zone, timeFormat)] as const),
+      [i, text] as const,
+      // "Add all" also takes the task rows not yet added.
+      ...(action.kind === "schedule_tasks" ? taskRows.filter(unapplied) : []).map(
+        (j) => [j, ""] as const,
+      ),
     ];
-    onApplied((prev) => ({
-      ...prev,
-      ...Object.fromEntries(taken.map((j) => [j, j === i ? text : ""])),
-    }));
-    void editor.batch(stepsOf(action), text, keysOf(action)).then((outcome) => {
+    write(taps, taken, text, i);
+  }
+
+  /** "Apply all": every card left, each after what it needs, as one batch. */
+  function applyAll(cards: number[]) {
+    const order: number[] = [];
+    for (const i of cards) {
+      for (const j of [...needsOf(i), i]) if (!order.includes(j)) order.push(j);
+    }
+    const taken = order.map((j) => [j, resultOf(tapAt(j), now, zone, timeFormat)] as const);
+    write(order.map(tapAt), taken, `Applied ${order.length} changes`, order.at(-1)!);
+  }
+
+  /** One batch with one Undo; `taken` are the result lines by index, shown at once. */
+  function write(taps: Tap[], taken: (readonly [number, string])[], text: string, last: number) {
+    // Shown at once, like the editor's saves.
+    onApplied((prev) => ({ ...prev, ...Object.fromEntries(taken) }));
+    const steps = taps.flatMap(stepsOf);
+    const keys = [...new Set(taps.flatMap(keysOf))];
+    void editor.batch(steps, text, keys).then((outcome) => {
       if (outcome === "saved") return;
-      // Failed: the buttons come back. Partly saved: sending it again would repeat what stayed.
+      // Failed: the buttons come back. Partly saved: sending any of it again would repeat what
+      // stayed, so they stay taken and one says so.
       onApplied((prev) => {
         const next = { ...prev };
-        for (const j of taken) delete next[j];
-        if (outcome === "partial") next[i] = PARTIAL;
+        for (const [j] of taken) {
+          if (outcome === "partial") next[j] = j === last ? PARTIAL : "";
+          else delete next[j];
+        }
         return next;
       });
     });
   }
 
   const previews = useMemo(() => {
-    if (!preview || intent !== "plan_day") return [];
+    if (!preview) return [];
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
         .map((t) => t.taskId),
     );
+    // A task is booked by "Add all" and by its own row: one ghost, keyed by the task.
     const shown = new Map<string, AddProposal>();
-    for (const t of actions.flatMap(bookingsOf)) {
-      if (booked.has(t.taskId) || shown.has(t.taskId)) continue;
-      const date = localDateAt(Date.parse(t.start), zone) as LocalDate;
-      shown.set(t.taskId, {
-        date,
-        start: minuteOfDay(t.start, date, zone),
-        end: minuteOfDay(t.end, date, zone),
-        title: t.title,
-        lifeAreaId: t.lifeAreaId,
-        overlaps: false,
-      });
-    }
+    actions.forEach((a, i) => {
+      if (applied[i] !== undefined) return;
+      const blocks: (NewEvent & { key: string })[] =
+        a.kind === "add_event"
+          ? [{ ...a.event, key: `${i}` }]
+          : a.kind === "add_events"
+            ? a.events.map((e, n) => ({ ...e, key: `${i}:${n}` }))
+            : a.kind === "edit_event"
+              ? [{ title: a.label, start: a.start, end: a.end, lifeAreaId: null, key: `${i}` }]
+              : bookingsOf(a)
+                  .filter((t) => !booked.has(t.taskId))
+                  .map((t) => ({ ...t, key: `task:${t.taskId}` }));
+      for (const b of blocks) {
+        if (shown.has(b.key)) continue;
+        const date = localDateAt(Date.parse(b.start), zone) as LocalDate;
+        shown.set(b.key, {
+          date,
+          start: minuteOfDay(b.start, date, zone),
+          end: minuteOfDay(b.end, date, zone),
+          title: b.title,
+          lifeAreaId: b.lifeAreaId,
+          overlaps: false,
+        });
+      }
+    });
     return [...shown.values()];
-  }, [preview, intent, actions, applied, zone]);
+  }, [preview, actions, applied, zone]);
   useEffect(() => {
     if (previews.length === 0) return;
     showPreviews(previews);
@@ -303,14 +350,21 @@ export function AnswerView({
   }, [previews, showPreviews]);
 
   const [lead, ...facts] = lines;
+  const cardsLeft = ai ? rows.filter(unapplied) : [];
   const sharedShown = shared.filter((i) => {
     const action = unbooked(actions[i]!);
     return action.kind !== "schedule_tasks" || action.tasks.length > 0;
   });
   return (
     <div className="grid gap-3 leading-[1.55]">
-      {lead && <p className="m-0">{lead}</p>}
-      {facts.length > 0 && (
+      {ai &&
+        lines.map((line, n) => (
+          <p key={n} className="m-0">
+            {line}
+          </p>
+        ))}
+      {!ai && lead && <p className="m-0">{lead}</p>}
+      {!ai && facts.length > 0 && (
         <ul className="m-0 grid gap-1 pl-[18px] text-sm text-muted-foreground">
           {facts.map((fact, n) => (
             <li key={n}>{fact}</li>
@@ -349,7 +403,11 @@ export function AnswerView({
         <ul className="m-0 list-none p-0 text-sm">
           {rows.map((i) => {
             const action = actions[i]!;
-            const { title, minutes } = rowOf(action);
+            const { title, minutes } = ai ? { title: action.label, minutes: null } : rowOf(action);
+            const needed = needsOf(i);
+            const sub = ai
+              ? needed.length > 0 && `Also: ${needed.map((j) => actions[j]!.label).join(", ")}`
+              : action.detail;
             const titleId = `${id}-${i}`;
             return (
               <li
@@ -366,13 +424,15 @@ export function AnswerView({
                       {formatDuration(minutes)}
                     </span>
                   )}
-                  <small className="mt-0.5 block text-[13px] leading-[1.45] text-muted-foreground">
-                    {action.detail}
-                  </small>
+                  {sub && (
+                    <small className="mt-0.5 block text-[13px] leading-[1.45] text-muted-foreground">
+                      {sub}
+                    </small>
+                  )}
                 </span>
                 {applied[i] === undefined ? (
                   <button type="button" onClick={() => apply(i)} className={QUIET}>
-                    {action.label}
+                    {ai ? "Apply" : action.label}
                   </button>
                 ) : (
                   applied[i] && (
@@ -385,6 +445,13 @@ export function AnswerView({
             );
           })}
         </ul>
+      )}
+      {cardsLeft.length >= 2 && (
+        <div>
+          <button type="button" onClick={() => applyAll(cardsLeft)} className={PRIMARY}>
+            Apply all
+          </button>
+        </div>
       )}
       {misfits.length > 0 && (
         <div className="grid gap-1">

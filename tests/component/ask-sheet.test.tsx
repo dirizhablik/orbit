@@ -134,6 +134,51 @@ const shouldI = answer({
     },
   ],
 });
+/** An AI answer: Study fits only once the party moves out, so its tap moves the party too. */
+const STUDY = { start: at("2026-12-09", 18 * 60), end: at("2026-12-09", 19 * 60) };
+const MOVED = { start: at("2026-12-09", 20 * 60), end: at("2026-12-09", 21 * 60) };
+const aiAnswer = answer({
+  intent: "ai",
+  lines: ["Move the party later, then study.", "Say <b>hi</b> to Sam."],
+  actions: [
+    {
+      label: "Add Study, Today 6pm–7pm",
+      kind: "add_event",
+      event: { title: "Study", ...STUDY, lifeAreaId: null },
+      needs: [1],
+    },
+    {
+      label: "Move Jordan's party to Today 8pm–9pm",
+      kind: "edit_event",
+      target: { kind: "event", id: PARTY },
+      itemKey: `event:${PARTY}`,
+      ...MOVED,
+    },
+    { label: "Add task Call Sam", kind: "add_task", title: "Call Sam", lifeAreaId: null },
+  ],
+  misfits: [{ title: "Add Nap, Today 3pm–4pm", why: "overlaps Meeting" }],
+});
+const MOVE_STEP = {
+  op: "update",
+  input: {
+    target: { kind: "event", id: PARTY },
+    patch: { timing: { kind: "timed", ...MOVED } },
+  },
+};
+const STUDY_STEP = {
+  op: "create",
+  input: {
+    title: "Study",
+    timing: { kind: "timed", ...STUDY },
+    lifeAreaId: null,
+    location: null,
+    meetingLink: null,
+    notes: null,
+    busy: true,
+  },
+};
+const card = (name: RegExp) => within(sheet()).getByRole("listitem", { name });
+const findCard = (name: RegExp) => within(sheet()).findByRole("listitem", { name });
 const UNDO = { kind: "batch", steps: [{ event: { kind: "delete", eventId: PARTY } }] };
 /** The party as the calendar shows it, for an edit made on the calendar after a tap. */
 const PARTY_ITEM = {
@@ -440,7 +485,7 @@ describe("Ask Orbit sheet", () => {
     expect(ghosts()).toEqual([]);
   });
 
-  it("previews only the newest answer, and only a day plan", async () => {
+  it("previews only the newest answer", async () => {
     server.askAction.mockResolvedValueOnce({ ok: true, answer: planDay });
     setup();
     await openAndAsk("Plan my day");
@@ -448,7 +493,7 @@ describe("Ask Orbit sheet", () => {
     server.askAction.mockResolvedValueOnce({ ok: true, answer: freeTime("any") });
     await userEvent.type(input(), "free time?{Enter}");
     await within(sheet()).findByRole("group", { name: "Time" });
-    expect(ghosts()).toEqual([]);
+    expect(ghosts()).toEqual(["Gym2pm to 4pm"]);
     await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
     expect(ghosts()).toEqual([]);
   });
@@ -676,6 +721,79 @@ describe("Ask Orbit sheet", () => {
       picker: { slotStart: null, mood: "any" },
     });
     expect(await within(sheet()).findByRole("group", { name: "Time" })).toBeVisible();
+  });
+
+  it("an AI answer's message renders as text", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    expect(await within(sheet()).findByText("Say <b>hi</b> to Sam.")).toBeVisible();
+    expect(within(sheet()).getByText("Move the party later, then study.")).toBeVisible();
+    expect(within(sheet()).getByRole("heading", { name: "Doesn't fit" })).toBeVisible();
+    expect(
+      within(card(/^Add Study/)).getByText("Also: Move Jordan's party to Today 8pm–9pm"),
+    ).toBeVisible();
+  });
+
+  it("a card that needs another applies both in one batch", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(
+      within(await findCard(/^Add Study/)).getByRole("button", { name: "Apply" }),
+    );
+    expect(actions.batch).toHaveBeenCalledTimes(1);
+    expect(actions.batch).toHaveBeenCalledWith({ steps: [MOVE_STEP, STUDY_STEP] });
+    expect(within(card(/^Add Study/)).getByText("Added Study, Today 6pm")).toBeVisible();
+    expect(within(card(/^Move/)).getByText("Now from 8pm to 9pm")).toBeVisible();
+    expect(within(card(/^Move/)).queryByRole("button", { name: "Apply" })).toBeNull();
+    // One card is left, so there is nothing to apply all of.
+    expect(within(sheet()).queryByRole("button", { name: "Apply all" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledTimes(1));
+  });
+
+  it("once its need is applied, the card applies alone", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(within(await findCard(/^Move/)).getByRole("button", { name: "Apply" }));
+    expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP] });
+    expect(within(card(/^Add Study/)).queryByText(/^Also:/)).toBeNull();
+    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: "Apply" }));
+    expect(actions.batch).toHaveBeenLastCalledWith({ steps: [STUDY_STEP] });
+    expect(actions.batch).toHaveBeenCalledTimes(2);
+  });
+
+  it("Apply all applies every unapplied card once", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Apply all" }));
+    expect(actions.batch).toHaveBeenCalledTimes(1);
+    expect(actions.batch).toHaveBeenCalledWith({
+      steps: [
+        MOVE_STEP,
+        STUDY_STEP,
+        { op: "addTask", input: { text: "Call Sam", lifeAreaId: null } },
+      ],
+    });
+    expect(within(sheet()).queryByRole("button", { name: /^Apply/ })).toBeNull();
+    expect(within(sheet()).getByText("Added to Inbox: Call Sam")).toBeVisible();
+  });
+
+  it("moves and adds of the newest AI answer show as ghosts; applied ones don't", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    await waitFor(() =>
+      expect(ghosts()).toEqual([
+        "Study6pm to 7pm",
+        "Move Jordan's party to Today 8pm–9pm8pm to 9pm",
+      ]),
+    );
+    await userEvent.click(within(card(/^Move/)).getByRole("button", { name: "Apply" }));
+    expect(ghosts()).toEqual(["Study6pm to 7pm"]);
   });
 
   it("the fallback note shows with a rules answer", async () => {
