@@ -308,16 +308,20 @@ export function AnswerView({
   }
 
   const previews = useMemo(() => {
-    if (!preview) return [];
+    // Free-time ideas are alternatives in one slot, not a plan: stacked ghosts would be noise.
+    if (!preview || intent === "free_time") return [];
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
         .map((t) => t.taskId),
     );
+    // Taking one choice of the shared row takes the others (a skip leaves no event to move).
+    const inShared = (j: number) => intent !== "ai" && actions[j]!.detail === undefined;
+    const sharedTaken = actions.some((_, j) => inShared(j) && applied[j] !== undefined);
     // A task is booked by "Add all" and by its own row: one ghost, keyed by the task.
     const shown = new Map<string, AddProposal>();
     actions.forEach((a, i) => {
-      if (applied[i] !== undefined) return;
+      if (applied[i] !== undefined || (sharedTaken && inShared(i))) return;
       const blocks: (NewEvent & { key: string })[] =
         a.kind === "add_event"
           ? [{ ...a.event, key: `${i}` }]
@@ -342,7 +346,7 @@ export function AnswerView({
       }
     });
     return [...shown.values()];
-  }, [preview, actions, applied, zone]);
+  }, [preview, intent, actions, applied, zone]);
   useEffect(() => {
     if (previews.length === 0) return;
     showPreviews(previews);

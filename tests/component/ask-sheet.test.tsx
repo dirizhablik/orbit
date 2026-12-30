@@ -493,8 +493,35 @@ describe("Ask Orbit sheet", () => {
     server.askAction.mockResolvedValueOnce({ ok: true, answer: freeTime("any") });
     await userEvent.type(input(), "free time?{Enter}");
     await within(sheet()).findByRole("group", { name: "Time" });
-    expect(ghosts()).toEqual(["Gym2pm to 4pm"]);
+    expect(ghosts()).toEqual([]);
     await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    expect(ghosts()).toEqual([]);
+  });
+
+  it("a free-time answer puts no ghosts on the calendar", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: freeTime("any") });
+    setup();
+    await openAndAsk("What should I do with my free time?");
+    await within(sheet()).findByRole("group", { name: "Time" });
+    await act(async () => {});
+    expect(ghosts()).toEqual([]);
+  });
+
+  it("taking one choice of a should-I answer takes the other's ghost away", async () => {
+    const goLate = {
+      ...shouldI.actions[0]!,
+      label: "Go from 8pm to 9pm",
+      start: at("2026-12-09", 20 * 60),
+      end: at("2026-12-09", 21 * 60),
+    } as AskAnswer["actions"][number];
+    server.askAction.mockResolvedValue({
+      ok: true,
+      answer: { ...shouldI, actions: [goLate, shouldI.actions[1]!] },
+    });
+    setup();
+    await openAndAsk("Can I go to the party tonight?");
+    await waitFor(() => expect(ghosts()).toEqual(["Go from 8pm to 9pm8pm to 9pm"]));
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Skip it" }));
     expect(ghosts()).toEqual([]);
   });
 
