@@ -308,8 +308,23 @@ export function checkProposals(
 
   const kept = accepted.filter((c) => !capped.has(c));
   const index = new Map<Candidate, number>(kept.map((c, i) => [c, i]));
+  /** Everything `c` needs, directly or through what it needs, dependencies first. */
+  const allNeeds = (c: (typeof kept)[number]) => {
+    const order: typeof kept = [];
+    const seen = new Set([c]); // a swap needs each other: stop at what's seen
+    const visit = (x: (typeof kept)[number]) => {
+      for (const o of needs.get(x)!) {
+        if (seen.has(o)) continue;
+        seen.add(o);
+        visit(o);
+        order.push(o);
+      }
+    };
+    visit(c);
+    return order;
+  };
   const actions = kept.map((c): AssistantAction => {
-    const n = needs.get(c)!.map((o) => index.get(o)!);
+    const n = allNeeds(c).map((o) => index.get(o)!);
     return n.length > 0 ? { ...c.action, needs: n } : c.action;
   });
   const all = [

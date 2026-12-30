@@ -43,7 +43,10 @@ export type TaskBooking = {
 export type AssistantAction = {
   label: string;
   detail?: string;
-  /** Indexes of other actions in the same answer this one must be applied with (check-proposals.ts). */
+  /**
+   * Indexes of the other actions in the same answer that this one must be applied with, directly or
+   * through them, in the order they apply (dependencies first), before this one (check-proposals.ts).
+   */
   needs?: number[];
 } & (
   | { kind: "add_event"; event: NewEvent }

@@ -405,6 +405,31 @@ describe("checkProposals", () => {
     expect(later.actions.map((a) => a.needs)).toEqual([[1], undefined]);
   });
 
+  it("needs include what a need needs, dependencies first", () => {
+    const yoga = event("2027-01-16", "10:00", "11:00", { title: "Yoga" });
+    const gym = event("2027-01-16", "15:00", "16:00", { title: "Gym" });
+    const { check } = setup([yoga, gym]);
+    const out = check([
+      add("2027-01-16 15:00", "2027-01-16 16:00"),
+      { kind: "move_event", event: "e2", start: "2027-01-16 10:00", end: "2027-01-16 11:00" },
+      { kind: "move_event", event: "e1", start: "2027-01-16 20:00", end: "2027-01-16 21:00" },
+    ]);
+    expect(out.misfits).toEqual([]);
+    // Study sits on Gym's old time, Gym on Yoga's: Yoga moves first, then Gym, then Study.
+    expect(out.actions.map((a) => a.needs)).toEqual([[2, 1], [2], undefined]);
+  });
+
+  it("a swap needs each other without looping", () => {
+    const yoga = event("2027-01-16", "10:00", "11:00", { title: "Yoga" });
+    const gym = event("2027-01-16", "15:00", "16:00", { title: "Gym" });
+    const { check } = setup([yoga, gym]);
+    const out = check([
+      { kind: "move_event", event: "e1", start: "2027-01-16 15:00", end: "2027-01-16 16:00" },
+      { kind: "move_event", event: "e2", start: "2027-01-16 10:00", end: "2027-01-16 11:00" },
+    ]);
+    expect(out.actions.map((a) => a.needs)).toEqual([[1], [0]]);
+  });
+
   it("a block on a skipped event's time needs the skip", () => {
     const { check } = setup([event("2027-01-16", "15:00", "16:00", { title: "Gym" })]);
     const out = check([
