@@ -306,7 +306,7 @@ describe("checkProposals", () => {
     ]);
   });
 
-  it("skipping an imported event is a misfit; an Orbit event becomes cancel_event with the follow-up", () => {
+  it("skipping an imported event deletes Orbit's copy, like an Orbit event; the follow-up rides along", () => {
     const yoga = event("2027-01-16", "10:00", "11:00", {
       title: "Yoga",
       origin: { provider: "google", calendarName: "Personal" },
@@ -325,11 +325,22 @@ describe("checkProposals", () => {
       { kind: "skip_event", event: "e2", followUp: null },
       { kind: "skip_event", event: "e3", followUp: "Text Sam" },
     ]);
-    expect(out.misfits).toEqual([
-      { title: "Skip Yoga", why: "Yoga is from Google Calendar, so skip it there" },
-      { title: "Skip Essay due", why: "Essay due is from Canvas, so skip it there" },
-    ]);
+    expect(out.misfits).toEqual([]);
     expect(out.actions).toEqual([
+      {
+        label: "Skip Yoga",
+        kind: "cancel_event",
+        target: yoga.ref,
+        itemKey: yoga.key,
+        followUp: null,
+      },
+      {
+        label: "Skip Essay due",
+        kind: "cancel_event",
+        target: essay.ref,
+        itemKey: essay.key,
+        followUp: null,
+      },
       {
         label: "Skip Party",
         kind: "cancel_event",

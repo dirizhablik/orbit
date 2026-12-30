@@ -17,7 +17,6 @@ import { freeStretches } from "./free-time";
 
 const MINUTE_MS = 60_000;
 const TOO_MANY = "Too many changes for one tap; ask again for the rest";
-const PROVIDER = { google: "Google Calendar", canvas: "Canvas" } as const;
 
 /** Epoch ms, half-open `[start, end)`. */
 type Range = { start: number; end: number };
@@ -134,11 +133,6 @@ export function checkProposals(
         const item = eventOf(p.event);
         if (!item?.ref) return null;
         const label = `Skip ${item.title}`;
-        // An imported event is left alone: its calendar owns it.
-        if (item.origin !== null) {
-          const from = PROVIDER[item.origin.provider];
-          return { title: label, why: `${item.title} is from ${from}, so skip it there` };
-        }
         const t = item.timing;
         const ends =
           t.kind === "timed"
