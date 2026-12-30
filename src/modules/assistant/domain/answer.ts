@@ -112,6 +112,11 @@ export type AssistantContext = {
   /** The user's people (whose names make an idea social). */
   people: Person[];
   habits: Habit[];
+  /**
+   * The local days from the start of this week through today + `WINDOW_DAYS_AHEAD`, past days
+   * included: what the AI snapshot reads (ask-snapshot.ts).
+   */
+  windowDays: CalendarDay[];
   /** Every area, archived ones included. */
   areas: LifeArea[];
   /** This week from Me (meSummary): the lead, hours per area and habit goals. */

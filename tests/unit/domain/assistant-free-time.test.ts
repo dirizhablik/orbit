@@ -95,6 +95,7 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   habits: [],
   areas: [],
   me: { lead: "Nothing on your calendar this week yet.", bars: [], goals: [] },
+  windowDays: [],
   activityAreaId: null,
   ...over,
 });

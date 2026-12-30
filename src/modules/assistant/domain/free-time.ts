@@ -8,6 +8,7 @@ import {
   formatDuration,
   localDateAt,
   type Instant,
+  type InstantRange,
   type LifeAreaId,
   type LocalDate,
   type TaskId,
@@ -35,10 +36,14 @@ const plus = (at: Instant, minutes: number) =>
   canonicalInstant(Date.parse(at) + minutes * MINUTE_MS);
 
 /**
- * Free stretches of 45 minutes or more over the next 7 local days, outside the routine's off
- * hours (so each day starts at the usual wake), never before now (rounded up to 15 minutes).
+ * Free stretches of `minMinutes` or more over the next `days` local days, outside the routine's
+ * off hours (so each day starts at the usual wake), never before now (rounded up to 15 minutes).
+ * `busy` defaults to the context's.
  */
-function freeSlots(ctx: AssistantContext): FreeSlot[] {
+export function freeStretches(
+  ctx: AssistantContext,
+  opts: { days: number; minMinutes: number; busy?: InstantRange[] },
+): FreeSlot[] {
   const step = 15 * MINUTE_MS;
   const nowMs = Math.ceil(Date.parse(ctx.now) / step) * step;
   const today = localDateAt(Date.parse(ctx.now), ctx.zone) as LocalDate;
@@ -52,7 +57,7 @@ function freeSlots(ctx: AssistantContext): FreeSlot[] {
   }
   // Awake stretches as instants; one running past midnight (a night shift) stays one stretch.
   const awake: Array<[number, number]> = [];
-  for (let i = 0; i < DAYS_AHEAD; i++) {
+  for (let i = 0; i < opts.days; i++) {
     const date = addDays(today, i);
     for (const [a, b] of awakeMinutes) {
       const from = Date.parse(wallTimeToInstant(date, a, ctx.zone));
@@ -62,12 +67,12 @@ function freeSlots(ctx: AssistantContext): FreeSlot[] {
       else awake.push([from, to]);
     }
   }
-  const busy = ctx.busy
+  const busy = (opts.busy ?? ctx.busy)
     .map((r) => ({ start: Date.parse(r.start), end: Date.parse(r.end) }))
     .sort((a, b) => a.start - b.start);
   const out: FreeSlot[] = [];
   const push = (from: number, to: number) => {
-    if (to - from >= MIN_FREE_MINUTES * MINUTE_MS) {
+    if (to - from >= opts.minMinutes * MINUTE_MS) {
       out.push({ start: canonicalInstant(from), end: canonicalInstant(to) });
     }
   };
@@ -83,6 +88,10 @@ function freeSlots(ctx: AssistantContext): FreeSlot[] {
   }
   return out;
 }
+
+/** Free stretches of 45 minutes or more over the next 7 local days. */
+const freeSlots = (ctx: AssistantContext) =>
+  freeStretches(ctx, { days: DAYS_AHEAD, minMinutes: MIN_FREE_MINUTES });
 
 /** The asked time's stretch from that time, else the next one after it; the first without one. */
 function chooseSlot(slots: FreeSlot[], request: AssistantRequest, ctx: AssistantContext) {

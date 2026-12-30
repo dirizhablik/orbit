@@ -6,7 +6,13 @@ import {
   type BasicsRepository,
 } from "@/modules/basics/application";
 import { basicsBusy } from "@/modules/basics/domain";
-import { addDays, areaIdsOf, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import {
+  addDays,
+  areaIdsOf,
+  minuteOfDay,
+  weekStartOf,
+  type CalendarDay,
+} from "@/modules/events/domain";
 import { loadHistory, type HistoryDeps } from "@/modules/insights/application";
 import { meSummary, nameMatches, slippingRows } from "@/modules/insights/domain";
 import { calendarDays } from "@/modules/integrations/application/views";
@@ -31,6 +37,7 @@ import {
   readQuestion,
   shouldI,
   UPCOMING_DAYS,
+  WINDOW_DAYS_AHEAD,
   weekRecap,
   whenIsAllowed,
   type AssistantAnswer,
@@ -297,6 +304,8 @@ export async function assistantContext(
   ];
   const ahead = days.filter((day) => day.date >= today);
   const me = meSummary(h);
+  const windowFrom = weekStartOf(today, profile.preferences.weekStartsOn);
+  const windowTo = addDays(today, WINDOW_DAYS_AHEAD);
   return {
     now,
     zone,
@@ -312,6 +321,7 @@ export async function assistantContext(
     habits: h.habits,
     areas: h.areas,
     me: { lead: me.lead, bars: me.bars, goals: me.goals },
+    windowDays: days.filter((day) => day.date >= windowFrom && day.date <= windowTo),
     activityAreaId: null,
   };
 }
