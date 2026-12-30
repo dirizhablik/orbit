@@ -2,7 +2,7 @@ process.env.TZ = "Asia/Tokyo"; // the laptop's zone differs from the profile's
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AskAnswer } from "@/modules/assistant/application";
 import { wallTimeToInstant, type CalendarItem } from "@/modules/events/domain";
 import type { EventId, LifeAreaId, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
@@ -680,6 +680,22 @@ describe("Ask Orbit sheet", () => {
         },
       ],
     });
+  });
+
+  it("a second question doesn't crash where scrollIntoView returns a promise (Chrome)", async () => {
+    // jsdom has no scrollIntoView; Chrome's returns a promise, which an effect mustn't return.
+    Element.prototype.scrollIntoView = () => Promise.resolve() as unknown as void;
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    await within(sheet()).findByText("Next: Presentation, Sun 9am.");
+    await userEvent.type(input(), "What about Sunday?{Enter}");
+    await waitFor(() =>
+      expect(within(sheet()).getAllByText("Next: Presentation, Sun 9am.")).toHaveLength(2),
+    );
   });
 
   it("history keeps only the newest 20 messages, each answer clipped to 2000 characters", async () => {

@@ -105,7 +105,10 @@ export function AskProvider({
   const end = useRef<HTMLDivElement>(null);
   const chipsAsked = useRef(false);
 
-  useEffect(() => end.current?.scrollIntoView?.({ block: "end" }), [thread.length]);
+  // Braced: Chrome's scrollIntoView returns a promise, and React would call it as the cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [thread.length]);
 
   function update(id: number, version: number, state: Entry["state"]) {
     setThread((all) =>
