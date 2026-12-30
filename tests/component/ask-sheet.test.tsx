@@ -45,6 +45,8 @@ const answer = (over: Partial<AskAnswer>): AskAnswer => ({
   actions: [],
   misfits: [],
   picker: null,
+  note: null,
+  asks: false,
   ...over,
 });
 const SLOT_A = { start: at("2026-12-09", 14 * 60), end: at("2026-12-09", 16 * 60) };

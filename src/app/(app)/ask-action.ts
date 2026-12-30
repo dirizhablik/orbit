@@ -52,7 +52,7 @@ export async function askAction(
         onError: (code) => logger().warn("assistant.ai_failed", { userId, code }),
       });
     const d = await deps();
-    const answer = await ask(
+    const { answer } = await ask(
       actor,
       input,
       { ...d, model, context: () => loadAssistantContext(now) },
