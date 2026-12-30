@@ -242,7 +242,7 @@ describe("event edit repository", () => {
     expect(await rawRow(id)).toEqual(before);
   });
 
-  it("a failed extras write rejects the save and leaves valid areas", async () => {
+  it("an editor save whose extras fail changes nothing on the row", async () => {
     const [a, b] = [await newUser("a"), await newUser("b")];
     const [main, other, x] = [
       await newArea(a, "Main"),
@@ -251,18 +251,37 @@ describe("event edit repository", () => {
     ];
     const theirs = await newArea(b);
     const id = await insertOneOff(a, { lifeAreaId: main, alsoLifeAreaIds: [x] });
+    const before = await rawRow(id);
 
     await expect(
       repo(a).update(owner(a), id, {
+        title: "Renamed",
         lifeAreaId: x,
         alsoLifeAreaIds: [other, theirs],
         areaSetByUser: true,
       }),
     ).rejects.toBeInstanceOf(DomainError);
-    const row = (await repo(a).get(id))!;
-    expect(row.lifeAreaId).toBe(x);
-    expect(row.alsoLifeAreaIds).not.toContain(x);
-    expect(row.alsoLifeAreaIds).not.toContain(theirs);
+    expect(await rawRow(id)).toEqual(before);
+    expect((await repo(a).get(id))!.alsoLifeAreaIds).toEqual([x]);
+  });
+
+  it("a new event with extras is created whole or not at all", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const [main, x] = [await newArea(a, "Main"), await newArea(a, "X")];
+    const theirs = await newArea(b);
+    const r = repo(a);
+
+    const bad = r.newId();
+    await expect(
+      r.insert(owner(a), oneOff(bad, { lifeAreaId: main, alsoLifeAreaIds: [x, theirs] })),
+    ).rejects.toBeInstanceOf(DomainError);
+    expect(await rawRow(bad)).toBeNull();
+
+    const good = await insertOneOff(a, { lifeAreaId: main, alsoLifeAreaIds: [x] });
+    const row = (await r.get(good))!;
+    expect(row.alsoLifeAreaIds).toEqual([x]);
+    // A new event is unedited: the stamps stay equal.
+    expect(row.updatedAt).toBe(row.createdAt);
   });
 
   it("a deleted Canvas copy keeps its imports row; restore brings it back, linked and edited", async () => {

@@ -816,6 +816,10 @@ describe("event and import repositories", () => {
     const stamps = async (user: TestUser, id: string) =>
       (await user.client.from("events").select("created_at, updated_at").eq("id", id).single())
         .data!;
+    const extrasOf = async (id: string) =>
+      (await admin.from("event_extra_areas").select("life_area_id").eq("event_id", id))
+        .data!.map((r) => r.life_area_id)
+        .sort();
 
     it("setAreas on an unedited imported event leaves updated_at = created_at, so a replace still works", async () => {
       const a = await newUser("a");
@@ -868,7 +872,7 @@ describe("event and import repositories", () => {
       expect(t.updated_at).toBe(t.created_at);
     });
 
-    it("setAreas on the admin client (the daily backfill) writes extras, never over an area the user set", async () => {
+    it("guess writes never touch a user-sorted event's extras", async () => {
       const a = await newUser("a");
       const [main, x1, x2] = await Promise.all(["Main", "X1", "X2"].map((n) => areaOf(a, n)));
       const [auto, mine] = [await importedUnedited(a), await importedUnedited(a)];
@@ -877,7 +881,12 @@ describe("event and import repositories", () => {
         .update({ life_area_id: x1, area_set_by_user: true })
         .eq("id", mine.id);
       expect(mineBefore.error).toBeNull();
+      const mineExtra = await a.client
+        .from("event_extra_areas")
+        .insert({ owner_id: a.id, event_id: mine.id, life_area_id: x2! });
+      expect(mineExtra.error).toBeNull();
       const { SupabaseEventRepository } = await import("@/infrastructure/db/event-repository");
+      // The admin client: the daily backfill.
       await new SupabaseEventRepository(admin).setAreas(
         a.id as never,
         [auto, mine].map((ev) => ({
@@ -887,14 +896,63 @@ describe("event and import repositories", () => {
           guess: "unsure" as const,
         })),
       );
-      const extras = async (id: string) =>
-        (await admin.from("event_extra_areas").select("life_area_id").eq("event_id", id))
-          .data!.map((r) => r.life_area_id)
-          .sort();
-      expect(await extras(auto.id)).toEqual([x1, x2].sort());
-      expect(await extras(mine.id)).toEqual([]);
+      expect(await extrasOf(auto.id)).toEqual([x1, x2].sort());
+      expect(await extrasOf(mine.id)).toEqual([x2]);
       const t = await stamps(a, auto.id);
       expect(t.updated_at).toBe(t.created_at);
+    });
+
+    it("a guess write that fails leaves the event's main area, guess and extras as they were", async () => {
+      const a = await newUser("a");
+      const [m1, m2, x1] = await Promise.all(["M1", "M2", "X1"].map((n) => areaOf(a, n)));
+      const ev = await importedUnedited(a);
+      const set = await a.client
+        .from("events")
+        .update({ life_area_id: m1, area_guess: "unsure" })
+        .eq("id", ev.id);
+      expect(set.error).toBeNull();
+      const extra = await a.client
+        .from("event_extra_areas")
+        .insert({ owner_id: a.id, event_id: ev.id, life_area_id: x1! });
+      expect(extra.error).toBeNull();
+      const { SupabaseEventRepository } = await import("@/infrastructure/db/event-repository");
+      // An extra id that isn't one of the owner's areas: the foreign key refuses it mid-write.
+      await expect(
+        new SupabaseEventRepository(admin).setAreas(a.id as never, [
+          {
+            id: ev.id as never,
+            lifeAreaId: m2 as never,
+            alsoLifeAreaIds: [randomUUID()] as never,
+            guess: "confident",
+          },
+        ]),
+      ).rejects.toMatchObject({ code: "storage_failed" });
+      const row = await admin
+        .from("events")
+        .select("life_area_id, area_guess")
+        .eq("id", ev.id)
+        .single();
+      expect(row.data).toEqual({ life_area_id: m1, area_guess: "unsure" });
+      expect(await extrasOf(ev.id)).toEqual([x1]);
+    });
+
+    it("set_guessed_areas refuses another owner, and an anonymous caller", async () => {
+      const [a, b] = [await newUser("a"), await newUser("b")];
+      const main = await areaOf(a, "Main");
+      const ev = await importedUnedited(a);
+      const args = {
+        p_owner: a.id,
+        p_updates: [
+          { ids: [ev.id], life_area_id: main, extra_area_ids: [], area_guess: "confident" },
+        ],
+      } as never;
+      const asB = await b.client.rpc("set_guessed_areas" as never, args);
+      expect(asB.error?.code).toBe("42501");
+      // anon has no execute grant, so Postgres stops it before the function's own 28000 check.
+      const asAnon = await anonClient().rpc("set_guessed_areas" as never, args);
+      expect(["42501", "28000"]).toContain(asAnon.error?.code);
+      const row = await admin.from("events").select("life_area_id").eq("id", ev.id).single();
+      expect(row.data!.life_area_id).toBeNull();
     });
 
     it("setAreas never overwrites an area the user set", async () => {

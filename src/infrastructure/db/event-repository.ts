@@ -4,7 +4,7 @@ import type {
   OwnedEvent,
   StoredFields,
 } from "@/modules/events/application/ports";
-import { extrasFor, type RestorableEvent } from "@/modules/events/domain/edit";
+import type { RestorableEvent } from "@/modules/events/domain/edit";
 import type { SeriesWrite } from "@/modules/events/domain/series-edit";
 import type { EventOrigin, NewEvent, StoredEvent } from "@/modules/events/domain/stored-event";
 import type { AreaUpdate, GuessEventRepository } from "@/modules/area-guess/application/ports";
@@ -31,7 +31,6 @@ import {
   newEventToJson,
   restorableToJson,
   seriesWriteToJson,
-  storedFieldsToRow,
   type EventRow,
 } from "./mappers";
 import { chunks, readAll } from "./synced-item-repository";
@@ -179,9 +178,10 @@ export class SupabaseEventRepository
   }
 
   /**
-   * Auto-assignment: `area_set_by_user` stays false. One update per distinct result, not per event.
-   * The extras go straight to the table, not through set_event_extras: the daily job's admin client
-   * has no session. Only the rows just updated get them, never an event whose area the user set.
+   * Auto-assignment: `area_set_by_user` stays false. One group per distinct result, not per event,
+   * all in one set_guessed_areas call (one transaction): each row's area, guess and extras change
+   * together or not at all, and only rows whose area the user hasn't set. Works on the daily job's
+   * admin client, which has no session.
    */
   async setAreas(ownerId: UserId, updates: readonly AreaUpdate[]) {
     const byResult = new Map<string, { update: AreaUpdate; ids: EventId[] }>();
@@ -191,33 +191,17 @@ export class SupabaseEventRepository
       group.ids.push(update.id);
       byResult.set(key, group);
     }
-    for (const { update, ids } of byResult.values()) {
-      for (const chunk of chunks(ids)) {
-        const { data, error } = await this.db
-          .from("events")
-          .update({ life_area_id: update.lifeAreaId, area_guess: update.guess })
-          .eq("owner_id", ownerId)
-          .eq("area_set_by_user", false)
-          .in("id", chunk)
-          .select("id");
-        if (error) throw new DomainError("storage_failed", `events update failed: ${error.code}`);
-        const updated = data.map((row) => row.id);
-        if (updated.length === 0) continue;
-        const cleared = await this.db
-          .from("event_extra_areas")
-          .delete()
-          .eq("owner_id", ownerId)
-          .in("event_id", updated);
-        if (cleared.error) throw failure("event_extra_areas delete", cleared.error);
-        const extras = extrasFor(update.lifeAreaId, update.alsoLifeAreaIds);
-        const rows = updated.flatMap((event_id) =>
-          extras.map((life_area_id) => ({ owner_id: ownerId, event_id, life_area_id })),
-        );
-        if (rows.length === 0) continue;
-        const added = await this.db.from("event_extra_areas").insert(rows);
-        if (added.error) throw failure("event_extra_areas insert", added.error);
-      }
-    }
+    if (byResult.size === 0) return;
+    const { error } = await this.db.rpc("set_guessed_areas", {
+      p_owner: ownerId,
+      p_updates: [...byResult.values()].map(({ update, ids }) => ({
+        ids,
+        life_area_id: update.lifeAreaId,
+        extra_area_ids: [...update.alsoLifeAreaIds],
+        area_guess: update.guess,
+      })),
+    });
+    if (error) throw failure("set_guessed_areas", error);
   }
 
   async listGuessable(
@@ -264,36 +248,18 @@ export class SupabaseEventRepository
     return data && owned(data);
   }
 
-  /** The row, then its extras (an extra needs the row's main area). */
-  async insert(ownerId: UserId, event: NewEvent) {
-    const { extra_area_ids, ...row } = newEventToJson(event);
-    const { error } = await this.db.from("events").insert({ ...row, owner_id: ownerId });
-    if (error) throw failure("events insert", error);
-    if (extra_area_ids.length > 0) await this.setExtras(event.id, extra_area_ids);
-  }
-
-  async update(ownerId: UserId, id: EventId, fields: StoredFields) {
-    const { data, error } = await this.db
-      .from("events")
-      .update(storedFieldsToRow(fields))
-      .eq("owner_id", ownerId)
-      .eq("id", id)
-      .select("id");
-    if (error) throw failure("events update", error);
-    if (data.length === 0) throw new DomainError("not_found", "Event not found");
-    if (fields.alsoLifeAreaIds !== undefined) await this.setExtras(id, fields.alsoLifeAreaIds);
+  /** insert_event writes the row and its extras in one transaction; the owner is the session's. */
+  async insert(_ownerId: UserId, event: NewEvent) {
+    const { error } = await this.db.rpc("insert_event", { p_event: newEventToJson(event) });
+    if (error) throw failure("insert_event", error);
   }
 
   /**
-   * Replaces the event's extras in one transaction. A failure leaves the old extras, minus a new
-   * main area (a trigger drops it), so the row's areas stay valid.
+   * apply_series_edit's update op writes the given fields and the extras (when given) in one
+   * transaction; absent keys keep their stored values, and the timestamp trigger decides updated_at.
    */
-  private async setExtras(id: EventId, extras: readonly LifeAreaId[]) {
-    const { error } = await this.db.rpc("set_event_extras", {
-      p_event_ids: [id],
-      p_area_ids: [...extras],
-    });
-    if (error) throw failure("set_event_extras", error);
+  async update(ownerId: UserId, id: EventId, fields: StoredFields) {
+    await this.applySeriesWrites(ownerId, [{ op: "update", id, fields }]);
   }
 
   async remove(ownerId: UserId, id: EventId) {

@@ -489,6 +489,9 @@ isOneToOne: false
 "import_events":
 { Args: { "p_events": Json,"p_imports": Json,"p_owner": string,"p_replace": (string)[] }; Returns: number
                            },
+"insert_event":
+{ Args: { "p_event": Json }; Returns: undefined
+                           },
 "restore_event":
 { Args: { "p_event": Json,"p_import_id": string }; Returns: undefined
                            },
@@ -497,6 +500,9 @@ isOneToOne: false
                            },
 "set_example_extras":
 { Args: { "p_area_ids": (string)[],"p_title": string }; Returns: undefined
+                           },
+"set_guessed_areas":
+{ Args: { "p_owner": string,"p_updates": Json }; Returns: undefined
                            },
 "upsert_synced_tasks":
 { Args: { "p_rows": Json }; Returns: number
