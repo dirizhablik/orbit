@@ -24,13 +24,14 @@ import {
 import { addTaskAction, scheduleTaskAction, undoTaskAction } from "./task-action";
 
 /** How long the AI may take before the rules' answer stands. */
-const AI_TIMEOUT_MS = 6_000;
+const AI_TIMEOUT_MS = 25_000;
 
 const codeOf = (error: unknown) => (error instanceof DomainError ? error.code : "unexpected");
 
 /**
- * Answers one question (or the free-time picker asked again). Logs the intent and how long it
- * took; never the question, the reply or anything from the calendar.
+ * Answers one question (or the free-time picker asked again). Logs the intent, how it was
+ * answered, the counts and how long it took; never the question, the reply or anything from the
+ * calendar.
  */
 export async function askAction(
   input: unknown,
@@ -52,7 +53,7 @@ export async function askAction(
         onError: (code) => logger().warn("assistant.ai_failed", { userId, code }),
       });
     const d = await deps();
-    const { answer } = await ask(
+    const { answer, log } = await ask(
       actor,
       input,
       { ...d, model, context: () => loadAssistantContext(now) },
@@ -61,6 +62,12 @@ export async function askAction(
     logger().info("assistant.answered", {
       userId,
       intent: answer.intent,
+      outcome: log.outcome,
+      proposalsSent: log.proposals.sent,
+      proposalsValid: log.proposals.valid,
+      proposalsDropped: log.proposals.dropped,
+      snapshotEvents: log.snapshot.events,
+      snapshotTasks: log.snapshot.tasks,
       ms: Date.now() - started,
     });
     return { ok: true, answer };

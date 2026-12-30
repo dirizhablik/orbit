@@ -33,7 +33,7 @@ export type AiProposal = z.infer<typeof AiProposalSchema>;
 
 /** The AI's reply; each proposal is parsed on its own (checkProposals), so one bad one sinks none. */
 export const AiReplySchema = z.object({
-  message: z.string().min(1).max(2000),
+  message: z.string().trim().min(1).max(2000),
   asks: z.boolean(),
   proposals: z.array(z.unknown()).max(50),
 });

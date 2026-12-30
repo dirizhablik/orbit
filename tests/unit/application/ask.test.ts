@@ -274,6 +274,7 @@ describe("ask: the AI first, behind the switch, then the rules", () => {
       "just text",
       { message: "Hi", asks: false },
       reply({ message: "" }),
+      reply({ message: " \n\t " }),
       reply({ asks: "no" }),
     ]) {
       const { deps, logged } = setup({ askOrbitAi: true, reply: bad });
