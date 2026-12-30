@@ -6,7 +6,7 @@ import {
   type BasicsRepository,
 } from "@/modules/basics/application";
 import { basicsBusy } from "@/modules/basics/domain";
-import { addDays, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { addDays, areaIdsOf, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import { loadHistory, type HistoryDeps } from "@/modules/insights/application";
 import { meSummary, nameMatches, slippingRows } from "@/modules/insights/domain";
 import { calendarDays } from "@/modules/integrations/application/views";
@@ -256,7 +256,7 @@ export function askChips(ctx: AssistantContext): string[] {
         start >= nowMs &&
         start < nowMs + 7 * DAY_MS &&
         (ctx.people.some((p) => nameMatches(i.title, p.name)) ||
-          [i.lifeAreaId, i.alsoLifeAreaId].some((a) => a !== null && personAreas.has(a)))
+          areaIdsOf(i).some((a) => personAreas.has(a)))
       );
     })
     .sort((a, b) => Date.parse(startOf(a)) - Date.parse(startOf(b)))[0];

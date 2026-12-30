@@ -1,4 +1,10 @@
-import { addDays, minuteOfDay, weekStartOf, wallTimeToInstant } from "@/modules/events/domain";
+import {
+  addDays,
+  areaIdsOf,
+  minuteOfDay,
+  weekStartOf,
+  wallTimeToInstant,
+} from "@/modules/events/domain";
 import type { CalendarDay, CalendarItem } from "@/modules/events/domain/calendar";
 import {
   localDateAt,
@@ -29,8 +35,8 @@ export type Span = {
   key: string;
   title: string;
   lifeAreaId: LifeAreaId | null;
-  /** A second area the event counts under; null for most. */
-  alsoLifeAreaId: LifeAreaId | null;
+  /** Extra areas the event counts under; empty for most. */
+  alsoLifeAreaIds: readonly LifeAreaId[];
   /** Copied from the item, so `countsTowardDay` works on a span. */
   busy: boolean;
   kind: CalendarItem["kind"];
@@ -54,7 +60,7 @@ export function spansOf(days: readonly CalendarDay[], zone: TimeZoneId): Span[] 
         key: item.key,
         title: item.title,
         lifeAreaId: item.lifeAreaId,
-        alsoLifeAreaId: item.alsoLifeAreaId,
+        alsoLifeAreaIds: item.alsoLifeAreaIds,
         busy: item.busy,
         kind: item.kind,
         task: item.task,
@@ -69,17 +75,21 @@ export function spansOf(days: readonly CalendarDay[], zone: TimeZoneId): Span[] 
 
 type AreaMinutes = Map<LifeAreaId | null, number>;
 
-/** "full" counts a two-area event whole under each area; "half" splits it, so the total stays real time. */
-export type Share = "full" | "half";
+/** The areas a span counts under; every one gets its full time. */
+function areasOf(s: Span): (LifeAreaId | null)[] {
+  const ids = areaIdsOf(s);
+  return ids.length > 0 ? ids : [null];
+}
 
-/** The areas a span counts under, each with its weight. */
-function sharesOf(s: Span, share: Share): [LifeAreaId | null, number][] {
-  if (s.alsoLifeAreaId === null || s.alsoLifeAreaId === s.lifeAreaId) return [[s.lifeAreaId, 1]];
-  const w = share === "half" ? 0.5 : 1;
-  return [
-    [s.lifeAreaId, w],
-    [s.alsoLifeAreaId, w],
-  ];
+/** Milliseconds covered by the union of `ranges`. */
+function unionMs(ranges: readonly (readonly [number, number])[]): number {
+  let total = 0;
+  let runEnd = -Infinity;
+  for (const [a, b] of [...ranges].sort((x, y) => x[0] - y[0])) {
+    total += Math.max(0, b - Math.max(a, runEnd));
+    runEnd = Math.max(runEnd, b);
+  }
+  return total;
 }
 
 /** Minutes per area on local days `[from, to)`, overlaps in one area on one day merged, counted up to `until`. */
@@ -87,37 +97,41 @@ export function minutesByArea(
   spans: readonly Span[],
   range: { from: LocalDate; to: LocalDate },
   until: Instant,
-  share: Share = "full",
 ): AreaMinutes {
   const cap = Date.parse(until);
-  const groups = new Map<string, { area: LifeAreaId | null; ranges: [number, number, number][] }>();
+  const groups = new Map<string, { area: LifeAreaId | null; ranges: [number, number][] }>();
   for (const s of spans) {
     if (s.date < range.from || s.date >= range.to) continue;
     const end = Math.min(Date.parse(s.end), cap);
     const start = Date.parse(s.start);
     if (end <= start) continue;
-    for (const [area, w] of sharesOf(s, share)) {
+    for (const area of areasOf(s)) {
       const id = `${s.date}|${area ?? ""}`;
       const group = groups.get(id) ?? { area, ranges: [] };
-      group.ranges.push([start, end, w]);
+      group.ranges.push([start, end]);
       groups.set(id, group);
     }
   }
   const totals: AreaMinutes = new Map();
   for (const { area, ranges } of groups.values()) {
-    // Between consecutive boundaries, the heaviest covering range counts once.
-    const edges = [...new Set(ranges.flatMap(([a, b]) => [a, b]))].sort((a, b) => a - b);
-    let ms = 0;
-    for (let i = 0; i + 1 < edges.length; i++) {
-      const w = Math.max(
-        0,
-        ...ranges.filter(([a, b]) => a <= edges[i]! && b >= edges[i + 1]!).map((r) => r[2]),
-      );
-      ms += (edges[i + 1]! - edges[i]!) * w;
-    }
-    totals.set(area, (totals.get(area) ?? 0) + ms / MINUTE);
+    totals.set(area, (totals.get(area) ?? 0) + unionMs(ranges) / MINUTE);
   }
   return totals;
+}
+
+/** Real minutes per week: every event once, whatever its areas; the current week counts only up to `now`. */
+export function weeklyRealMinutes(
+  spans: readonly Span[],
+  weeks: readonly Week[],
+  now: Instant,
+): number[] {
+  const cap = Date.parse(now);
+  return weeks.map((w) => {
+    const ranges = spans
+      .filter((s) => s.date >= w.start && s.date < w.end)
+      .map((s) => [Date.parse(s.start), Math.min(Date.parse(s.end), cap)] as const);
+    return unionMs(ranges) / MINUTE;
+  });
 }
 
 /** One map per week; the current week counts only up to `now`. */
@@ -125,9 +139,8 @@ export function weeklyMinutes(
   spans: readonly Span[],
   weeks: readonly Week[],
   now: Instant,
-  share: Share = "full",
 ): AreaMinutes[] {
-  return weeks.map((w) => minutesByArea(spans, { from: w.start, to: w.end }, now, share));
+  return weeks.map((w) => minutesByArea(spans, { from: w.start, to: w.end }, now));
 }
 
 /**
@@ -139,7 +152,6 @@ export function weeklyMinutesSoFar(
   weeks: readonly Week[],
   now: Instant,
   zone: TimeZoneId,
-  share: Share = "full",
 ): AreaMinutes[] {
   const last = weeks.at(-1)!;
   const today = localDateAt(Date.parse(now), zone) as LocalDate;
@@ -150,7 +162,6 @@ export function weeklyMinutesSoFar(
       spans,
       { from: w.start, to: w.end },
       w === last ? now : wallTimeToInstant(addDays(w.start, k), minute, zone),
-      share,
     ),
   );
 }
@@ -177,13 +188,12 @@ const emptyBuckets = (): Record<Bucket, number> => ({
 export function bucketMinutes(
   spans: readonly Span[],
   zone: TimeZoneId,
-  share: Share = "full",
 ): Map<LifeAreaId | null, Record<Bucket, number>> {
   const out = new Map<LifeAreaId | null, Record<Bucket, number>>();
   for (const s of spans) {
     const start = Date.parse(s.start);
     const end = Date.parse(s.end);
-    for (const [area, w] of sharesOf(s, share)) {
+    for (const area of areasOf(s)) {
       const row = out.get(area) ?? emptyBuckets();
       for (const [from, to, bucket] of SEGMENTS) {
         const segStart = Date.parse(wallTimeToInstant(s.date, from, zone));
@@ -192,7 +202,7 @@ export function bucketMinutes(
             ? Date.parse(localMidnightInstant(addDays(s.date, 1), zone))
             : Date.parse(wallTimeToInstant(s.date, to, zone));
         const overlap = Math.min(end, segEnd) - Math.max(start, segStart);
-        if (overlap > 0) row[bucket] += (overlap / MINUTE) * w;
+        if (overlap > 0) row[bucket] += overlap / MINUTE;
       }
       out.set(area, row);
     }

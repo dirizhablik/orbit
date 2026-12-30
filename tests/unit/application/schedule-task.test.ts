@@ -59,7 +59,7 @@ const event = (id: EventId, overrides: Partial<StoredEvent> = {}) =>
     busy: true,
     cancelled: false,
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,

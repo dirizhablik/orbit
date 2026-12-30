@@ -182,6 +182,9 @@ async function planGoogle(
         title: e.title,
         range: eventInstantRange(e.timing, viewerZone),
         edited: Date.parse(e.updatedAt) > Date.parse(e.createdAt),
+        areas: e.areaSetByUser
+          ? { lifeAreaId: e.lifeAreaId, alsoLifeAreaIds: [...e.alsoLifeAreaIds] }
+          : null,
       })),
     calendar: calendarOf(source, viewerZone),
     areas,
@@ -260,11 +263,12 @@ async function withGuesses(
       deps,
     );
     return events.map((event) => {
+      if (event.areaSetByUser) return event;
       const guess = guesses.get(event.id)!;
       return {
         ...event,
         lifeAreaId: guess.lifeAreaId,
-        alsoLifeAreaId: guess.alsoLifeAreaId,
+        alsoLifeAreaIds: guess.alsoLifeAreaIds,
         areaGuess: guess.guess,
       };
     });

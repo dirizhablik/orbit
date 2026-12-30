@@ -41,7 +41,7 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     repeat: null,
     rule: null,
     firstOfSeries: false,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     meetingLink: null,
     ...extra,
@@ -327,7 +327,7 @@ describe("dayStats", () => {
     const ctx = { off: new Set([sleepArea]), awakeMinutes: 960 };
     expect(dayStats(sleep(), ny, 0, ctx)).toMatchObject({ plannedMinutes: 0, freeMinutes: 1440 });
     // Also in an area that counts: it counts.
-    expect(dayStats(sleep({ alsoLifeAreaId: restArea }), ny, 0, ctx).plannedMinutes).toBe(480);
+    expect(dayStats(sleep({ alsoLifeAreaIds: [restArea] }), ny, 0, ctx).plannedMinutes).toBe(480);
   });
 
   it("free leaves out the day's sleep, and an event in it isn't taken twice", () => {

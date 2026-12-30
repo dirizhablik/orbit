@@ -6,7 +6,7 @@ import {
   type Routine,
   type SleepBasic,
 } from "@/modules/basics/domain";
-import { addDays } from "@/modules/events/domain";
+import { addDays, areaIdsOf } from "@/modules/events/domain";
 import type { Person } from "@/modules/life-areas/domain/person";
 import {
   localDateAt,
@@ -23,6 +23,7 @@ import {
   daysBetween,
   hoursText,
   weeklyMinutes,
+  weeklyRealMinutes,
   type Bucket,
   type Span,
   type Week,
@@ -71,6 +72,8 @@ type Context = PatternInput & {
   first: number;
   /** Minutes per area for each full week, oldest first. */
   full: Map<LifeAreaId | null, number>[];
+  /** Real minutes (each event once) for each full week, oldest first. */
+  real: number[];
 };
 
 const CALENDAR = "From 8 weeks of your calendar";
@@ -128,7 +131,8 @@ export function patternsFor(input: PatternInput): Pattern[] {
     ...input,
     counting,
     first,
-    full: weeklyMinutes(counting, input.weeks, input.now, "half").slice(0, -1),
+    full: weeklyMinutes(counting, input.weeks, input.now).slice(0, -1),
+    real: weeklyRealMinutes(counting, input.weeks, input.now).slice(0, -1),
   };
   return [
     ...input.areas.flatMap((a) => [crowded(c, a), trend(c, a), when(c, a)]),
@@ -145,8 +149,8 @@ export function patternsFor(input: PatternInput): Pattern[] {
 }
 
 function crowded(c: Context, area: Area): Pattern | null {
-  const busiest = c.full
-    .map((week, i) => ({ i, total: sum([...week.values()]) }))
+  const busiest = c.real
+    .map((total, i) => ({ i, total }))
     .filter((w) => w.total > 0)
     .sort((a, b) => b.total - a.total)
     .slice(0, Math.ceil(c.full.length / 3));
@@ -188,11 +192,10 @@ function when(c: Context, area: Area): Pattern | null {
   const from = c.weeks[0]!.start;
   const to = c.weeks.at(-1)!.start;
   const spans = c.counting.filter(
-    (s) =>
-      (s.lifeAreaId === area.id || s.alsoLifeAreaId === area.id) && s.date >= from && s.date < to,
+    (s) => areaIdsOf(s).includes(area.id) && s.date >= from && s.date < to,
   );
   if (new Set(spans.map((s) => s.key)).size < 5) return null;
-  const row = bucketMinutes(spans, c.zone, "half").get(area.id)!;
+  const row = bucketMinutes(spans, c.zone).get(area.id)!;
   const [bucket, minutes] = (Object.entries(row) as [Bucket, number][]).reduce((a, b) =>
     b[1] > a[1] ? b : a,
   );

@@ -31,7 +31,7 @@ import {
   newEventToJson,
   restorableToJson,
   seriesWriteToJson,
-  storedFieldsToRow,
+  type EventRow,
 } from "./mappers";
 import { chunks, readAll } from "./synced-item-repository";
 
@@ -39,7 +39,8 @@ const DAY_MS = 86_400_000;
 const addDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 
-type EventRow = Database["public"]["Tables"]["events"]["Row"];
+/** Every events read that maps whole rows: the row and its extra areas. */
+const EVENT_SELECT = "*, event_extra_areas(life_area_id)";
 
 /** Error text carries the table, operation and Postgres code only, never row content. */
 function failure(what: string, error: { code: string }) {
@@ -68,7 +69,7 @@ export class SupabaseEventRepository
       readAll("events read", (from, to) =>
         this.db
           .from("events")
-          .select("*")
+          .select(EVENT_SELECT)
           .eq("owner_id", ownerId)
           .is("recurrence", null)
           .or(
@@ -81,7 +82,7 @@ export class SupabaseEventRepository
       readAll("events read", (from, to) =>
         this.db
           .from("events")
-          .select("*")
+          .select(EVENT_SELECT)
           .eq("owner_id", ownerId)
           .not("recurrence", "is", null)
           .or(`start_at.lt."${range.end}",start_date.lte.${hi}`)
@@ -131,7 +132,12 @@ export class SupabaseEventRepository
 
   async listAll(ownerId: UserId): Promise<StoredEvent[]> {
     const rows = await readAll("events read", (from, to) =>
-      this.db.from("events").select("*").eq("owner_id", ownerId).order("id").range(from, to),
+      this.db
+        .from("events")
+        .select(EVENT_SELECT)
+        .eq("owner_id", ownerId)
+        .order("id")
+        .range(from, to),
     );
     return rows.map(eventFromRow);
   }
@@ -171,30 +177,31 @@ export class SupabaseEventRepository
     return out;
   }
 
-  /** Auto-assignment: `area_set_by_user` stays false. One update per distinct result, not per event. */
+  /**
+   * Auto-assignment: `area_set_by_user` stays false. One group per distinct result, not per event,
+   * all in one set_guessed_areas call (one transaction): each row's area, guess and extras change
+   * together or not at all, and only rows whose area the user hasn't set. Works on the daily job's
+   * admin client, which has no session.
+   */
   async setAreas(ownerId: UserId, updates: readonly AreaUpdate[]) {
     const byResult = new Map<string, { update: AreaUpdate; ids: EventId[] }>();
     for (const update of updates) {
-      const key = JSON.stringify([update.lifeAreaId, update.alsoLifeAreaId, update.guess]);
+      const key = JSON.stringify([update.lifeAreaId, update.alsoLifeAreaIds, update.guess]);
       const group = byResult.get(key) ?? { update, ids: [] };
       group.ids.push(update.id);
       byResult.set(key, group);
     }
-    for (const { update, ids } of byResult.values()) {
-      for (const chunk of chunks(ids)) {
-        const { error } = await this.db
-          .from("events")
-          .update({
-            life_area_id: update.lifeAreaId,
-            also_life_area_id: update.alsoLifeAreaId,
-            area_guess: update.guess,
-          })
-          .eq("owner_id", ownerId)
-          .eq("area_set_by_user", false)
-          .in("id", chunk);
-        if (error) throw new DomainError("storage_failed", `events update failed: ${error.code}`);
-      }
-    }
+    if (byResult.size === 0) return;
+    const { error } = await this.db.rpc("set_guessed_areas", {
+      p_owner: ownerId,
+      p_updates: [...byResult.values()].map(({ update, ids }) => ({
+        ids,
+        life_area_id: update.lifeAreaId,
+        extra_area_ids: [...update.alsoLifeAreaIds],
+        area_guess: update.guess,
+      })),
+    });
+    if (error) throw failure("set_guessed_areas", error);
   }
 
   async listGuessable(
@@ -216,7 +223,11 @@ export class SupabaseEventRepository
 
   /** No owner filter: RLS scopes the read to the signed-in user, and callers check ownerId. */
   async get(id: EventId): Promise<OwnedEvent | null> {
-    const { data, error } = await this.db.from("events").select("*").eq("id", id).maybeSingle();
+    const { data, error } = await this.db
+      .from("events")
+      .select(EVENT_SELECT)
+      .eq("id", id)
+      .maybeSingle();
     if (error) throw failure("events read", error);
     return data && owned(data);
   }
@@ -228,7 +239,7 @@ export class SupabaseEventRepository
       : "original_start_at";
     const { data, error } = await this.db
       .from("events")
-      .select("*")
+      .select(EVENT_SELECT)
       .eq("owner_id", ownerId)
       .eq("recurring_event_id", seriesId)
       .eq(column, originalStart)
@@ -237,22 +248,18 @@ export class SupabaseEventRepository
     return data && owned(data);
   }
 
-  async insert(ownerId: UserId, event: NewEvent) {
-    const { error } = await this.db
-      .from("events")
-      .insert({ ...newEventToJson(event), owner_id: ownerId });
-    if (error) throw failure("events insert", error);
+  /** insert_event writes the row and its extras in one transaction; the owner is the session's. */
+  async insert(_ownerId: UserId, event: NewEvent) {
+    const { error } = await this.db.rpc("insert_event", { p_event: newEventToJson(event) });
+    if (error) throw failure("insert_event", error);
   }
 
+  /**
+   * apply_series_edit's update op writes the given fields and the extras (when given) in one
+   * transaction; absent keys keep their stored values, and the timestamp trigger decides updated_at.
+   */
   async update(ownerId: UserId, id: EventId, fields: StoredFields) {
-    const { data, error } = await this.db
-      .from("events")
-      .update(storedFieldsToRow(fields))
-      .eq("owner_id", ownerId)
-      .eq("id", id)
-      .select("id");
-    if (error) throw failure("events update", error);
-    if (data.length === 0) throw new DomainError("not_found", "Event not found");
+    await this.applySeriesWrites(ownerId, [{ op: "update", id, fields }]);
   }
 
   async remove(ownerId: UserId, id: EventId) {
@@ -292,7 +299,7 @@ export class SupabaseEventRepository
     const rows = await readAll("events read", (from, to) =>
       this.db
         .from("events")
-        .select("*")
+        .select(EVENT_SELECT)
         .eq("owner_id", ownerId)
         .eq("recurring_event_id", seriesId)
         .order("id")

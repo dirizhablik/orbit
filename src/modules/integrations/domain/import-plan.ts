@@ -2,6 +2,7 @@ import type { EventTiming } from "@/modules/events/domain/event";
 import {
   occurrences,
   parseDateList,
+  type Occurrence,
   parseRule,
   type RepeatRule,
 } from "@/modules/events/domain/recurrence";
@@ -68,7 +69,14 @@ export function planGoogleImport(input: {
   seenIcalUids: Set<string>;
   /** By series external id. `draft` is the series as imported (null when its event is gone). */
   seriesImportedAt: Map<string, SeriesTemplate>;
-  canvasCandidates: { id: EventId; title: string; range: InstantRange; edited: boolean }[];
+  canvasCandidates: {
+    id: EventId;
+    title: string;
+    range: InstantRange;
+    edited: boolean;
+    /** The user's areas on it; null unless they set them. */
+    areas: { lifeAreaId: LifeAreaId | null; alsoLifeAreaIds: LifeAreaId[] } | null;
+  }[];
   calendar: CalendarInfo;
   areas: LifeArea[];
   viewerZone: TimeZoneId;
@@ -83,6 +91,11 @@ export function planGoogleImport(input: {
   const inBatch = new Map<string, SeriesTemplate>();
   const unsupported = new Set<string>(); // series asking for instances
   const synthesized: { master: string; steps: ImportStep[] }[] = [];
+  type UserAreas = NonNullable<(typeof input.canvasCandidates)[number]["areas"]>;
+  // Explicit occurrence id → the areas the user gave the Canvas copy it replaces.
+  const sortedOccurrences = new Map<string, UserAreas>();
+  const asUsers = (areas: UserAreas | null | undefined) =>
+    areas ? { ...areas, areaSetByUser: true } : {};
 
   const area = (title: string) => resolveAreaId(title, calendar, areas);
   const fresh = (d: ImportedEventDraft, over: Partial<Omit<NewEvent, "id">> = {}) => ({
@@ -94,7 +107,7 @@ export function planGoogleImport(input: {
     busy: d.busy,
     cancelled: false,
     lifeAreaId: area(d.title),
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,
@@ -144,9 +157,20 @@ export function planGoogleImport(input: {
     }
     if (item.kind === "one_off") {
       taken.add(key);
+      const swaps = replacements(item.draft, [timingRange(item.draft.timing, input.viewerZone)]);
+      // The Google copy takes the areas the user gave the first Canvas copy it replaces.
+      const kept = swaps
+        .map((step) =>
+          input.canvasCandidates.find((c) => step.kind === "replace" && c.id === step.eventId),
+        )
+        .find((c) => c?.areas)?.areas;
       steps.push(
-        { kind: "create", key, event: fresh(item.draft) },
-        ...replacements(item.draft, [timingRange(item.draft.timing, input.viewerZone)]),
+        {
+          kind: "create",
+          key,
+          event: fresh(item.draft, asUsers(kept)),
+        },
+        ...swaps,
       );
       continue;
     }
@@ -182,21 +206,60 @@ export function planGoogleImport(input: {
         .map((value) => instanceKey("", value)),
     );
     // An instance Google sent explicitly (cancelled or moved) is not covered by the rule.
-    const ranges = occurrences({ timing: t, rule }, window, input.viewerZone)
-      .filter(
-        (o) =>
-          !excluded.has(instanceKey("", o.originalStart)) &&
-          !explicitInstances.has(instanceKey(item.externalId, o.originalStart)),
-      )
-      .map((o) => timingRange(o.timing, input.viewerZone));
+    const slots: { range: InstantRange; occurrence?: Occurrence; explicitId?: string }[] =
+      occurrences({ timing: t, rule }, window, input.viewerZone)
+        .filter(
+          (o) =>
+            !excluded.has(instanceKey("", o.originalStart)) &&
+            !explicitInstances.has(instanceKey(item.externalId, o.originalStart)),
+        )
+        .map((o) => ({ range: timingRange(o.timing, input.viewerZone), occurrence: o }));
     // A moved occurrence is a real Google event at its new time and may duplicate a Canvas one.
     for (const other of input.items) {
       if (other.kind !== "occurrence" || other.seriesExternalId !== item.externalId) continue;
       if (other.draft && other.updated !== null && ms(other.updated) <= ms(input.now)) {
-        ranges.push(timingRange(other.draft.timing, input.viewerZone));
+        slots.push({
+          range: timingRange(other.draft.timing, input.viewerZone),
+          explicitId: other.externalId,
+        });
       }
     }
-    return replacements(item.draft, ranges);
+    const swaps = replacements(
+      item.draft,
+      slots.map((slot) => slot.range),
+    );
+    // A week the user sorted keeps their areas: as Google's own exception if it sent one,
+    // else as a one-week exception of the series.
+    const kept: ImportStep[] = [];
+    for (const swap of swaps) {
+      const candidate = input.canvasCandidates.find(
+        (c) => swap.kind === "replace" && c.id === swap.eventId,
+      );
+      if (!candidate?.areas) continue;
+      const slot = slots.find(({ range }) =>
+        isDuplicateClass({ title: item.draft.title, range }, candidate),
+      );
+      if (slot?.explicitId !== undefined) {
+        sortedOccurrences.set(slot.explicitId, candidate.areas);
+        continue;
+      }
+      const o = slot?.occurrence;
+      if (!o) continue;
+      const key = `${item.externalId}_${compactForm(o.originalStart)}`;
+      if (input.seen.has(key) || !claim(key)) continue;
+      instanceTaken.add(instanceKey(item.externalId, o.originalStart));
+      kept.push({
+        kind: "create",
+        key,
+        seriesKey: item.externalId,
+        event: fresh(item.draft, {
+          timing: o.timing,
+          originalStart: o.originalStart,
+          ...asUsers(candidate.areas),
+        }),
+      });
+    }
+    return [...swaps, ...kept];
   }
 
   function dateListSteps(item: Extract<GoogleItem, { kind: "series" }>): ImportStep[] {
@@ -268,6 +331,7 @@ export function planGoogleImport(input: {
         }
         claim(key);
         const d = kept ?? template;
+        const userAreas = asUsers(sortedOccurrences.get(key));
         const step: ImportStep = {
           kind: "create",
           key,
@@ -277,6 +341,7 @@ export function planGoogleImport(input: {
             cancelled: kept === null,
             originalStart: item.originalStart,
             recurringEventId: batchSeries ? null : series.eventId,
+            ...(moved ? {} : userAreas),
           }),
         };
         // Guard: an exception with no series link would fail the whole import transaction.
@@ -287,7 +352,7 @@ export function planGoogleImport(input: {
         instanceTaken.add(ik);
         steps.push(step);
         if (moved && claim(`${key}#moved`)) {
-          steps.push({ kind: "create", key: `${key}#moved`, event: fresh(moved) });
+          steps.push({ kind: "create", key: `${key}#moved`, event: fresh(moved, userAreas) });
         }
         break;
       }
@@ -347,7 +412,7 @@ export function planCanvasImport(input: {
         busy: d.busy,
         cancelled: false,
         lifeAreaId: resolveAreaId(d.title, input.calendar, input.areas),
-        alsoLifeAreaId: null,
+        alsoLifeAreaIds: [],
         areaGuess: null,
         areaSetByUser: false,
         taskId: null,

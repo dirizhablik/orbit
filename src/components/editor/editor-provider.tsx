@@ -166,7 +166,10 @@ export interface Editor {
    * Answers "Which area?" for the open event (its series, for an occurrence): shown at once,
    * saved as the user's areas, toasted.
    */
-  answerArea(areas: { lifeAreaId: LifeAreaId | null; alsoLifeAreaId: LifeAreaId | null }): void;
+  answerArea(areas: {
+    lifeAreaId: LifeAreaId | null;
+    alsoLifeAreaIds: readonly LifeAreaId[];
+  }): void;
   /**
    * Saves any open editor, then saves `timing` for `item` (asking the scope when it repeats, unless
    * `scope` is given); `text(scope)` is the success toast. True when a save started: false when
@@ -179,7 +182,7 @@ export interface Editor {
     scope?: Scope,
   ): boolean;
   /** Creates a one-off event without opening it: drawn at once, toasted with `text` and Undo. */
-  addEvent(input: Required<Omit<EventPatch, "rule" | "alsoLifeAreaId">>, text: string): void;
+  addEvent(input: Required<Omit<EventPatch, "rule" | "alsoLifeAreaIds">>, text: string): void;
   /** `days` with pending saves over them; given `asOf`, not those the days already hold. */
   withPending(days: readonly CalendarDay[], asOf?: number): CalendarDay[];
   /** A view shows server days read at `asOf`; `usePendingDays` calls it. */
@@ -607,7 +610,7 @@ export function EditorProvider({
         before: { ...e.before, ...answer },
       });
       const eventId = ref.kind === "event" ? ref.id : ref.seriesId;
-      const named = answerNames(areas, [answer.lifeAreaId, answer.alsoLifeAreaId]);
+      const named = answerNames(areas, [answer.lifeAreaId, ...answer.alsoLifeAreaIds]);
       void actions
         .answerArea({ eventId, ...answer })
         .catch(() => ({ ok: false as const }))
@@ -805,7 +808,7 @@ function blankItem(key: string, timing: CalendarItem["timing"]): CalendarItem {
     repeat: null,
     rule: null,
     firstOfSeries: false,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     overdue: false,
   };

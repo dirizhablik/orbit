@@ -35,8 +35,8 @@ export interface Draft {
   /** The stored start, kept so an edit that leaves the start alone can't shift it (fall-back's repeated hour). */
   startAt: Instant | null;
   lifeAreaId: LifeAreaId | null;
-  /** A second area; only beside a primary, never equal to it. */
-  alsoLifeAreaId: LifeAreaId | null;
+  /** Extra areas; only beside a main area, never containing it. */
+  alsoLifeAreaIds: readonly LifeAreaId[];
   location: string;
   meetingLink: string;
   notes: string;
@@ -64,7 +64,7 @@ export function draftFrom(item: CalendarItem, zone: TimeZoneId): Draft {
   const fields = {
     title: item.title,
     lifeAreaId: item.lifeAreaId,
-    alsoLifeAreaId: item.alsoLifeAreaId,
+    alsoLifeAreaIds: item.alsoLifeAreaIds,
     location: item.location ?? "",
     meetingLink: item.meetingLink ?? "",
     notes: item.notes ?? "",
@@ -106,7 +106,7 @@ export function newDraft(date: LocalDate, minute: number, zone: TimeZoneId): Dra
     endMinute: 60,
     startAt: null,
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     location: "",
     meetingLink: "",
     notes: "",
@@ -256,10 +256,11 @@ export function patchOf(before: Draft, after: Draft, zone: TimeZoneId): EventPat
   if (!invalid.end && JSON.stringify(timing) !== JSON.stringify(timingOf(before, zone))) {
     patch.timing = timing;
   }
-  // The areas go together: the server takes an also area only beside its primary.
-  if (after.lifeAreaId !== before.lifeAreaId || after.alsoLifeAreaId !== before.alsoLifeAreaId) {
+  // The areas go together: the server takes extras only beside the main area.
+  const extrasChanged = after.alsoLifeAreaIds.join() !== before.alsoLifeAreaIds.join();
+  if (after.lifeAreaId !== before.lifeAreaId || extrasChanged) {
     patch.lifeAreaId = after.lifeAreaId;
-    patch.alsoLifeAreaId = after.alsoLifeAreaId;
+    patch.alsoLifeAreaIds = after.alsoLifeAreaIds;
   }
   for (const key of ["location", "notes", "meetingLink"] as const) {
     if (text(after[key]) === text(before[key])) continue;
@@ -287,7 +288,7 @@ export function newEventOf(draft: Draft, zone: TimeZoneId) {
         : { ...timing, endDate: addDays(timing.startDate, 1) },
     // A new draft starts with no area, so one here was picked: Orbit learns it. None: Orbit guesses.
     lifeAreaId: draft.lifeAreaId,
-    alsoLifeAreaId: draft.alsoLifeAreaId,
+    alsoLifeAreaIds: draft.alsoLifeAreaIds,
     ...(draft.lifeAreaId !== null && { areaPicked: true as const }),
     location: text(draft.location),
     meetingLink: invalid.meetingLink ? null : text(draft.meetingLink),

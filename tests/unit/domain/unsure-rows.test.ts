@@ -25,7 +25,7 @@ function item(title: string, timing: CalendarItem["timing"], extra: Partial<Cale
     title,
     timing,
     lifeAreaId: GYM.id,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: "unsure",
     origin: null,
     sourceColor: null,
@@ -69,7 +69,7 @@ describe("unsureRows", () => {
     ];
     const rows = unsureRows(days, areas, date("2026-12-04"), ny);
     expect(rows.map((r) => r.title)).toEqual(["Lift", "Swim", "Lecture", "Run"]);
-    expect(rows[2]).toMatchObject({ guessAreaId: SCHOOL.id, guessAlsoId: null });
+    expect(rows[2]).toMatchObject({ guessAreaId: SCHOOL.id, guessAlsoIds: [] });
   });
 
   it("only unsure guesses: confident, none and user-set (null) aren't asked", () => {
@@ -147,13 +147,13 @@ describe("unsureRows", () => {
       day("2026-12-10", [
         timed("Archived", "2026-12-10T14:00:00Z", { lifeAreaId: OLD.id }),
         timed("Missing", "2026-12-10T15:00:00Z", { lifeAreaId: null }),
-        timed("Both", "2026-12-10T16:00:00Z", { alsoLifeAreaId: SCHOOL.id }),
-        timed("Old also", "2026-12-10T17:00:00Z", { alsoLifeAreaId: OLD.id }),
+        timed("Both", "2026-12-10T16:00:00Z", { alsoLifeAreaIds: [SCHOOL.id] }),
+        timed("Old also", "2026-12-10T17:00:00Z", { alsoLifeAreaIds: [OLD.id] }),
       ]),
     ];
     expect(unsureRows(days, areas, date("2026-12-04"), ny)).toEqual([
-      expect.objectContaining({ title: "Old also", guessAreaId: GYM.id, guessAlsoId: null }),
-      expect.objectContaining({ title: "Both", guessAreaId: GYM.id, guessAlsoId: SCHOOL.id }),
+      expect.objectContaining({ title: "Old also", guessAreaId: GYM.id, guessAlsoIds: [] }),
+      expect.objectContaining({ title: "Both", guessAreaId: GYM.id, guessAlsoIds: [SCHOOL.id] }),
     ]);
   });
 });

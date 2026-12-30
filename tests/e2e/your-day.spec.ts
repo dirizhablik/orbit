@@ -221,8 +221,9 @@ test("a night-shift routine (up 15:00, bed 07:00): Find a time puts an Inbox tas
       // A fill of the value already in the field fires no change: a retry after an early one needs another first.
       await page.getByLabel(label).fill("12:00");
       await page.getByLabel(label).fill(value);
-      expect((await routine())?.[key]).toBe(minute);
-    }).toPass({ timeout: 15_000 });
+      // Wait for the save: a single read right away sees the "12:00" one on a slow server (CI).
+      await expect.poll(async () => (await routine())?.[key], { timeout: 5000 }).toBe(minute);
+    }).toPass({ timeout: 30_000 });
   }
 
   await page.goto("/");

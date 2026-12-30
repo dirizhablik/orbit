@@ -20,8 +20,8 @@ export interface StoredEvent {
   busy: boolean;
   cancelled: boolean;
   lifeAreaId: LifeAreaId | null;
-  /** A second area the event counts for; never equal to `lifeAreaId`. */
-  alsoLifeAreaId: LifeAreaId | null;
+  /** Extra areas the event counts for; never `lifeAreaId`, empty without it. */
+  alsoLifeAreaIds: readonly LifeAreaId[];
   /** How sure Orbit's guess was; null when the user set the area. */
   areaGuess: "confident" | "unsure" | "none" | null;
   areaSetByUser: boolean;

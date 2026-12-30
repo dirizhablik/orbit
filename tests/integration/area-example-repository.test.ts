@@ -52,7 +52,7 @@ const owner = (user: TestUser) => user.id as UserId;
 const example = (title: string, lifeAreaId: LifeAreaId | null, vector = [0.1, 0.2]) => ({
   title,
   lifeAreaId,
-  alsoLifeAreaId: null,
+  alsoLifeAreaIds: [],
   vector,
 });
 
@@ -67,18 +67,38 @@ describe("SupabaseAreaExampleRepository", () => {
     await repo.upsert(owner(a), {
       title: "deadlift",
       lifeAreaId: work,
-      alsoLifeAreaId: gym,
+      alsoLifeAreaIds: [gym],
       vector: [0.5, 0.25],
     });
 
     expect(await repo.list(owner(a))).toEqual([
-      { title: "deadlift", lifeAreaId: work, alsoLifeAreaId: gym, vector: [0.5, 0.25] },
-      { title: "standup", lifeAreaId: work, alsoLifeAreaId: null, vector: [0.1, 0.2] },
+      { title: "deadlift", lifeAreaId: work, alsoLifeAreaIds: [gym], vector: [0.5, 0.25] },
+      { title: "standup", lifeAreaId: work, alsoLifeAreaIds: [], vector: [0.1, 0.2] },
     ]);
     expect(await repo.listAll(owner(a))).toEqual([
-      { title: "deadlift", lifeAreaId: work, alsoLifeAreaId: gym },
-      { title: "standup", lifeAreaId: work, alsoLifeAreaId: null },
+      { title: "deadlift", lifeAreaId: work, alsoLifeAreaIds: [gym] },
+      { title: "standup", lifeAreaId: work, alsoLifeAreaIds: [] },
     ]);
+  });
+
+  it("an example stores and lists three extras", async () => {
+    const a = await newUser("a");
+    const repo = new SupabaseAreaExampleRepository(a.client);
+    const main = await newArea(a, "Main");
+    const three = [await newArea(a, "X1"), await newArea(a, "X2"), await newArea(a, "X3")];
+    await repo.upsert(owner(a), { ...example("gym with sam", main), alsoLifeAreaIds: three });
+
+    const [listed] = await repo.list(owner(a));
+    expect([...listed!.alsoLifeAreaIds].sort()).toEqual([...three].sort());
+    const [all] = await repo.listAll(owner(a));
+    expect([...all!.alsoLifeAreaIds].sort()).toEqual([...three].sort());
+
+    // A new main that was an extra leaves the list.
+    await repo.upsert(owner(a), { ...example("gym with sam", three[0]!), alsoLifeAreaIds: three });
+    expect((await repo.list(owner(a)))[0]).toMatchObject({ lifeAreaId: three[0] });
+    expect([...(await repo.list(owner(a)))[0]!.alsoLifeAreaIds].sort()).toEqual(
+      [three[1], three[2]].sort(),
+    );
   });
 
   it("an answer of no area and an empty vector (embedder down) are stored as given", async () => {
@@ -125,7 +145,7 @@ describe("guessing on the database", () => {
 
     const result = await answerArea(
       { kind: "user", userId: owner(a) },
-      { eventId: imported, lifeAreaId: gym, alsoLifeAreaId: work },
+      { eventId: imported, lifeAreaId: gym, alsoLifeAreaIds: [work] },
       deps(a),
     );
 
@@ -133,26 +153,26 @@ describe("guessing on the database", () => {
     const { data } = await a.client
       .from("events")
       .select(
-        "id, life_area_id, also_life_area_id, area_guess, area_set_by_user, created_at, updated_at",
+        "id, life_area_id, area_guess, area_set_by_user, created_at, updated_at, event_extra_areas(life_area_id)",
       )
       .order("created_at");
     const byId = new Map(data!.map((r) => [r.id, r]));
     expect(byId.get(imported)).toMatchObject({
       life_area_id: gym,
-      also_life_area_id: work,
+      event_extra_areas: [{ life_area_id: work }],
       area_guess: null,
       area_set_by_user: true,
     });
     expect(byId.get(imported)!.updated_at).toBe(byId.get(imported)!.created_at);
     expect(byId.get(same)).toMatchObject({
       life_area_id: gym,
-      also_life_area_id: work,
+      event_extra_areas: [{ life_area_id: work }],
       area_guess: "confident",
       area_set_by_user: false,
     });
     expect(byId.get(mine)).toMatchObject({ life_area_id: work, area_guess: null });
     expect(await new SupabaseAreaExampleRepository(a.client).list(owner(a))).toEqual([
-      { title: "deadlift", lifeAreaId: gym, alsoLifeAreaId: work, vector: [] },
+      { title: "deadlift", lifeAreaId: gym, alsoLifeAreaIds: [work], vector: [] },
     ]);
   });
 

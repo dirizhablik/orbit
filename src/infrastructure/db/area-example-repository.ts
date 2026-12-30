@@ -10,6 +10,9 @@ function fail(what: string, error: { code: string }): never {
   throw new DomainError("storage_failed", `area_examples ${what} failed: ${error.code}`);
 }
 
+const extrasOf = (row: { area_example_extras: { life_area_id: string }[] }) =>
+  row.area_example_extras.map((x) => x.life_area_id as LifeAreaId);
+
 /** Every query filters by owner: the daily job runs it on the admin client, without RLS. */
 export class SupabaseAreaExampleRepository implements AreaExampleRepository {
   constructor(private readonly db: SupabaseClient<Database>) {}
@@ -18,7 +21,7 @@ export class SupabaseAreaExampleRepository implements AreaExampleRepository {
     const rows = await readAll("area_examples read", (from, to) =>
       this.db
         .from("area_examples")
-        .select("title, life_area_id, also_life_area_id, vector")
+        .select("title, life_area_id, vector, area_example_extras(life_area_id)")
         .eq("owner_id", userId)
         .order("updated_at", { ascending: false })
         .order("title")
@@ -27,30 +30,38 @@ export class SupabaseAreaExampleRepository implements AreaExampleRepository {
     return rows.map((row) => ({
       title: row.title,
       lifeAreaId: row.life_area_id as LifeAreaId | null,
-      alsoLifeAreaId: row.also_life_area_id as LifeAreaId | null,
+      alsoLifeAreaIds: extrasOf(row),
       vector: row.vector,
     }));
   }
 
+  /**
+   * The example, then its extras through set_example_extras, which skips a new main area. That RPC
+   * needs a session: only a user's answer teaches, never the daily job.
+   */
   async upsert(userId: UserId, example: AreaExample): Promise<void> {
     const { error } = await this.db.from("area_examples").upsert(
       {
         owner_id: userId,
         title: example.title,
         life_area_id: example.lifeAreaId,
-        also_life_area_id: example.alsoLifeAreaId,
         vector: [...example.vector],
       },
       { onConflict: "owner_id,title" },
     );
     if (error) fail("upsert", error);
+    const extras = await this.db.rpc("set_example_extras", {
+      p_title: example.title,
+      p_area_ids: [...example.alsoLifeAreaIds],
+    });
+    if (extras.error) fail("extras write", extras.error);
   }
 
   async listAll(userId: UserId): Promise<Omit<AreaExample, "vector">[]> {
     const rows = await readAll("area_examples read", (from, to) =>
       this.db
         .from("area_examples")
-        .select("title, life_area_id, also_life_area_id")
+        .select("title, life_area_id, area_example_extras(life_area_id)")
         .eq("owner_id", userId)
         .order("title")
         .range(from, to),
@@ -58,7 +69,7 @@ export class SupabaseAreaExampleRepository implements AreaExampleRepository {
     return rows.map((row) => ({
       title: row.title,
       lifeAreaId: row.life_area_id as LifeAreaId | null,
-      alsoLifeAreaId: row.also_life_area_id as LifeAreaId | null,
+      alsoLifeAreaIds: extrasOf(row),
     }));
   }
 }

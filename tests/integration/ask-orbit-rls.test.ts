@@ -75,23 +75,6 @@ describe("area_examples: row level security", () => {
     expect(
       (await b.client.from("area_examples").insert(example(b.id, theirs))).error,
     ).not.toBeNull();
-    const mine = await newArea(b.id);
-    expect(
-      (
-        await b.client
-          .from("area_examples")
-          .insert(example(b.id, mine, { also_life_area_id: theirs }))
-      ).error,
-    ).not.toBeNull();
-  });
-
-  it("the also area differs from the primary", async () => {
-    const a = await newUser("a");
-    const area = await newArea(a.id);
-    const res = await a.client
-      .from("area_examples")
-      .insert(example(a.id, area, { also_life_area_id: area }));
-    expect(res.error).not.toBeNull();
   });
 
   it("deleting a user removes their examples", async () => {
@@ -103,29 +86,8 @@ describe("area_examples: row level security", () => {
   });
 });
 
-describe("events: also area and guess state", () => {
-  it("an also area equal to the primary is refused", async () => {
-    const a = await newUser("a");
-    const area = await newArea(a.id);
-    const res = await a.client.from("events").insert({
-      owner_id: a.id,
-      title: "x",
-      ...timed,
-      life_area_id: area,
-      also_life_area_id: area,
-    });
-    expect(res.error).not.toBeNull();
-  });
-
-  it("an also area of another user is refused", async () => {
-    const [a, b] = [await newUser("a"), await newUser("b")];
-    const theirs = await newArea(a.id);
-    const res = await b.client
-      .from("events")
-      .insert({ owner_id: b.id, title: "x", ...timed, also_life_area_id: theirs });
-    expect(res.error).not.toBeNull();
-  });
-
+// An extra area's own rules (owner's, never the main) are in extra-areas-rls.test.ts.
+describe("events: guess state", () => {
   it("area_guess accepts only confident, unsure, none", async () => {
     const a = await newUser("a");
     const ev = await newEvent(a, { area_guess: "unsure" });
@@ -141,13 +103,12 @@ describe("events: also area and guess state", () => {
 
   it("setting only areas and the guess, even as the user, keeps updated_at; a title change bumps it", async () => {
     const a = await newUser("a");
-    const [one, two] = [await newArea(a.id, "One"), await newArea(a.id, "Two")];
+    const one = await newArea(a.id, "One");
     const ev = await newEvent(a);
     const set = await a.client
       .from("events")
       .update({
         life_area_id: one,
-        also_life_area_id: two,
         area_guess: "confident",
         area_set_by_user: true,
       })
@@ -163,40 +124,54 @@ describe("events: also area and guess state", () => {
 });
 
 describe("events: area columns", () => {
-  it("changing only the also area, or only the guess, keeps updated_at", async () => {
+  it("changing only the extras, or only the guess, keeps updated_at", async () => {
     const a = await newUser("a");
     const [one, two] = [await newArea(a.id, "One"), await newArea(a.id, "Two")];
     const ev = await newEvent(a, { life_area_id: one });
-    for (const change of [{ also_life_area_id: two }, { area_guess: "unsure" }]) {
-      const res = await a.client.from("events").update(change).eq("id", ev.id).select("id");
-      expect(res.data).toHaveLength(1);
-      const t = await stamps(a, ev.id);
-      expect(t.updated_at, JSON.stringify(change)).toBe(t.created_at);
-    }
+    const extras = await a.client.rpc("set_event_extras", {
+      p_event_ids: [ev.id],
+      p_area_ids: [two],
+    });
+    expect(extras.error).toBeNull();
+    const res = await a.client
+      .from("events")
+      .update({ area_guess: "unsure" })
+      .eq("id", ev.id)
+      .select("id");
+    expect(res.data).toHaveLength(1);
+    const t = await stamps(a, ev.id);
+    expect(t.updated_at).toBe(t.created_at);
   });
 
-  it("apply_series_edit and restore_event write the also area and the guess", async () => {
+  it("apply_series_edit and restore_event write the extras and the guess", async () => {
     const a = await newUser("a");
     const [one, two] = [await newArea(a.id, "One"), await newArea(a.id, "Two")];
     const ev = await newEvent(a, { life_area_id: one });
     const edit = await a.client.rpc("apply_series_edit", {
       p_writes: [
-        { op: "update", id: ev.id, fields: { also_life_area_id: two, area_guess: "unsure" } },
+        { op: "update", id: ev.id, fields: { extra_area_ids: [two], area_guess: "unsure" } },
       ],
     } as never);
     expect(edit.error).toBeNull();
-    const read = () =>
-      a.client.from("events").select("also_life_area_id, area_guess").eq("id", ev.id).single();
-    expect((await read()).data).toEqual({ also_life_area_id: two, area_guess: "unsure" });
+    const read = async () =>
+      (
+        await a.client
+          .from("events")
+          .select("area_guess, event_extra_areas(life_area_id)")
+          .eq("id", ev.id)
+          .single()
+      ).data;
+    const expected = { area_guess: "unsure", event_extra_areas: [{ life_area_id: two }] };
+    expect(await read()).toEqual(expected);
 
     const row = (await a.client.from("events").select("*").eq("id", ev.id).single()).data!;
     await a.client.from("events").delete().eq("id", ev.id);
     const restored = await a.client.rpc("restore_event", {
-      p_event: row,
+      p_event: { ...row, extra_area_ids: [two] },
       p_import_id: null as never,
     });
     expect(restored.error).toBeNull();
-    expect((await read()).data).toEqual({ also_life_area_id: two, area_guess: "unsure" });
+    expect(await read()).toEqual(expected);
   });
 });
 

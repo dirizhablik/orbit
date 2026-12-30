@@ -23,25 +23,45 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "area_examples": {
+            "area_example_extras": {
                   Row: {
-                    "also_life_area_id": string | null,"created_at": string,"life_area_id": string | null,"owner_id": string,"title": string,"updated_at": string,"vector": (number)[]
+                    "life_area_id": string,"owner_id": string,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "also_life_area_id"?: string | null,"created_at"?: string,"life_area_id"?: string | null,"owner_id": string,"title": string,"updated_at"?: string,"vector": (number)[]
+                    "life_area_id": string,"owner_id": string,"title": string
                   }
                   Update: {
-                    "also_life_area_id"?: string | null,"created_at"?: string,"life_area_id"?: string | null,"owner_id"?: string,"title"?: string,"updated_at"?: string,"vector"?: (number)[]
+                    "life_area_id"?: string,"owner_id"?: string,"title"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "area_examples_owner_id_also_life_area_id_fkey"
-      columns: ["owner_id","also_life_area_id"]
+      foreignKeyName: "area_example_extras_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
 isOneToOne: false
       referencedRelation: "life_areas"
       referencedColumns: ["owner_id","id"]
     },{
+      foreignKeyName: "area_example_extras_owner_id_title_fkey"
+      columns: ["owner_id","title"]
+isOneToOne: false
+      referencedRelation: "area_examples"
+      referencedColumns: ["owner_id","title"]
+    }
+                  ]
+                },"area_examples": {
+                  Row: {
+                    "created_at": string,"life_area_id": string | null,"owner_id": string,"title": string,"updated_at": string,"vector": (number)[]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"life_area_id"?: string | null,"owner_id": string,"title": string,"updated_at"?: string,"vector": (number)[]
+                  }
+                  Update: {
+                    "created_at"?: string,"life_area_id"?: string | null,"owner_id"?: string,"title"?: string,"updated_at"?: string,"vector"?: (number)[]
+                  }
+                  Relationships: [
+                    {
       foreignKeyName: "area_examples_owner_id_life_area_id_fkey"
       columns: ["owner_id","life_area_id"]
 isOneToOne: false
@@ -143,25 +163,45 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"events": {
+                },"event_extra_areas": {
                   Row: {
-                    "also_life_area_id": string | null,"area_guess": string | null,"area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"task_id": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                    "event_id": string,"life_area_id": string,"owner_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "also_life_area_id"?: string | null,"area_guess"?: string | null,"area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                    "event_id": string,"life_area_id": string,"owner_id": string
                   }
                   Update: {
-                    "also_life_area_id"?: string | null,"area_guess"?: string | null,"area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                    "event_id"?: string,"life_area_id"?: string,"owner_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "events_also_life_area_fkey"
-      columns: ["owner_id","also_life_area_id"]
+      foreignKeyName: "event_extra_areas_owner_id_event_id_fkey"
+      columns: ["owner_id","event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["owner_id","id"]
+    },{
+      foreignKeyName: "event_extra_areas_owner_id_life_area_id_fkey"
+      columns: ["owner_id","life_area_id"]
 isOneToOne: false
       referencedRelation: "life_areas"
       referencedColumns: ["owner_id","id"]
-    },{
+    }
+                  ]
+                },"events": {
+                  Row: {
+                    "area_guess": string | null,"area_set_by_user": boolean,"busy": boolean,"cancelled": boolean,"created_at": string,"end_at": string | null,"end_date": string | null,"id": string,"life_area_id": string | null,"location": string | null,"meeting_link": string | null,"notes": string | null,"original_start_at": string | null,"original_start_date": string | null,"owner_id": string,"recurrence": string | null,"recurring_event_id": string | null,"start_at": string | null,"start_date": string | null,"task_id": string | null,"time_zone": string | null,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_guess"?: string | null,"area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id": string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "area_guess"?: string | null,"area_set_by_user"?: boolean,"busy"?: boolean,"cancelled"?: boolean,"created_at"?: string,"end_at"?: string | null,"end_date"?: string | null,"id"?: string,"life_area_id"?: string | null,"location"?: string | null,"meeting_link"?: string | null,"notes"?: string | null,"original_start_at"?: string | null,"original_start_date"?: string | null,"owner_id"?: string,"recurrence"?: string | null,"recurring_event_id"?: string | null,"start_at"?: string | null,"start_date"?: string | null,"task_id"?: string | null,"time_zone"?: string | null,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
       foreignKeyName: "events_owner_id_life_area_id_fkey"
       columns: ["owner_id","life_area_id"]
 isOneToOne: false
@@ -449,8 +489,20 @@ isOneToOne: false
 "import_events":
 { Args: { "p_events": Json,"p_imports": Json,"p_owner": string,"p_replace": (string)[] }; Returns: number
                            },
+"insert_event":
+{ Args: { "p_event": Json }; Returns: undefined
+                           },
 "restore_event":
 { Args: { "p_event": Json,"p_import_id": string }; Returns: undefined
+                           },
+"set_event_extras":
+{ Args: { "p_area_ids": (string)[],"p_event_ids": (string)[] }; Returns: undefined
+                           },
+"set_example_extras":
+{ Args: { "p_area_ids": (string)[],"p_title": string }; Returns: undefined
+                           },
+"set_guessed_areas":
+{ Args: { "p_owner": string,"p_updates": Json }; Returns: undefined
                            },
 "upsert_synced_tasks":
 { Args: { "p_rows": Json }; Returns: number

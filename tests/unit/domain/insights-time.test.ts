@@ -14,6 +14,7 @@ import {
   minutesByArea,
   spansOf,
   weeklyMinutes,
+  weeklyRealMinutes,
   weeklyMinutesSoFar,
 } from "@/modules/insights/domain";
 import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/shared/domain";
@@ -21,6 +22,7 @@ import type { Instant, LifeAreaId, LocalDate, TimeZoneId } from "@/modules/share
 const NY = "America/New_York" as TimeZoneId;
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as LifeAreaId;
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" as LifeAreaId;
+const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc" as LifeAreaId;
 const d = (s: string) => s as LocalDate;
 const at = (s: string) => s as Instant;
 
@@ -29,7 +31,7 @@ function ev(
   start: string,
   end: string,
   area: LifeAreaId | null = A,
-  also: LifeAreaId | null = null,
+  ...also: LifeAreaId[]
 ): CalendarItem {
   return {
     key,
@@ -37,9 +39,9 @@ function ev(
     title: key,
     timing: { kind: "timed", start: at(start), end: at(end) },
     lifeAreaId: area,
-    alsoLifeAreaId: also,
+    alsoLifeAreaIds: also,
     busy: true,
-  } as CalendarItem;
+  } as unknown as CalendarItem;
 }
 function day(date: string, ...timed: CalendarItem[]): CalendarDay {
   return { date: d(date), allDay: [], timed, due: [] };
@@ -81,7 +83,7 @@ describe("minutesByArea", () => {
     const allDay = {
       ...ev("y", "2026-12-08T15:00:00.000Z", "2026-12-08T16:00:00.000Z"),
       timing: { kind: "all_day", startDate: d("2026-12-08"), endDate: d("2026-12-09") },
-    } as CalendarItem;
+    } as unknown as CalendarItem;
     expect(spans([due as CalendarItem, allDay])).toEqual([]);
   });
   it("counts only up to until", () => {
@@ -95,36 +97,34 @@ describe("two-area events", () => {
   const spans = (items: CalendarItem[]) => spansOf([day("2026-12-08", ...items)], NY);
   const hour = ["2026-12-08T15:00:00.000Z", "2026-12-08T16:00:00.000Z"] as const;
   const r = range("2026-12-08", "2026-12-09");
-  it("counts fully under each area, or half under each", () => {
-    const s = spans([ev("a", ...hour, A, B)]);
-    const full = minutesByArea(s, r, FAR);
-    const half = minutesByArea(s, r, FAR, "half");
-    expect([full.get(A), full.get(B)]).toEqual([60, 60]);
-    expect([half.get(A), half.get(B)]).toEqual([30, 30]);
+  it("counts fully under each area", () => {
+    const m = minutesByArea(spans([ev("a", ...hour, A, B)]), r, FAR);
+    expect([m.get(A), m.get(B)]).toEqual([60, 60]);
   });
-  it("leaves a one-area span unchanged under both", () => {
-    const s = spans([ev("a", ...hour)]);
-    expect(minutesByArea(s, r, FAR, "half").get(A)).toBe(60);
-    expect(minutesByArea(s, r, FAR).get(A)).toBe(60);
+  it("counts three extras fully under each", () => {
+    const s = spans([ev("a", ...hour, A, B, C)]);
+    const m = minutesByArea(s, r, FAR);
+    expect([m.get(A), m.get(B), m.get(C)]).toEqual([60, 60, 60]);
   });
-  it("merges overlaps per area; the heavier share wins where they overlap", () => {
+  it("merges overlaps per area", () => {
     const s = spans([
       ev("a", ...hour, A, B),
       ev("b", "2026-12-08T15:30:00.000Z", "2026-12-08T16:30:00.000Z", A),
     ]);
-    expect(minutesByArea(s, r, FAR).get(A)).toBe(90);
-    const half = minutesByArea(s, r, FAR, "half");
-    // A: 15:00-15:30 half (15) + 15:30-16:30 full (60)
-    expect([half.get(A), half.get(B)]).toEqual([75, 30]);
+    const m = minutesByArea(s, r, FAR);
+    expect([m.get(A), m.get(B)]).toEqual([90, 60]);
   });
-  it("keeps the week's total at real time in half share", () => {
+  it("weeklyRealMinutes counts a 3-area hour once and merges overlaps", () => {
     const weeks = [{ start: d("2026-12-07"), end: d("2026-12-14") }];
-    const [w] = weeklyMinutes(spans([ev("a", ...hour, A, B)]), weeks, FAR, "half");
-    expect([...w!.values()].reduce((a, b) => a + b, 0)).toBe(60);
+    const s = spans([
+      ev("a", ...hour, A, B, C),
+      ev("b", "2026-12-08T15:30:00.000Z", "2026-12-08T16:30:00.000Z"),
+    ]);
+    expect(weeklyRealMinutes(s, weeks, FAR)).toEqual([90]);
   });
-  it("splits time-of-day buckets by share", () => {
-    const row = bucketMinutes(spans([ev("a", ...hour, A, B)]), NY, "half");
-    expect([row.get(A)!.morning, row.get(B)!.morning]).toEqual([30, 30]);
+  it("splits time-of-day buckets fully per area", () => {
+    const row = bucketMinutes(spans([ev("a", ...hour, A, B)]), NY);
+    expect([row.get(A)!.morning, row.get(B)!.morning]).toEqual([60, 60]);
   });
 });
 
@@ -251,7 +251,7 @@ describe("weeklyMinutesSoFar", () => {
         return day(date, ev(`a${date}`, iso(9), iso(10)), ev(`b${date}`, iso(15), iso(16)));
       }),
     );
-    return weeklyMinutesSoFar(spansOf(days, zone), weeks, at(nowIso), zone, "full").map(
+    return weeklyMinutesSoFar(spansOf(days, zone), weeks, at(nowIso), zone).map(
       (m) => m.get(A) ?? 0,
     );
   };

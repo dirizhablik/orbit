@@ -84,8 +84,8 @@ export interface EventPatch {
   title?: string;
   timing?: TimingInput;
   lifeAreaId?: LifeAreaId | null;
-  /** A second area; sent only beside `lifeAreaId`, never equal to it. Left out, an area edit clears it. */
-  alsoLifeAreaId?: LifeAreaId | null;
+  /** Extra areas; sent only beside `lifeAreaId`, never containing it. Left out, an area edit clears them. */
+  alsoLifeAreaIds?: readonly LifeAreaId[];
   location?: string | null;
   meetingLink?: string | null;
   notes?: string | null;
@@ -95,18 +95,30 @@ export interface EventPatch {
 }
 
 const atLeastOne = (o: object) => Object.values(o).some((v) => v !== undefined);
-/** An also area comes with the primary beside it, and isn't the primary. */
-const alsoFits = (a: { lifeAreaId?: LifeAreaId | null; alsoLifeAreaId?: LifeAreaId | null }) =>
-  a.alsoLifeAreaId === undefined ||
+
+/** An event's extra areas as they may be stored: none without a main, never the main, no duplicates. */
+export function extrasFor(main: LifeAreaId | null, extras: readonly LifeAreaId[]): LifeAreaId[] {
+  return main === null ? [] : [...new Set(extras)].filter((id) => id !== main);
+}
+
+/** Extras come with the main beside them and already follow the rules of `extrasFor`. */
+const extrasFit = (a: {
+  lifeAreaId?: LifeAreaId | null;
+  alsoLifeAreaIds?: readonly LifeAreaId[];
+}) =>
+  a.alsoLifeAreaIds === undefined ||
   (a.lifeAreaId !== undefined &&
-    (a.alsoLifeAreaId === null || (a.lifeAreaId !== null && a.alsoLifeAreaId !== a.lifeAreaId)));
+    extrasFor(a.lifeAreaId, a.alsoLifeAreaIds).length === a.alsoLifeAreaIds.length);
+
+/** At trust boundaries; a sanity cap, not a product limit. */
+export const ExtraAreasSchema = z.array(LifeAreaIdSchema).max(50);
 
 export const EventPatchSchema = z
   .object({
     title: Title,
     timing: TimingInputSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
-    alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+    alsoLifeAreaIds: ExtraAreasSchema,
     location: optionalText(LOCATION_MAX),
     meetingLink: LinkField,
     notes: optionalText(NOTES_MAX),
@@ -116,14 +128,14 @@ export const EventPatchSchema = z
   .partial()
   .strict()
   .refine(atLeastOne, "Nothing to change")
-  .refine(alsoFits, "Invalid also area") as unknown as z.ZodType<EventPatch>;
+  .refine(extrasFit, "Invalid extra areas") as unknown as z.ZodType<EventPatch>;
 
 export const NewEventInputSchema = z
   .object({
     title: Title,
     timing: TimingInputSchema,
     lifeAreaId: LifeAreaIdSchema.nullable(),
-    alsoLifeAreaId: LifeAreaIdSchema.nullable().optional(),
+    alsoLifeAreaIds: ExtraAreasSchema.optional(),
     /** The user picked the areas in the editor: Orbit learns the title. Other callers' areas don't teach. */
     areaPicked: z.literal(true).optional(),
     location: optionalText(LOCATION_MAX),
@@ -133,7 +145,7 @@ export const NewEventInputSchema = z
     rule: RepeatRuleSchema.optional(),
   })
   .strict()
-  .refine(alsoFits, "Invalid also area");
+  .refine(extrasFit, "Invalid extra areas");
 
 /** Which dates of a repeating event an edit applies to; without one, "this". */
 export const ScopeSchema = z.enum(["this", "following", "all"]);
@@ -171,7 +183,7 @@ const StoredFieldsSchema = z.object({
   title: z.string().min(1).max(TITLE_MAX),
   timing: EventTimingSchema,
   lifeAreaId: LifeAreaIdSchema.nullable(),
-  alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+  alsoLifeAreaIds: ExtraAreasSchema,
   areaGuess: AreaGuessSchema.nullable(),
   location: z.string().nullable(),
   meetingLink: MeetingLinkSchema.nullable(),
@@ -200,7 +212,7 @@ const RestorableEventSchema = z
     busy: z.boolean(),
     cancelled: z.boolean(),
     lifeAreaId: LifeAreaIdSchema.nullable(),
-    alsoLifeAreaId: LifeAreaIdSchema.nullable(),
+    alsoLifeAreaIds: ExtraAreasSchema,
     areaGuess: AreaGuessSchema.nullable(),
     areaSetByUser: z.boolean(),
     taskId: TaskIdSchema.nullable(),

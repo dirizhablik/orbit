@@ -33,8 +33,8 @@ export interface CalendarItem {
   title: string;
   timing: CalendarTiming;
   lifeAreaId: LifeAreaId | null;
-  /** A second area the item counts for (never `lifeAreaId`); null for due items. */
-  alsoLifeAreaId: LifeAreaId | null;
+  /** Extra areas the item counts for (never `lifeAreaId`); empty for due items. */
+  alsoLifeAreaIds: readonly LifeAreaId[];
   /** How sure Orbit was of the areas; null when the user set them (and for due items). */
   areaGuess: "confident" | "unsure" | "none" | null;
   /** Where an imported item came from; null for events made in Orbit. */
@@ -139,7 +139,7 @@ export function buildCalendar(input: {
           ? { kind: "timed", start: t.start, end: t.end }
           : { kind: "all_day", startDate: t.startDate, endDate: t.endDate },
       lifeAreaId: event.lifeAreaId,
-      alsoLifeAreaId: event.alsoLifeAreaId,
+      alsoLifeAreaIds: event.alsoLifeAreaIds,
       // Sorted by the user means no guess, whatever an older write left.
       areaGuess: event.areaSetByUser ? null : event.areaGuess,
       origin: origin && { provider: origin.provider, calendarName: origin.calendarName },
@@ -233,7 +233,7 @@ export function buildCalendar(input: {
       title: task.title,
       timing: { kind: "due", at, date },
       lifeAreaId: taskAreaId(task, found.source, areas),
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       areaGuess: null,
       origin: { provider: "canvas", calendarName: "Canvas" },
       sourceColor: found.source.color,

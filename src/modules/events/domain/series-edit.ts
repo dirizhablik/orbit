@@ -38,7 +38,7 @@ export type SeriesFields = Partial<
     | "title"
     | "timing"
     | "lifeAreaId"
-    | "alsoLifeAreaId"
+    | "alsoLifeAreaIds"
     | "areaGuess"
     | "areaSetByUser"
     | "location"
@@ -263,7 +263,7 @@ function endBefore(series: StoredEvent, rule: RepeatRule, cut: LocalDate): Serie
 /** The values a new row made from `row` starts with. */
 function baseFields(row: StoredEvent) {
   const { title, notes, location, meetingLink, busy, lifeAreaId, areaSetByUser } = row;
-  const { alsoLifeAreaId, areaGuess } = row;
+  const { alsoLifeAreaIds, areaGuess } = row;
   return {
     title,
     notes,
@@ -271,7 +271,7 @@ function baseFields(row: StoredEvent) {
     meetingLink,
     busy,
     lifeAreaId,
-    alsoLifeAreaId,
+    alsoLifeAreaIds,
     areaGuess,
     areaSetByUser,
   };

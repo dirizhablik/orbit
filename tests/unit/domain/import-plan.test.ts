@@ -10,6 +10,7 @@ import {
 import type { ImportedEventDraft } from "@/modules/integrations/domain";
 import type { GoogleItem } from "@/modules/integrations/domain";
 import {
+  canonicalInstant,
   EventIdSchema,
   LifeAreaIdSchema,
   LocalDateSchema,
@@ -473,14 +474,45 @@ describe("planGoogleImport", () => {
     it("a Google event matching an unedited Canvas event replaces it; an edited one is kept beside it", () => {
       const steps = plan([oneOff("g", google)], {
         canvasCandidates: [
-          { id: eid(1), title: canvasTitle, range, edited: false },
-          { id: eid(2), title: canvasTitle, range, edited: true },
+          { id: eid(1), title: canvasTitle, range, edited: false, areas: null },
+          { id: eid(2), title: canvasTitle, range, edited: true, areas: null },
         ],
       });
       expect(steps).toEqual([
         expect.objectContaining({ kind: "create", key: "g" }),
         { kind: "replace", eventId: eid(1) },
       ]);
+    });
+
+    it("a Google one-off replacing a sorted Canvas copy takes its main and extras, as the user's", () => {
+      const steps = creates(
+        plan([oneOff("g", google)], {
+          canvasCandidates: [
+            {
+              id: eid(1),
+              title: canvasTitle,
+              range,
+              edited: false,
+              areas: { lifeAreaId: school.id, alsoLifeAreaIds: [gym.id] },
+            },
+          ],
+        }),
+      );
+      expect(steps[0]?.event).toMatchObject({
+        lifeAreaId: school.id,
+        alsoLifeAreaIds: [gym.id],
+        areaSetByUser: true,
+        areaGuess: null,
+      });
+    });
+
+    it("replacing an unsorted Canvas copy keeps the Google event's own areas", () => {
+      const [step] = creates(
+        plan([oneOff("g", google)], {
+          canvasCandidates: [{ id: eid(1), title: canvasTitle, range, edited: false, areas: null }],
+        }),
+      );
+      expect(step?.event).toMatchObject({ alsoLifeAreaIds: [], areaSetByUser: false });
     });
 
     it("a series replaces a Canvas event on one of its occurrences, once", () => {
@@ -491,7 +523,7 @@ describe("planGoogleImport", () => {
         timeZone: NY,
       });
       const steps = plan([series("s", weekly, ["RRULE:FREQ=WEEKLY"])], {
-        canvasCandidates: [{ id: eid(1), title: canvasTitle, range, edited: false }],
+        canvasCandidates: [{ id: eid(1), title: canvasTitle, range, edited: false, areas: null }],
       });
       expect(steps.filter((s) => s.kind === "replace")).toEqual([
         { kind: "replace", eventId: eid(1) },
@@ -504,7 +536,7 @@ describe("planGoogleImport", () => {
       end: instant("2026-12-01T21:15:00Z"),
       timeZone: NY,
     });
-    const candidate = { id: eid(1), title: canvasTitle, range, edited: false };
+    const candidate = { id: eid(1), title: canvasTitle, range, edited: false, areas: null };
 
     it("no replace when Google cancelled that occurrence, or an EXDATE removes the slot", () => {
       const cancelled = occurrence(
@@ -554,8 +586,136 @@ describe("planGoogleImport", () => {
       ]);
     });
 
+    describe("a series over Canvas weeks the user sorted", () => {
+      const friends = makeArea({
+        id: LifeAreaIdSchema.parse("00000000-0000-4000-8000-000000000203"),
+        kind: "relationships",
+        name: "Friends",
+      });
+      // Wednesdays 10:00 New York; DST starts 2027-03-14, between weeks 3 and 4.
+      const quiz = draft("Weekly Quiz", timed("2027-02-24T15:00:00Z", "2027-02-24T15:30:00Z"));
+      const weekStarts = [
+        "2027-02-24T15:00:00Z",
+        "2027-03-03T15:00:00Z",
+        "2027-03-10T15:00:00Z", // week 3, EST
+        "2027-03-17T14:00:00Z",
+        "2027-03-24T14:00:00Z", // week 5, EDT
+      ];
+      const canvasWeek = (
+        n: number,
+        areas: { lifeAreaId: typeof school.id; alsoLifeAreaIds: (typeof school.id)[] } | null,
+        start = weekStarts[n - 1]!,
+      ) => ({
+        id: eid(n),
+        title: "Weekly Quiz [CS1800.MERGED.202730]",
+        range: { start: instant(start), end: canonicalInstant(Date.parse(start) + 30 * 60_000) },
+        edited: false,
+        areas,
+      });
+      const quizSeries = series("q", quiz, ["RRULE:FREQ=WEEKLY;COUNT=10"]);
+
+      it("a Google series replacing two sorted Canvas weeks keeps each week's areas as a one-week exception", () => {
+        const steps = plan([quizSeries], {
+          areas: [school, gym, friends],
+          canvasCandidates: [
+            canvasWeek(1, null),
+            canvasWeek(2, null),
+            canvasWeek(3, { lifeAreaId: school.id, alsoLifeAreaIds: [friends.id] }),
+            canvasWeek(4, null),
+            canvasWeek(5, { lifeAreaId: school.id, alsoLifeAreaIds: [] }),
+          ],
+        });
+        expect(steps.filter((s) => s.kind === "replace")).toHaveLength(5);
+        const [master, ...exceptions] = creates(steps);
+        expect(master).toMatchObject({ key: "q", event: { areaSetByUser: false } });
+        expect(exceptions).toEqual([
+          {
+            kind: "create",
+            key: "q_20270310T150000Z",
+            seriesKey: "q",
+            event: expect.objectContaining({
+              title: "Weekly Quiz",
+              timing: timed("2027-03-10T15:00:00Z", "2027-03-10T15:30:00Z"),
+              originalStart: instant("2027-03-10T15:00:00Z"),
+              recurringEventId: null,
+              cancelled: false,
+              rule: null,
+              lifeAreaId: school.id,
+              alsoLifeAreaIds: [friends.id],
+              areaSetByUser: true,
+              areaGuess: null,
+            }),
+          },
+          {
+            kind: "create",
+            key: "q_20270324T140000Z",
+            seriesKey: "q",
+            event: expect.objectContaining({
+              timing: timed("2027-03-24T14:00:00Z", "2027-03-24T14:30:00Z"),
+              originalStart: instant("2027-03-24T14:00:00Z"),
+              lifeAreaId: school.id,
+              alsoLifeAreaIds: [],
+              areaSetByUser: true,
+              areaGuess: null,
+            }),
+          },
+        ]);
+      });
+
+      it("unsorted Canvas weeks replaced by a series get no exception", () => {
+        const steps = plan([quizSeries], {
+          canvasCandidates: [1, 2, 3, 4, 5].map((n) => canvasWeek(n, null)),
+        });
+        expect(steps.filter((s) => s.kind === "replace")).toHaveLength(5);
+        expect(creates(steps).map((s) => s.key)).toEqual(["q"]);
+      });
+
+      it("a sorted week that Google already sent as a moved occurrence gets the areas on that occurrence, not a second exception", () => {
+        // Week 3 moved to Thursday; the user sorted the Canvas copy at the new time.
+        const moved = occurrence(
+          "q_20270310T150000Z",
+          "q",
+          "2027-03-10T15:00:00Z",
+          draft("Weekly Quiz", timed("2027-03-11T15:00:00Z", "2027-03-11T15:30:00Z")),
+          "2026-12-01T00:00:00Z",
+        );
+        const steps = plan([quizSeries, moved], {
+          areas: [school, gym, friends],
+          canvasCandidates: [
+            canvasWeek(3, { lifeAreaId: school.id, alsoLifeAreaIds: [friends.id] }, weekStarts[2]),
+            canvasWeek(
+              6,
+              { lifeAreaId: school.id, alsoLifeAreaIds: [friends.id] },
+              "2027-03-11T15:00:00Z",
+            ),
+          ],
+        });
+        // The old Wednesday slot is no occurrence any more, so its Canvas copy stays.
+        expect(steps.filter((s) => s.kind === "replace")).toEqual([
+          { kind: "replace", eventId: eid(6) },
+        ]);
+        const [, ...exceptions] = creates(steps);
+        expect(exceptions).toEqual([
+          {
+            kind: "create",
+            key: "q_20270310T150000Z",
+            seriesKey: "q",
+            event: expect.objectContaining({
+              timing: timed("2027-03-11T15:00:00Z", "2027-03-11T15:30:00Z"),
+              originalStart: "2027-03-10T15:00:00Z",
+              cancelled: false,
+              lifeAreaId: school.id,
+              alsoLifeAreaIds: [friends.id],
+              areaSetByUser: true,
+              areaGuess: null,
+            }),
+          },
+        ]);
+      });
+    });
+
     it("never replaces for a seen or skipped key, or twice for one Canvas event", () => {
-      const candidates = [{ id: eid(1), title: canvasTitle, range, edited: false }];
+      const candidates = [{ id: eid(1), title: canvasTitle, range, edited: false, areas: null }];
       expect(
         plan([oneOff("g", google)], {
           canvasCandidates: candidates,

@@ -1,3 +1,4 @@
+import { extrasFor } from "@/modules/events/domain/edit";
 import { resolveAreaId } from "@/modules/integrations/domain/areas";
 import { nameMatches } from "@/modules/insights/domain/people";
 import { normalizeTitle } from "@/modules/insights/domain/track";
@@ -20,14 +21,15 @@ export const GUESS_CONFIG = {
 export type AreaExample = {
   title: string;
   lifeAreaId: LifeAreaId | null;
-  alsoLifeAreaId: LifeAreaId | null;
+  alsoLifeAreaIds: readonly LifeAreaId[];
   vector: readonly number[];
 };
 
 export type GuessState = "confident" | "unsure" | "none";
 export type AreaGuess = {
   lifeAreaId: LifeAreaId | null;
-  alsoLifeAreaId: LifeAreaId | null;
+  /** An exact example brings back all its active extras; every other path gives at most one. */
+  alsoLifeAreaIds: readonly LifeAreaId[];
   /** null: not guessed yet (the embedder was down), so a later backfill tries again. */
   guess: GuessState | null;
 };
@@ -78,7 +80,7 @@ function rankByMeaning(
   for (const e of examples) {
     const sim = cosine(titleVector, e.vector);
     vote(e.lifeAreaId, sim, GUESS_CONFIG);
-    vote(e.alsoLifeAreaId, sim, GUESS_CONFIG);
+    for (const id of e.alsoLifeAreaIds) vote(id, sim, GUESS_CONFIG);
   }
   for (const a of areas) {
     const v = areaVectors.get(a.id);
@@ -109,10 +111,9 @@ export function guessAreas(input: {
     (e) => normalizeTitle(e.title) === norm && (e.lifeAreaId === null || isActive(e.lifeAreaId)),
   );
   if (exact) {
-    const also = isActive(exact.alsoLifeAreaId) ? exact.alsoLifeAreaId : null;
     return {
       lifeAreaId: exact.lifeAreaId,
-      alsoLifeAreaId: exact.lifeAreaId ? also : null,
+      alsoLifeAreaIds: extrasFor(exact.lifeAreaId, exact.alsoLifeAreaIds.filter(isActive)),
       guess: "confident",
     };
   }
@@ -162,6 +163,6 @@ export function guessAreas(input: {
   }
 
   return primary === null
-    ? { lifeAreaId: null, alsoLifeAreaId: null, guess: "none" }
-    : { lifeAreaId: primary, alsoLifeAreaId: also === primary ? null : also, guess };
+    ? { lifeAreaId: null, alsoLifeAreaIds: [], guess: "none" }
+    : { lifeAreaId: primary, alsoLifeAreaIds: extrasFor(primary, also ? [also] : []), guess };
 }

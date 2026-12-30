@@ -7,6 +7,7 @@ import {
   dateIn,
   isAction,
   newYorkTime,
+  openEditor,
   signInInNewYork,
   timeline,
   toast,
@@ -225,6 +226,80 @@ test("Me with two areas' events: This week shows both areas' hours; no axe viola
   await page.goto(`/areas/${school}`);
   await expect(page.getByRole("heading", { name: "Checklist" })).toBeVisible();
   await expectNoAxeViolations(page);
+});
+
+test("an event in School, Friends and Gym keeps all three after a reload, and a 1-hour one adds 1h to each on Me", async ({
+  page,
+  isMobile,
+}) => {
+  const today = dateIn(ZONE);
+  // 00:00-01:00 today is this week's and in the past once an hour has gone by.
+  test.skip(Date.now() < Date.parse(newYorkTime(today, "01:00")), "today is under 1 hour old");
+  const owner = await signInInNewYork(page);
+  const school = await areaId(owner, "School");
+  await seedIn(owner, school, "Seminar", ...on(today, "00:00", "01:00"));
+  const schoolColor = (
+    await adminClient().from("life_areas").select("color").eq("id", school).single()
+  ).data?.color;
+  expect(schoolColor).toBeTruthy();
+  const stored = async () =>
+    (
+      await adminClient().from("event_extra_areas").select("life_areas(name)").eq("owner_id", owner)
+    ).data
+      ?.map((r) => (r.life_areas as unknown as { name: string }).name)
+      .sort();
+
+  await page.goto("/");
+  await calendarHydrated(page);
+  await openEditor(page, "Seminar", () =>
+    timeline(page)
+      .getByRole("button", { name: /^Seminar, / })
+      .click(),
+  );
+  const add = page.getByRole("button", { name: "Add an area this also counts for" });
+  for (const name of ["Friends", "Gym", "Clubs"]) {
+    await add.click();
+    await page.getByRole("menuitem", { name }).click();
+    await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  }
+  // What jsdom could not show: the menu pick leaves the editor open and makes no new event, and
+  // three chips wrap inside the 340px card.
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Seminar");
+  expect(await adminClient().from("events").select("id").eq("owner_id", owner)).toMatchObject({
+    data: [expect.anything()],
+  });
+  if (!isMobile) {
+    const card = page.getByRole("dialog", { name: "Edit event" });
+    const fits = await card.evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
+  }
+  await page.getByRole("button", { name: "Remove Clubs" }).click();
+
+  await page.keyboard.press("Escape");
+  await expect(toast(page, "Event updated")).toBeVisible({ timeout: 15_000 });
+  await expect.poll(stored).toEqual(["Friends", "Gym"]);
+
+  await page.reload();
+  await calendarHydrated(page);
+  // The block keeps the main area's color, whatever the extras.
+  const block = timeline(page).getByRole("button", { name: /^Seminar, / });
+  const painted = await block.evaluate((el) =>
+    (el.closest("[style*='--c']") as HTMLElement | null)?.style.getPropertyValue("--c"),
+  );
+  expect(painted).toBe(schoolColor);
+  await openEditor(page, "Seminar", () =>
+    timeline(page)
+      .getByRole("button", { name: /^Seminar, / })
+      .click(),
+  );
+  for (const name of ["Friends", "Gym"])
+    await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.goto("/me");
+  const week = page.locator("#main").getByRole("region", { name: "This week" });
+  for (const name of ["School", "Friends", "Gym"])
+    await expect(week.getByText(new RegExp(`^${name}: 1h this week`))).toBeAttached();
 });
 
 /** Instants for `from`-`to` New York wall time on `date`. */

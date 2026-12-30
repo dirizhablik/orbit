@@ -37,7 +37,7 @@ const row = (n: number, title: string, over: Partial<UnsureRow> = {}): UnsureRow
   eventId: eventId(n),
   title,
   guessAreaId: GYM,
-  guessAlsoId: null,
+  guessAlsoIds: [],
   ...over,
 });
 
@@ -102,24 +102,24 @@ describe("Which area?", () => {
     expect(answer).toHaveBeenCalledWith({
       eventId: eventId(1),
       lifeAreaId: GYM,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
     expect(await screen.findByText("Sorted: Lift → Gym")).toBeTruthy();
   });
 
   it("a two-area guess asks for both and sends both", async () => {
-    const { answer } = setup([row(1, "Lecture", { guessAreaId: SCHOOL, guessAlsoId: GYM })]);
+    const { answer } = setup([row(1, "Lecture", { guessAreaId: SCHOOL, guessAlsoIds: [GYM] })]);
     fireEvent.click(screen.getByRole("button", { name: "School and Gym?" }));
     expect(answer).toHaveBeenCalledWith({
       eventId: eventId(1),
       lifeAreaId: SCHOOL,
-      alsoLifeAreaId: GYM,
+      alsoLifeAreaIds: [GYM],
     });
     expect(await screen.findByText("Sorted: Lecture → School and Gym")).toBeTruthy();
   });
 
   it("Other opens a picker of active areas; a pick answers with that area alone", async () => {
-    const { answer } = setup([row(1, "Lift", { guessAlsoId: SCHOOL })]);
+    const { answer } = setup([row(1, "Lift", { guessAlsoIds: [SCHOOL] })]);
     fireEvent.click(screen.getByRole("button", { name: "Other" }));
     const picker = screen.getByRole("combobox", { name: "Area for Lift" });
     const options = [...picker.querySelectorAll("option")].map((o) => o.textContent);
@@ -128,7 +128,7 @@ describe("Which area?", () => {
     expect(answer).toHaveBeenCalledWith({
       eventId: eventId(1),
       lifeAreaId: SCHOOL,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
     expect(titles()).toEqual([]);
     expect(await screen.findByText("Sorted: Lift → School")).toBeTruthy();
@@ -140,7 +140,7 @@ describe("Which area?", () => {
     expect(answer).toHaveBeenCalledWith({
       eventId: eventId(1),
       lifeAreaId: null,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
     });
     expect(screen.queryByRole("heading", { name: "Which area?" })).toBeNull();
     await act(() => Promise.resolve());

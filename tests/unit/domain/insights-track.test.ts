@@ -18,7 +18,7 @@ const spanIn = (weekIdx: number, title = "Practice", n = 0): Span => {
     key: `${weekIdx}-${n}-${title}`,
     title,
     lifeAreaId: AREA,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     busy: true,
     kind: "event",
     start: `${date}T10:00:00.000Z` as Instant,
@@ -52,7 +52,7 @@ describe("trackSuggestion", () => {
     const spans = inWeeks([2, 3, 4, 5, 6]).map((s) => ({
       ...s,
       lifeAreaId: null,
-      alsoLifeAreaId: AREA,
+      alsoLifeAreaIds: [AREA],
     }));
     expect(run(spans)?.weeks).toBe(5);
   });

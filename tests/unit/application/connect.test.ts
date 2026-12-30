@@ -361,8 +361,8 @@ describe("setCalendarSources", () => {
     // A Google calendar's events are guessed again: the new default is their primary.
     expect(deps.events.setAreasCalls).toEqual([
       expect.arrayContaining([
-        { id: auto, lifeAreaId: academics, alsoLifeAreaId: null, guess: "confident" },
-        { id: keyword, lifeAreaId: academics, alsoLifeAreaId: null, guess: "confident" },
+        { id: auto, lifeAreaId: academics, alsoLifeAreaIds: [], guess: "confident" },
+        { id: keyword, lifeAreaId: academics, alsoLifeAreaIds: [], guess: "confident" },
       ]),
     ]);
     expect([area(auto), area(keyword), area(mine), area(other)]).toEqual([

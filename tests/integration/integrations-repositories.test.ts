@@ -18,6 +18,7 @@ import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-reposi
 import { SupabaseSyncedItemRepository } from "@/infrastructure/db/synced-item-repository";
 import { exportAccountData } from "@/modules/profile/application/account-use-cases";
 import { importCanvas, importGoogle } from "@/modules/integrations/application/import";
+import { calendarDays } from "@/modules/integrations/application/views";
 import type {
   CalendarSourceInput,
   GoogleCalendarClient,
@@ -27,8 +28,10 @@ import {
   InstantSchema,
   LocalDateSchema,
   TimeZoneIdSchema,
+  type LifeAreaId,
   type UserId,
 } from "@/modules/shared/domain";
+import type { NewEvent } from "@/modules/events/domain/stored-event";
 import { adminClient, createTestUser, guessingDeps } from "./helpers";
 
 const at = (value: string) => InstantSchema.parse(value);
@@ -388,7 +391,7 @@ describe("integration repositories", () => {
           busy: true,
           cancelled: false,
           lifeAreaId: null,
-          alsoLifeAreaId: null,
+          alsoLifeAreaIds: [],
           areaGuess: null,
           areaSetByUser: false,
           taskId: null,
@@ -455,6 +458,79 @@ describe("integration repositories", () => {
     expect(result.tasks).toMatchObject([
       { id: orbitTask.data!.id, title: "Buy groceries", source: "orbit" },
     ]);
+  });
+
+  it("import_events writes each new event's extras", async () => {
+    const ctx = await setup("google", ["cal-1"]);
+    const area = async (name: string) => {
+      const res = await ctx.user.client
+        .from("life_areas")
+        .insert({
+          owner_id: ctx.ownerId,
+          name,
+          kind: "custom",
+          color: "#112233",
+          weight: 5,
+          sort_order: 0,
+        })
+        .select("id")
+        .single();
+      expect(res.error).toBeNull();
+      return res.data!.id as LifeAreaId;
+    };
+    const [main, x1, x2, x3] = [
+      await area("Main"),
+      await area("X1"),
+      await area("X2"),
+      await area("X3"),
+    ];
+    const events = new SupabaseEventRepository(ctx.user.client);
+    const event = (title: string, alsoLifeAreaIds: LifeAreaId[]): NewEvent => ({
+      id: events.newId(),
+      timing: { kind: "all_day", startDate: day("2026-12-08"), endDate: day("2026-12-09") },
+      title,
+      notes: null,
+      location: null,
+      meetingLink: null,
+      busy: true,
+      cancelled: false,
+      lifeAreaId: main,
+      alsoLifeAreaIds,
+      areaGuess: "unsure",
+      areaSetByUser: false,
+      taskId: null,
+      rule: null,
+      recurringEventId: null,
+      originalStart: null,
+    });
+    const importOf = (e: NewEvent, externalId: string) => ({
+      provider: "google" as const,
+      calendarExternalId: "cal-1",
+      externalId,
+      icalUid: null,
+      calendarSourceId: ctx.source("cal-1").id,
+      calendarName: "Personal",
+      eventId: e.id,
+    });
+    const [three, one] = [event("Gym with Sam", [x1, x2, x3]), event("Lunch", [x1])];
+    await new SupabaseImportRepository(ctx.user.client).commit(ctx.ownerId, {
+      events: [three, one],
+      imports: [importOf(three, "e-1"), importOf(one, "e-2")],
+      replace: [],
+    });
+    // The daily job (admin client) seeing e-1 again adds nothing, not even extras.
+    const again = event("Gym with Sam", [x2]);
+    const n = await new SupabaseImportRepository(adminClient()).commit(ctx.ownerId, {
+      events: [again],
+      imports: [importOf(again, "e-1")],
+      replace: [],
+    });
+    expect(n).toBe(0);
+
+    const saved = new Map((await events.listAll(ctx.ownerId)).map((e) => [e.id, e]));
+    expect(saved.size).toBe(2);
+    expect([...saved.get(three.id)!.alsoLifeAreaIds].sort()).toEqual([x1, x2, x3].sort());
+    expect(saved.get(one.id)!.alsoLifeAreaIds).toEqual([x1]);
   });
 
   it("listAll returns all the owner's tasks, any source and whatever their dates, and no one else's", async () => {
@@ -652,5 +728,139 @@ describe("integration repositories", () => {
       calendar_source_id: ctx.source("feed").id,
       calendar_name: "feed",
     });
+  });
+
+  it("a Google series over Canvas weeks the user sorted keeps each sorted week's areas", async () => {
+    const ctx = await setup("google", ["cal-1", "feed"]);
+    const area = async (name: string) => {
+      const res = await ctx.user.client
+        .from("life_areas")
+        .insert({
+          owner_id: ctx.ownerId,
+          name,
+          kind: "custom",
+          color: "#112233",
+          weight: 5,
+          sort_order: 0,
+        })
+        .select("id")
+        .single();
+      expect(res.error).toBeNull();
+      return res.data!.id as LifeAreaId;
+    };
+    const [school, friends] = [await area("School"), await area("Friends")];
+    const db = adminClient();
+    const importCtx = {
+      deps: {
+        events: new SupabaseEventRepository(db),
+        imports: new SupabaseImportRepository(db),
+        areas: new SupabaseLifeAreaRepository(db),
+        google: {} as GoogleCalendarClient,
+        ...guessingDeps(db),
+      },
+      window: { timeMin: at("2027-02-01T00:00:00Z"), timeMax: at("2027-04-15T00:00:00Z") },
+      viewerZone: NY,
+      now: NOW,
+    };
+    // Wednesdays 10:00 New York; DST starts 2027-03-14, between weeks 3 and 4.
+    const weeks = [
+      "2027-02-24T15:00:00Z",
+      "2027-03-03T15:00:00Z",
+      "2027-03-10T15:00:00Z",
+      "2027-03-17T14:00:00Z",
+      "2027-03-24T14:00:00Z",
+    ];
+    const canvas = weeks.map((start, i) => ({
+      externalId: `event-calendar-event-quiz-${i + 1}`,
+      draft: {
+        timing: {
+          kind: "timed" as const,
+          start: at(start),
+          end: at(new Date(Date.parse(start) + 30 * 60_000).toISOString().replace(".000Z", "Z")),
+          timeZone: NY,
+        },
+        title: "Weekly Quiz [CS1800.MERGED.202730]",
+        notes: null,
+        location: null,
+        meetingLink: null,
+        busy: true,
+      },
+    }));
+    expect(await importCanvas(ctx.ownerId, ctx.source("feed"), canvas, importCtx)).toBe(5);
+
+    // The user sorts week 3 into School + Friends and week 5 into School.
+    const { data: copies } = await ctx.user.client
+      .from("events")
+      .select("id, start_at")
+      .order("start_at");
+    const sort = async (id: string, main: LifeAreaId, extras: LifeAreaId[]) => {
+      const res = await ctx.user.client
+        .from("events")
+        .update({ life_area_id: main, area_set_by_user: true, area_guess: null })
+        .eq("id", id);
+      expect(res.error).toBeNull();
+      const rpc = await ctx.user.client.rpc("set_event_extras", {
+        p_event_ids: [id],
+        p_area_ids: extras,
+      });
+      expect(rpc.error).toBeNull();
+    };
+    await sort(copies![2]!.id, school, [friends]);
+    await sort(copies![4]!.id, school, []);
+
+    const google = [
+      {
+        id: "quiz",
+        iCalUID: "quiz@google.com",
+        summary: "Weekly Quiz",
+        start: { dateTime: "2027-02-24T15:00:00Z", timeZone: "America/New_York" },
+        end: { dateTime: "2027-02-24T15:30:00Z", timeZone: "America/New_York" },
+        recurrence: ["RRULE:FREQ=WEEKLY;COUNT=10"],
+      },
+    ];
+    // The series and the two sorted weeks as its exceptions.
+    expect(await importGoogle(ctx.ownerId, ctx.source("cal-1"), google, importCtx)).toBe(3);
+
+    const deps = {
+      areas: new SupabaseLifeAreaRepository(ctx.user.client),
+      sources: new SupabaseCalendarSourceRepository(ctx.user.client),
+      items: new SupabaseSyncedItemRepository(ctx.user.client),
+      events: new SupabaseEventRepository(ctx.user.client),
+    };
+    const quizzes = async (from: string, to: string) => {
+      const { days } = await calendarDays(
+        ctx.ownerId,
+        { from: day(from), to: day(to) },
+        NOW,
+        NY,
+        deps,
+      );
+      return days.flatMap((d) => d.timed).filter((item) => item.title.startsWith("Weekly Quiz"));
+    };
+    const { data: seriesRow } = await ctx.user.client
+      .from("events")
+      .select("life_area_id, event_extra_areas(life_area_id)")
+      .not("recurrence", "is", null)
+      .single();
+
+    const week3 = await quizzes("2027-03-08", "2027-03-15");
+    expect(week3).toHaveLength(1);
+    expect(week3[0]).toMatchObject({
+      title: "Weekly Quiz",
+      lifeAreaId: school,
+      alsoLifeAreaIds: [friends],
+      areaGuess: null,
+      timing: { start: "2027-03-10T15:00:00Z" },
+    });
+    const week4 = await quizzes("2027-03-15", "2027-03-22");
+    expect(week4).toHaveLength(1);
+    expect(week4[0]).toMatchObject({
+      title: "Weekly Quiz",
+      lifeAreaId: seriesRow!.life_area_id,
+      alsoLifeAreaIds: seriesRow!.event_extra_areas.map((x) => x.life_area_id),
+      timing: { start: "2027-03-17T14:00:00Z" },
+    });
+    const week5 = await quizzes("2027-03-22", "2027-03-29");
+    expect(week5).toMatchObject([{ lifeAreaId: school, alsoLifeAreaIds: [] }]);
   });
 });

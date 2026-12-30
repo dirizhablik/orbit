@@ -193,7 +193,7 @@ describe("account export and deletion of areas data", () => {
     await new SupabaseAreaExampleRepository(user.client).upsert(userId, {
       title: `${label} example`,
       lifeAreaId: area.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       vector: Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0)),
     });
     return { user, userId, habit, areaId: area.id };
@@ -232,7 +232,7 @@ describe("account export and deletion of areas data", () => {
     expect(result.checklistItems).toMatchObject([{ text: "six-a item", done: false }]);
     expect(result.hiddenSuggestions).toMatchObject([{ key: "six-a-key" }]);
     expect(result.areaExamples).toEqual([
-      { title: "six-a example", lifeAreaId: a.areaId, alsoLifeAreaId: null },
+      { title: "six-a example", lifeAreaId: a.areaId, alsoLifeAreaIds: [] },
     ]);
     expect(JSON.stringify(result)).not.toContain("six-b");
     expect(JSON.stringify(result.areaExamples)).not.toContain("vector");
@@ -256,5 +256,64 @@ describe("account export and deletion of areas data", () => {
       expect(error).toBeNull();
       expect(count, table).toBe(0);
     }
+  });
+
+  it("the export lists each event's and each example's extras", async () => {
+    const a = await seedAreas("ext-a");
+    const db = adminClient();
+    const extra = await new SupabaseLifeAreaRepository(a.user.client).insert(
+      a.userId,
+      { name: "ext-a other", color: AREA_PALETTE[2]!, kind: "custom", weight: 5, sortOrder: 1 },
+      InstantSchema.parse("2026-12-09T12:00:00.000Z"),
+    );
+    const event = await db
+      .from("events")
+      .insert({
+        owner_id: a.userId,
+        life_area_id: a.areaId,
+        title: "ext-a event",
+        start_at: "2026-12-10T15:00:00Z",
+        end_at: "2026-12-10T16:00:00Z",
+        time_zone: "America/New_York",
+      })
+      .select("id")
+      .single();
+    expect(event.error).toBeNull();
+    const rows = await db.from("event_extra_areas").insert({
+      owner_id: a.userId,
+      event_id: event.data!.id,
+      life_area_id: extra.id,
+    });
+    expect(rows.error).toBeNull();
+    await new SupabaseAreaExampleRepository(a.user.client).upsert(a.userId, {
+      title: "ext-a example",
+      lifeAreaId: a.areaId,
+      alsoLifeAreaIds: [extra.id],
+      vector: Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0)),
+    });
+    const result = await exportAccountData(
+      { kind: "user", userId: a.userId },
+      {
+        profiles: new SupabaseProfileRepository(a.user.client),
+        areas: new SupabaseLifeAreaRepository(a.user.client),
+        basics: new SupabaseBasicsRepository(a.user.client),
+        places: new SupabasePlaceRepository(a.user.client),
+        habits: new SupabaseHabitRepository(db),
+        people: new SupabasePeopleRepository(db),
+        checklist: new SupabaseChecklistRepository(db),
+        hidden: new SupabaseHiddenSuggestionRepository(db),
+        examples: new SupabaseAreaExampleRepository(db),
+        connections: new SupabaseConnectionRepository(a.user.client),
+        sources: new SupabaseCalendarSourceRepository(a.user.client),
+        items: new SupabaseSyncedItemRepository(a.user.client),
+        events: new SupabaseEventRepository(a.user.client),
+        imports: new SupabaseImportRepository(a.user.client),
+      },
+      InstantSchema.parse("2026-12-09T12:00:00.000Z"),
+    );
+    expect(result.events).toMatchObject([{ title: "ext-a event", alsoLifeAreaIds: [extra.id] }]);
+    expect(result.areaExamples.find((e) => e.title === "ext-a example")).toMatchObject({
+      alsoLifeAreaIds: [extra.id],
+    });
   });
 });

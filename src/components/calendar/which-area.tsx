@@ -44,16 +44,20 @@ export function WhichArea({
   const shown = left.slice(0, 3);
   const active = areas.filter((a) => a.archivedAt === null);
 
-  function sort(row: UnsureRow, lifeAreaId: LifeAreaId | null, alsoLifeAreaId: LifeAreaId | null) {
+  function sort(
+    row: UnsureRow,
+    lifeAreaId: LifeAreaId | null,
+    alsoLifeAreaIds: readonly LifeAreaId[],
+  ) {
     setHidden((prev) => new Set(prev).add(row.eventId));
-    const names = answerNames(areas, [lifeAreaId, alsoLifeAreaId]);
+    const names = answerNames(areas, [lifeAreaId, ...alsoLifeAreaIds]);
     const unhide = () =>
       setHidden((prev) => {
         const next = new Set(prev);
         next.delete(row.eventId);
         return next;
       });
-    void save(answer({ eventId: row.eventId, lifeAreaId, alsoLifeAreaId }), unhide).then((ok) => {
+    void save(answer({ eventId: row.eventId, lifeAreaId, alsoLifeAreaIds }), unhide).then((ok) => {
       if (ok && names) notify(sortedText(row.title, names));
     });
   }
@@ -100,7 +104,7 @@ export function WhichArea({
               type="button"
               aria-label={`Leave ${row.title} unsorted`}
               className="rounded-sm text-base leading-none text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => sort(row, null, null)}
+              onClick={() => sort(row, null, [])}
             >
               ✕
             </button>
@@ -108,9 +112,9 @@ export function WhichArea({
               <button
                 type="button"
                 className={button}
-                onClick={() => sort(row, row.guessAreaId, row.guessAlsoId)}
+                onClick={() => sort(row, row.guessAreaId, row.guessAlsoIds)}
               >
-                {answerNames(areas, [row.guessAreaId, row.guessAlsoId])}?
+                {answerNames(areas, [row.guessAreaId, ...row.guessAlsoIds])}?
               </button>
               {picking === row.eventId ? (
                 <select
@@ -118,7 +122,7 @@ export function WhichArea({
                   autoFocus
                   defaultValue=""
                   className="h-7 min-w-0 rounded-md border bg-card px-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onChange={(e) => sort(row, e.target.value as LifeAreaId, null)}
+                  onChange={(e) => sort(row, e.target.value as LifeAreaId, [])}
                 >
                   <option value="" disabled>
                     Choose an area

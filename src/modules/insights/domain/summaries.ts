@@ -8,6 +8,7 @@ import {
 } from "@/modules/basics/domain";
 import {
   addDays,
+  areaIdsOf,
   countsTowardDay,
   offAreas,
   type CalendarDay,
@@ -44,7 +45,6 @@ import {
   weeklyMinutes,
   weeklyMinutesSoFar,
   type Bucket,
-  type Share,
   type Span,
   type Week,
 } from "./time";
@@ -132,14 +132,14 @@ const soonest = (spans: Span[]) =>
   spans.length ? spans.reduce((a, b) => (b.start < a.start ? b : a)) : null;
 
 /** Habits and people of unarchived areas, and minutes per area for each history week. */
-function live(h: History, share: Share = "full") {
+function live(h: History) {
   const ids = new Set(h.areas.filter((a) => a.archivedAt === null).map((a) => a.id));
   return {
     ids,
     habits: h.habits.filter((x) => ids.has(x.lifeAreaId)),
     people: h.people.filter((p) => ids.has(p.lifeAreaId)),
-    weekly: weeklyMinutes(h.past, h.weeks, h.now, share),
-    soFar: weeklyMinutesSoFar(h.past, h.weeks, h.now, h.zone, share),
+    weekly: weeklyMinutes(h.past, h.weeks, h.now),
+    soFar: weeklyMinutesSoFar(h.past, h.weeks, h.now, h.zone),
   };
 }
 
@@ -186,7 +186,7 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
   const found = new Map<string, { at: number; item: CalendarItem }>();
   for (const day of h.days) {
     for (const item of [...day.allDay, ...day.timed, ...day.due]) {
-      if (found.has(item.key) || ![item.lifeAreaId, item.alsoLifeAreaId].includes(areaId)) continue;
+      if (found.has(item.key) || !areaIdsOf(item).includes(areaId)) continue;
       const at = startOf(item);
       if (at !== null) found.set(item.key, { at, item });
     }
@@ -217,7 +217,7 @@ function comingUp(h: History, areaId: LifeAreaId, limit: number): CalendarItem[]
       repeat: null,
       rule: null,
       firstOfSeries: false,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       areaGuess: null,
       overdue: false,
       task: { id: task.id, done: false, blockStart: task.block?.start ?? null, missed: false },
@@ -404,12 +404,13 @@ export function slippingRows(
   });
 }
 
-/** A counting span keeps only its counting areas: one in an off area gets the whole span. */
+/** A counting span keeps only its counting areas; with the main off, the first counting extra is main. */
 function withoutOff<S extends Span>(s: S, off: ReadonlySet<LifeAreaId>): S {
-  if (s.alsoLifeAreaId !== null && off.has(s.alsoLifeAreaId)) return { ...s, alsoLifeAreaId: null };
-  if (s.lifeAreaId !== null && off.has(s.lifeAreaId) && s.alsoLifeAreaId !== null)
-    return { ...s, lifeAreaId: s.alsoLifeAreaId, alsoLifeAreaId: null };
-  return s;
+  const extras = s.alsoLifeAreaIds.filter((id) => !off.has(id));
+  const mainOff = s.lifeAreaId !== null && off.has(s.lifeAreaId);
+  return mainOff && extras.length > 0
+    ? { ...s, lifeAreaId: extras[0]!, alsoLifeAreaIds: extras.slice(1) }
+    : { ...s, alsoLifeAreaIds: extras };
 }
 
 /** Me: the week's recap, 8-week trends, goals, when things happen and patterns. */
@@ -420,7 +421,7 @@ export function meSummary(h: History) {
     ...h,
     past: h.past.filter((s) => countsTowardDay(s, off)).map((s) => withoutOff(s, off)),
   };
-  const { ids, habits, people, weekly, soFar } = live(counting, "half");
+  const { ids, habits, people, weekly, soFar } = live(counting);
   const areas = [...h.areas].sort(bySortOrder);
   const windowStart = Date.parse(localMidnightInstant(h.weeks[0]!.start, h.zone));
   const nowMs = Date.parse(h.now);
@@ -467,7 +468,7 @@ export function meSummary(h: History) {
       };
     });
 
-  const byArea = bucketMinutes(counting.past, h.zone, "half");
+  const byArea = bucketMinutes(counting.past, h.zone);
   const heat: Array<{
     /** Null for the "Tasks checked off" row. */
     areaId: LifeAreaId | null;
@@ -490,7 +491,7 @@ export function meSummary(h: History) {
   const offWeekly = weeklyMinutes(
     // Every area off, busy or free: an imported "Sleep" is often marked free. Tasks always count.
     h.past.filter((s) => {
-      const ids = [s.lifeAreaId, s.alsoLifeAreaId].filter((id) => id !== null);
+      const ids = areaIdsOf(s);
       return !s.task && ids.length > 0 && ids.every((id) => off.has(id));
     }),
     h.weeks.slice(-1),

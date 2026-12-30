@@ -7,8 +7,8 @@ import { createEvent, deleteEvent, undoEdit, updateEvent } from "@/modules/event
 import type { RestorableEvent } from "@/modules/events/domain";
 import type { NewEvent } from "@/modules/events/domain/stored-event";
 import {
+  DomainError,
   TimeZoneIdSchema,
-  type DomainError,
   type EventId,
   type Instant,
   type LifeAreaId,
@@ -53,7 +53,7 @@ function oneOff(id: EventId, extra: Partial<NewEvent> = {}): NewEvent {
     busy: true,
     cancelled: false,
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,
@@ -95,7 +95,7 @@ const importRowOf = async (id: string) =>
 
 function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository["get"]>>>) {
   const { id, timing, title, notes, location, meetingLink, busy, cancelled } = row;
-  const { lifeAreaId, alsoLifeAreaId, areaGuess, areaSetByUser, taskId, createdAt } = row;
+  const { lifeAreaId, alsoLifeAreaIds, areaGuess, areaSetByUser, taskId, createdAt } = row;
   return {
     id,
     timing,
@@ -106,7 +106,7 @@ function restorable(row: NonNullable<Awaited<ReturnType<SupabaseEventRepository[
     busy,
     cancelled,
     lifeAreaId,
-    alsoLifeAreaId,
+    alsoLifeAreaIds,
     areaGuess,
     areaSetByUser,
     taskId,
@@ -240,6 +240,48 @@ describe("event edit repository", () => {
       repo(a).update(owner(a), id, { lifeAreaId: theirs, areaSetByUser: true }),
     ).rejects.toMatchObject({ code: "storage_failed" });
     expect(await rawRow(id)).toEqual(before);
+  });
+
+  it("an editor save whose extras fail changes nothing on the row", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const [main, other, x] = [
+      await newArea(a, "Main"),
+      await newArea(a, "Other"),
+      await newArea(a, "X"),
+    ];
+    const theirs = await newArea(b);
+    const id = await insertOneOff(a, { lifeAreaId: main, alsoLifeAreaIds: [x] });
+    const before = await rawRow(id);
+
+    await expect(
+      repo(a).update(owner(a), id, {
+        title: "Renamed",
+        lifeAreaId: x,
+        alsoLifeAreaIds: [other, theirs],
+        areaSetByUser: true,
+      }),
+    ).rejects.toBeInstanceOf(DomainError);
+    expect(await rawRow(id)).toEqual(before);
+    expect((await repo(a).get(id))!.alsoLifeAreaIds).toEqual([x]);
+  });
+
+  it("a new event with extras is created whole or not at all", async () => {
+    const [a, b] = [await newUser("a"), await newUser("b")];
+    const [main, x] = [await newArea(a, "Main"), await newArea(a, "X")];
+    const theirs = await newArea(b);
+    const r = repo(a);
+
+    const bad = r.newId();
+    await expect(
+      r.insert(owner(a), oneOff(bad, { lifeAreaId: main, alsoLifeAreaIds: [x, theirs] })),
+    ).rejects.toBeInstanceOf(DomainError);
+    expect(await rawRow(bad)).toBeNull();
+
+    const good = await insertOneOff(a, { lifeAreaId: main, alsoLifeAreaIds: [x] });
+    const row = (await r.get(good))!;
+    expect(row.alsoLifeAreaIds).toEqual([x]);
+    // A new event is unedited: the stamps stay equal.
+    expect(row.updatedAt).toBe(row.createdAt);
   });
 
   it("a deleted Canvas copy keeps its imports row; restore brings it back, linked and edited", async () => {
@@ -697,6 +739,56 @@ describe("repeat changes through the use cases", () => {
       rule: null,
       timing: { start: "2026-12-08T15:00:00Z" },
     });
+  });
+
+  it("an event keeps three extras through update, a series 'all events' edit, and Undo of both", async () => {
+    const { user, deps, actor } = await setUp("a");
+    const main = await newArea(user, "Main");
+    const three = [await newArea(user, "X1"), await newArea(user, "X2"), await newArea(user, "X3")];
+    const extrasOf = async (id: EventId) =>
+      [...(await deps.events.get(id))!.alsoLifeAreaIds].sort();
+    const sorted = [...three].sort();
+    const areas = { lifeAreaId: main, alsoLifeAreaIds: three };
+
+    // A one-off: created with three, narrowed to one, then Undo brings back all three.
+    const { id: one } = await createEvent(actor, { ...tuesdays, rule: undefined, ...areas }, deps);
+    expect(await extrasOf(one)).toEqual(sorted);
+    const narrowed = await updateEvent(
+      actor,
+      {
+        target: { kind: "event", id: one },
+        patch: { lifeAreaId: main, alsoLifeAreaIds: [three[0]!] },
+      },
+      deps,
+    );
+    expect(await extrasOf(one)).toEqual([three[0]]);
+    await undoEdit(actor, narrowed.undo, deps);
+    expect(await extrasOf(one)).toEqual(sorted);
+
+    // A series: "This and following" copies the three to the new series row.
+    const { id } = await createEvent(actor, { ...tuesdays, ...areas }, deps);
+    const following = await updateEvent(
+      actor,
+      { target: occurrenceOf(id, 22), scope: "following", patch: { title: "Later" } },
+      deps,
+    );
+    const later = (await deps.events.listAll(owner(user))).find((e) => e.title === "Later")!;
+    expect(await extrasOf(later.id)).toEqual(sorted);
+    await undoEdit(actor, following.undo, deps);
+
+    // "All events" clears them; Undo brings back all three.
+    const all = await updateEvent(
+      actor,
+      {
+        target: occurrenceOf(id, 15),
+        scope: "all",
+        patch: { lifeAreaId: main, alsoLifeAreaIds: [] },
+      },
+      deps,
+    );
+    expect(await extrasOf(id)).toEqual([]);
+    await undoEdit(actor, all.undo, deps);
+    expect(await extrasOf(id)).toEqual(sorted);
   });
 
   it("Undo of deleting a task's block keeps events.task_id", async () => {

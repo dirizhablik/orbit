@@ -10,6 +10,7 @@ import {
   NOTES_MAX,
   TITLE_MAX,
   describeRule,
+  extrasFor,
   presetOf,
   repeatPresets,
 } from "@/modules/events/domain";
@@ -17,6 +18,7 @@ import { LocalDateSchema, type LifeAreaId } from "@/modules/shared/domain";
 import { answerNames } from "./area-answer";
 import { invalidFields, isMeetingLink, timingOf, withStart } from "./draft";
 import { useEditor } from "./editor-provider";
+import { ExtraAreasField } from "./extra-areas-field";
 import { RepeatDialog } from "./repeat-dialog";
 
 const INPUT =
@@ -57,9 +59,6 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
   const link = draft.meetingLink.trim();
   const from = variant === "panel" ? fromText(item.origin) : null;
   const areaOptions = areas.filter((a) => a.archivedAt === null || a.id === draft.lifeAreaId);
-  const alsoOptions = areas.filter(
-    (a) => a.id !== draft.lifeAreaId && (a.archivedAt === null || a.id === draft.alsoLifeAreaId),
-  );
   // Only active areas can be an answer.
   const activeName = (areaId: LifeAreaId | null) =>
     areas.find((a) => a.id === areaId && a.archivedAt === null)?.name;
@@ -68,10 +67,10 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
     !isNew && item.ref && item.areaGuess === "unsure" && activeName(item.lifeAreaId)
       ? {
           lifeAreaId: item.lifeAreaId,
-          alsoLifeAreaId: activeName(item.alsoLifeAreaId) ? item.alsoLifeAreaId : null,
+          alsoLifeAreaIds: item.alsoLifeAreaIds.filter((id) => activeName(id)),
         }
       : null;
-  const guess = guessed && answerNames(areas, [guessed.lifeAreaId, guessed.alsoLifeAreaId]);
+  const guess = guessed && answerNames(areas, [guessed.lifeAreaId, ...guessed.alsoLifeAreaIds]);
   const ids = {
     title: `${id}title`,
     starts: `${id}starts`,
@@ -296,7 +295,7 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
             <button
               type="button"
               aria-label={`Leave ${item.title} unsorted`}
-              onClick={() => editor.answerArea({ lifeAreaId: null, alsoLifeAreaId: null })}
+              onClick={() => editor.answerArea({ lifeAreaId: null, alsoLifeAreaIds: [] })}
               className="rounded-md p-1 text-muted-foreground hover:bg-card"
             >
               <X className="size-3.5" aria-hidden="true" />
@@ -313,9 +312,8 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
           value={draft.lifeAreaId ?? ""}
           onChange={(e) => {
             const lifeAreaId = (e.target.value || null) as LifeAreaId | null;
-            // An also area needs a primary and can't be it.
-            const keep = lifeAreaId !== null && lifeAreaId !== draft.alsoLifeAreaId;
-            change({ lifeAreaId, alsoLifeAreaId: keep ? draft.alsoLifeAreaId : null });
+            // Extras need a main area and can't be it.
+            change({ lifeAreaId, alsoLifeAreaIds: extrasFor(lifeAreaId, draft.alsoLifeAreaIds) });
           }}
           className={INPUT}
         >
@@ -329,24 +327,16 @@ export function EventForm({ variant }: { variant: "card" | "panel" }) {
 
         {draft.lifeAreaId !== null && (
           <>
-            <label htmlFor={ids.also} className={LABEL}>
+            <span id={ids.also} className={cn(LABEL, "self-start pt-1.5")}>
               Also counts for
-            </label>
-            <select
-              id={ids.also}
-              value={draft.alsoLifeAreaId ?? ""}
-              onChange={(e) =>
-                change({ alsoLifeAreaId: (e.target.value || null) as LifeAreaId | null })
-              }
-              className={INPUT}
-            >
-              <option value="">Nothing else</option>
-              {alsoOptions.map((area) => (
-                <option key={area.id} value={area.id}>
-                  {area.name}
-                </option>
-              ))}
-            </select>
+            </span>
+            <ExtraAreasField
+              areas={areas}
+              main={draft.lifeAreaId}
+              value={draft.alsoLifeAreaIds}
+              onChange={(alsoLifeAreaIds) => change({ alsoLifeAreaIds })}
+              labelId={ids.also}
+            />
           </>
         )}
 

@@ -58,7 +58,7 @@ function event(
       key,
       title,
       lifeAreaId: area,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       busy: true,
       kind: "event",
       start,
@@ -178,6 +178,17 @@ describe("crowded", () => {
       strength: expect.closeTo(1 - 60 / 330, 5),
     });
   });
+  it("busiest weeks rank by real time, not by area sums", () => {
+    const GAMMA = "99999999-9999-4999-8999-999999999999" as LifeAreaId;
+    // Weeks 5-7: 2h each in 3 areas (2h real, 6h of area sums); weeks 2-4: 3h of one area.
+    const triple = busy.flatMap((w) =>
+      event(weekDay(w, 0), 480, 120, ALPHA).map((s) => ({ ...s, alsoLifeAreaIds: [BETA, GAMMA] })),
+    );
+    const spans = [...GATE, ...weekly(BETA, [2, 3, 4], 180), ...triple];
+    expect(find(run({ spans }), `crowded:${ALPHA}`)?.evidence).toBe(
+      "3 of your 3 busiest weeks had under half your usual Alpha hours.",
+    );
+  });
   it("stays quiet at exactly half", () => {
     // usual = (3 × 600 + 3 × 200) / 6 = 400; 200 is not under 200
     const spans = [
@@ -235,11 +246,11 @@ describe("when", () => {
       strength: 0.8,
     });
   });
-  it("counts a two-area event half under each, so the also-area's share drops", () => {
-    // Beta: 4 morning events shared with Alpha (30m each) + the 30m gate + 90m evening = 150 vs 90.
-    const shared = mornings(4).map((s) => ({ ...s, lifeAreaId: ALPHA, alsoLifeAreaId: BETA }));
+  it("counts a two-area event fully under each, so the also-area gets the morning share", () => {
+    // Beta mornings: 4 shared events (60m each) + the 30m gate = 270 of 360.
+    const shared = mornings(4).map((s) => ({ ...s, lifeAreaId: ALPHA, alsoLifeAreaIds: [BETA] }));
     const spans = [...GATE, ...shared, ...event(weekDay(6, 3), 1080, 90, BETA)];
-    expect(find(run({ spans }), `when:${BETA}`)).toBeUndefined();
+    expect(find(run({ spans }), `when:${BETA}`)?.strength).toBe(0.75);
   });
   it("needs 5 events", () => {
     expect(find(run({ spans: [...GATE, ...mornings(4)] }), `when:${ALPHA}`)).toBeUndefined();

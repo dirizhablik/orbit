@@ -81,7 +81,7 @@ function item(title: string, date: string, from: string, to: string, endDate = d
     title,
     timing: { kind: "timed", start: at(date, from), end: at(endDate, to) },
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     origin: null,
     sourceColor: null,
@@ -394,7 +394,7 @@ describe("askChips", () => {
   it("or whose area is one of your people's areas", () => {
     const party = { ...PARTY, lifeAreaId: FRIENDS };
     expect(chips([dayOf("2026-12-12", [party])])).toContain("Can I go to Jordan's party?");
-    const also = { ...PARTY, alsoLifeAreaId: FRIENDS };
+    const also = { ...PARTY, alsoLifeAreaIds: [FRIENDS] };
     expect(chips([dayOf("2026-12-12", [also])])).toContain("Can I go to Jordan's party?");
   });
 

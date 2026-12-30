@@ -63,7 +63,7 @@ beforeEach(async () => {
 });
 
 const row = (id: EventId) => deps.events.rows.find((e) => e.id === id)!;
-const areasOf = (e: StoredEvent) => [e.lifeAreaId, e.alsoLifeAreaId, e.areaGuess, e.areaSetByUser];
+const areasOf = (e: StoredEvent) => [e.lifeAreaId, e.alsoLifeAreaIds, e.areaGuess, e.areaSetByUser];
 
 /** An Orbit one-off stored as if made before guessing existed (no guess yet). */
 function seedOrbit(title: string, extra: Partial<StoredEvent & { ownerId: UserId }> = {}): EventId {
@@ -84,7 +84,7 @@ function seedOrbit(title: string, extra: Partial<StoredEvent & { ownerId: UserId
     busy: true,
     cancelled: false,
     lifeAreaId: null,
-    alsoLifeAreaId: null,
+    alsoLifeAreaIds: [],
     areaGuess: null,
     areaSetByUser: false,
     taskId: null,
@@ -99,7 +99,7 @@ function seedOrbit(title: string, extra: Partial<StoredEvent & { ownerId: UserId
 }
 
 async function exampleFor(title: string, lifeAreaId: LifeAreaId | null, vector = [1, 0, 0]) {
-  await deps.examples.upsert(USER_ID, { title, lifeAreaId, alsoLifeAreaId: null, vector });
+  await deps.examples.upsert(USER_ID, { title, lifeAreaId, alsoLifeAreaIds: [], vector });
 }
 
 describe("guessForTitles", () => {
@@ -118,12 +118,12 @@ describe("guessForTitles", () => {
     expect(deps.embedder.calls).toEqual([["deadlift", "Gym", "Work"]]);
     expect(guesses.get(ids[0]!)).toEqual({
       lifeAreaId: GYM.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       guess: "confident",
     });
     expect(guesses.get(ids[1]!)).toEqual({
       lifeAreaId: GYM.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       guess: "confident",
     });
     expect(guesses.get(ids[2]!)).toEqual(guesses.get(ids[0]!));
@@ -142,12 +142,12 @@ describe("guessForTitles", () => {
     );
     expect(guesses.get(a)).toEqual({
       lifeAreaId: GYM.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       guess: "confident",
     });
     expect(guesses.get(b)).toEqual({
       lifeAreaId: WORK.id,
-      alsoLifeAreaId: null,
+      alsoLifeAreaIds: [],
       guess: "confident",
     });
     expect(deps.warn).toHaveBeenCalledExactlyOnceWith("area_guess.embedder_unavailable", {
@@ -163,7 +163,7 @@ describe("guessForTitles", () => {
       [{ id, title: "zqx plover", defaultLifeAreaId: null }],
       deps,
     );
-    expect(guesses.get(id)).toEqual({ lifeAreaId: null, alsoLifeAreaId: null, guess: null });
+    expect(guesses.get(id)).toEqual({ lifeAreaId: null, alsoLifeAreaIds: [], guess: null });
     deps.embedder.down = false;
     const again = await guessForTitles(
       USER_ID,
@@ -183,11 +183,11 @@ describe("guessing when an event is made or renamed", () => {
   it("a new event without an area gets Orbit's guess; one with an area is the user's", async () => {
     await exampleFor("squats", GYM.id, [0.95, 0.31, 0]);
     const { id } = await createEvent(actor, newEvent("deadlift"), deps);
-    expect(areasOf(row(id))).toEqual([GYM.id, null, "confident", false]);
+    expect(areasOf(row(id))).toEqual([GYM.id, [], "confident", false]);
 
     deps.embedder.calls = [];
     const mine = await createEvent(actor, newEvent("deadlift", WORK.id), deps);
-    expect(areasOf(row(mine.id))).toEqual([WORK.id, null, null, true]);
+    expect(areasOf(row(mine.id))).toEqual([WORK.id, [], null, true]);
     expect(deps.embedder.calls).toEqual([]);
   });
 
@@ -195,7 +195,7 @@ describe("guessing when an event is made or renamed", () => {
     await exampleFor("squats", GYM.id, [0.95, 0.31, 0]);
     const id = seedOrbit("standup", { areaGuess: "none" });
     await updateEvent(actor, { target: { kind: "event", id }, patch: { title: "deadlift" } }, deps);
-    expect(areasOf(row(id))).toEqual([GYM.id, null, "confident", false]);
+    expect(areasOf(row(id))).toEqual([GYM.id, [], "confident", false]);
 
     deps.embedder.calls = [];
     await updateEvent(actor, { target: { kind: "event", id }, patch: { title: "deadlift" } }, deps);
@@ -206,7 +206,7 @@ describe("guessing when an event is made or renamed", () => {
   it("renaming an event whose area the user set keeps the user's area", async () => {
     const id = seedOrbit("standup", { lifeAreaId: WORK.id, areaSetByUser: true });
     await updateEvent(actor, { target: { kind: "event", id }, patch: { title: "deadlift" } }, deps);
-    expect(areasOf(row(id))).toEqual([WORK.id, null, null, true]);
+    expect(areasOf(row(id))).toEqual([WORK.id, [], null, true]);
     expect(deps.embedder.calls).toEqual([]);
   });
 
@@ -215,7 +215,7 @@ describe("guessing when an event is made or renamed", () => {
       throw new DomainError("storage_failed", "area_examples read failed: 08006");
     };
     const { id } = await createEvent(actor, newEvent("deadlift"), deps);
-    expect(areasOf(row(id))).toEqual([null, null, null, false]);
+    expect(areasOf(row(id))).toEqual([null, [], null, false]);
     expect(deps.warn).toHaveBeenCalledWith("area_guess.failed", { code: "storage_failed" });
   });
 });
@@ -258,7 +258,7 @@ describe("Google sync", () => {
     await syncConnection(USER_ID, google.id, deps, NOW);
     expect(deps.embedder.calls).toEqual([["deadlift", "standup", "Gym", "Work"]]);
     // The calendar's default is primary; meaning can't replace it.
-    expect(areasOf(byTitle("deadlift"))).toEqual([WORK.id, null, "confident", false]);
+    expect(areasOf(byTitle("deadlift"))).toEqual([WORK.id, [], "confident", false]);
 
     await syncConnection(USER_ID, google.id, deps, "2026-12-04T11:00:00Z" as Instant);
     expect(deps.embedder.calls.at(-1)).toEqual(["squats", "Gym", "Work"]);
@@ -301,7 +301,7 @@ describe("Google sync", () => {
       deps,
       NOW,
     );
-    expect(areasOf(row(id))).toEqual([WORK.id, null, null, false]);
+    expect(areasOf(row(id))).toEqual([WORK.id, [], null, false]);
     expect(await backfillGuesses(USER_ID, deps)).toEqual({ guessed: 0 });
     expect(deps.embedder.calls).toEqual([]);
   });
@@ -313,11 +313,11 @@ describe("Google sync", () => {
     const imported = await seedImported(deps, gSource, "g1", { title: "deadlift" });
     await answerArea(
       actor,
-      { eventId: imported, lifeAreaId: WORK.id, alsoLifeAreaId: GYM.id },
+      { eventId: imported, lifeAreaId: WORK.id, alsoLifeAreaIds: [GYM.id] },
       deps,
     );
     expect(row(imported).updatedAt).toBe(row(imported).createdAt);
-    expect(areasOf(row(imported))).toEqual([WORK.id, GYM.id, null, true]);
+    expect(areasOf(row(imported))).toEqual([WORK.id, [GYM.id], null, true]);
 
     // A Canvas copy the user sorted stays unedited, so its Google class replaces it, sorted the same.
     const canvas = await deps.connections.upsert(USER_ID, "canvas", null, NOW);
@@ -341,7 +341,7 @@ describe("Google sync", () => {
         timeZone: UTC,
       },
     });
-    await answerArea(actor, { eventId: copy, lifeAreaId: GYM.id, alsoLifeAreaId: null }, deps);
+    await answerArea(actor, { eventId: copy, lifeAreaId: GYM.id, alsoLifeAreaIds: [] }, deps);
     expect(row(copy).updatedAt).toBe(row(copy).createdAt);
     deps.google.pages.set("primary", [
       {
@@ -354,7 +354,7 @@ describe("Google sync", () => {
 
     expect(deps.events.rows.some((e) => e.id === copy)).toBe(false);
     const replacement = deps.events.rows.find((e) => e.title === "Databases")!;
-    expect(areasOf(replacement)).toEqual([GYM.id, null, "confident", false]);
+    expect(areasOf(replacement)).toEqual([GYM.id, [], null, true]);
   });
 });
 
@@ -369,28 +369,49 @@ describe("answerArea", () => {
 
     const result = await answerArea(
       actor,
-      { eventId: answered, lifeAreaId: GYM.id, alsoLifeAreaId: WORK.id },
+      { eventId: answered, lifeAreaId: GYM.id, alsoLifeAreaIds: [WORK.id] },
       deps,
     );
 
     expect(result).toEqual({ updated: 2 });
-    expect(areasOf(row(answered))).toEqual([GYM.id, WORK.id, null, true]);
-    expect(areasOf(row(same))).toEqual([GYM.id, WORK.id, "confident", false]);
-    expect(areasOf(row(set))).toEqual([WORK.id, null, null, true]);
-    expect(areasOf(row(other))).toEqual([WORK.id, null, "confident", false]);
-    expect(areasOf(row(block))).toEqual([null, null, null, false]); // a task's block follows its task
+    expect(areasOf(row(answered))).toEqual([GYM.id, [WORK.id], null, true]);
+    expect(areasOf(row(same))).toEqual([GYM.id, [WORK.id], "confident", false]);
+    expect(areasOf(row(set))).toEqual([WORK.id, [], null, true]);
+    expect(areasOf(row(other))).toEqual([WORK.id, [], "confident", false]);
+    expect(areasOf(row(block))).toEqual([null, [], null, false]); // a task's block follows its task
     expect(await deps.examples.list(USER_ID)).toEqual([
-      { title: "deadlift", lifeAreaId: GYM.id, alsoLifeAreaId: WORK.id, vector: [0.9, 0.1, 0] },
+      { title: "deadlift", lifeAreaId: GYM.id, alsoLifeAreaIds: [WORK.id], vector: [0.9, 0.1, 0] },
     ]);
   });
 
+  it("sorting an event into four areas teaches all four", async () => {
+    const extra = [4, 5, 6].map((n) =>
+      makeArea({
+        id: `00000000-0000-4000-8000-00000000000${n}` as LifeAreaId,
+        ownerId: USER_ID,
+        name: `A${n}`,
+        kind: "custom",
+        sortOrder: n,
+      }),
+    );
+    deps.areas.rows = [GYM, ...extra];
+    const id = seedOrbit("Retreat");
+    await answerArea(
+      actor,
+      { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaIds: extra.map((a) => a.id) },
+      deps,
+    );
+    const [saved] = await deps.examples.list(USER_ID);
+    expect(saved!.alsoLifeAreaIds).toHaveLength(3);
+    expect(areasOf(row(id))[1]).toHaveLength(3);
+  });
   it("✕ (no area) is an answer too, and the newest answer for a title wins", async () => {
     const id = seedOrbit("standup");
-    await answerArea(actor, { eventId: id, lifeAreaId: WORK.id, alsoLifeAreaId: null }, deps);
-    await answerArea(actor, { eventId: id, lifeAreaId: null, alsoLifeAreaId: null }, deps);
-    expect(areasOf(row(id))).toEqual([null, null, null, true]);
+    await answerArea(actor, { eventId: id, lifeAreaId: WORK.id, alsoLifeAreaIds: [] }, deps);
+    await answerArea(actor, { eventId: id, lifeAreaId: null, alsoLifeAreaIds: [] }, deps);
+    expect(areasOf(row(id))).toEqual([null, [], null, true]);
     expect(await deps.examples.list(USER_ID)).toEqual([
-      { title: "standup", lifeAreaId: null, alsoLifeAreaId: null, vector: [0, 1, 0] },
+      { title: "standup", lifeAreaId: null, alsoLifeAreaIds: [], vector: [0, 1, 0] },
     ]);
   });
 
@@ -401,18 +422,18 @@ describe("answerArea", () => {
     };
     const result = await answerArea(
       actor,
-      { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaId: null },
+      { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaIds: [] },
       deps,
     );
     expect(result).toEqual({ updated: 1 });
-    expect(areasOf(row(id))).toEqual([GYM.id, null, null, true]);
+    expect(areasOf(row(id))).toEqual([GYM.id, [], null, true]);
     expect(deps.warn).toHaveBeenCalledWith("area_guess.learn_failed", { code: "storage_failed" });
   });
 
   it("with the embedder down, the example is saved with an empty vector", async () => {
     deps.embedder.down = true;
     const id = seedOrbit("deadlift");
-    await answerArea(actor, { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaId: null }, deps);
+    await answerArea(actor, { eventId: id, lifeAreaId: GYM.id, alsoLifeAreaIds: [] }, deps);
     expect((await deps.examples.list(USER_ID))[0]!.vector).toEqual([]);
     expect(deps.warn).toHaveBeenCalledWith("area_guess.embedder_unavailable", {
       code: "unavailable",
@@ -425,22 +446,24 @@ describe("answerArea", () => {
     const answer = (input: object) =>
       answerArea(
         actor,
-        { eventId: mine, lifeAreaId: GYM.id, alsoLifeAreaId: null, ...input },
+        { eventId: mine, lifeAreaId: GYM.id, alsoLifeAreaIds: [], ...input },
         deps,
       ).catch((e: unknown) => (e as DomainError).code);
 
     expect(await answer({ eventId: theirs })).toBe("not_found");
-    expect(await answer({ alsoLifeAreaId: GYM.id })).toBe("validation_failed");
-    expect(await answer({ lifeAreaId: null, alsoLifeAreaId: WORK.id })).toBe("validation_failed");
+    expect(await answer({ alsoLifeAreaIds: [GYM.id] })).toBe("validation_failed");
+    expect(await answer({ lifeAreaId: null, alsoLifeAreaIds: [WORK.id] })).toBe(
+      "validation_failed",
+    );
     expect(await answer({ lifeAreaId: OLD.id })).toBe("validation_failed");
     expect(await answer({ lifeAreaId: BOBS.id })).toBe("validation_failed");
     expect(await answer({ extra: 1 })).toBe("validation_failed");
     expect(
-      await answerArea(null, { eventId: mine, lifeAreaId: null, alsoLifeAreaId: null }, deps).catch(
+      await answerArea(null, { eventId: mine, lifeAreaId: null, alsoLifeAreaIds: [] }, deps).catch(
         (e: unknown) => (e as DomainError).code,
       ),
     ).toBe("unauthenticated");
-    expect(areasOf(row(mine))).toEqual([null, null, null, false]);
+    expect(areasOf(row(mine))).toEqual([null, [], null, false]);
     expect(await deps.examples.list(USER_ID)).toEqual([]);
   });
 });
