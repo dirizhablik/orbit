@@ -151,12 +151,14 @@ export function shouldI(
     });
   }
   const followUp = { title: `Follow up: ${item.title}`, lifeAreaId: item.lifeAreaId };
-  // An imported event is left alone: its calendar owns it.
-  actions.push(
-    item.origin === null
-      ? { label: "Skip it", kind: "cancel_event", target: item.ref, itemKey: item.key, followUp }
-      : { label: "Skip it", kind: "add_task", ...followUp },
-  );
+  // An imported event is Orbit's own copy: deleting it leaves Google alone and it isn't re-imported.
+  actions.push({
+    label: "Skip it",
+    kind: "cancel_event",
+    target: item.ref,
+    itemKey: item.key,
+    followUp,
+  });
   const verdict = skip
     ? "I'd skip it."
     : limitedEnd !== null

@@ -4,10 +4,11 @@ import {
   ask,
   askChips,
   assistantContext,
+  FREE_TIME_CHIP,
   type AskDeps,
 } from "@/modules/assistant/application";
 import type { LanguageModel } from "@/modules/assistant/application/ports";
-import type { AssistantContext, AssistantRequest } from "@/modules/assistant/domain";
+import { buildSnapshot, type AssistantContext } from "@/modules/assistant/domain";
 import type { SuggestionLogRow } from "@/modules/basics/application";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import { createEvent } from "@/modules/events/application/edit-events";
@@ -122,24 +123,13 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   habits: [],
   areas: AREAS,
   me: { lead: "Nothing on your calendar this week yet.", bars: [], goals: [] },
+  windowDays: [],
+  habitDoneThisWeek: {},
   activityAreaId: null,
   ...over,
 });
 
-const aiRequest = (over: Partial<AssistantRequest> = {}): AssistantRequest => ({
-  intent: "week_recap",
-  when: null,
-  mood: null,
-  activity: null,
-  timesPerWeek: null,
-  minutes: null,
-  eventRef: null,
-  ...over,
-});
-
-function setup(
-  opts: { askOrbitAi?: boolean; ai?: AssistantRequest | null; ctx?: AssistantContext } = {},
-) {
+function setup(opts: { askOrbitAi?: boolean; reply?: unknown; ctx?: AssistantContext } = {}) {
   const base = makeIntegrationDeps();
   const logged: SuggestionLogRow[] = [];
   const basics = new FakeBasicsRepository();
@@ -148,7 +138,7 @@ function setup(
     listAll: async () => logged,
     listSince: async (_u, since) => logged.filter((r) => r.date >= since),
   };
-  const parseRequest = vi.fn<LanguageModel["parseRequest"]>(async () => opts.ai ?? null);
+  const converse = vi.fn<LanguageModel["converse"]>(async () => opts.reply ?? null);
   const deps: AskDeps = {
     embedder: base.embedder,
     examples: base.examples,
@@ -159,12 +149,14 @@ function setup(
       newProfile({ timeZone: NY, preferences: { askOrbitAi: opts.askOrbitAi ?? false } as never }),
     ),
     basics,
-    model: { parseRequest },
+    model: { converse },
     context: async () => opts.ctx ?? context(),
   };
-  return { deps, base, logged, parseRequest };
+  return { deps, base, logged, converse };
 }
 const UNKNOWN = ["I can't answer that yet. Try one of these:"];
+const FALLBACK = "Orbit's AI didn't answer, so here's the built-in answer.";
+const CAPPED = "You've used today's AI questions.";
 const aiRow = (date = TODAY): SuggestionLogRow => ({
   kind: "ask",
   lifeAreaId: null,
@@ -173,73 +165,212 @@ const aiRow = (date = TODAY): SuggestionLogRow => ({
   date,
   outcome: "ai",
 });
+const reply = (over: Record<string, unknown> = {}) => ({
+  message: "Tomorrow is open after 3.\n\nStudy then.",
+  asks: false,
+  proposals: [],
+  ...over,
+});
+const addStudy = {
+  kind: "add_event",
+  title: "Study",
+  start: "2026-12-10 15:00",
+  end: "2026-12-10 16:00",
+  area: null,
+};
 
-describe("ask: rules first, then the AI behind the switch", () => {
-  it("a question the rules read never reaches the AI, and logs `rules` with no text", async () => {
-    const { deps, logged, parseRequest } = setup({ askOrbitAi: true });
-    const answer = await ask(actor, { question: "Plan my day" }, deps, NOW);
-    expect(answer.intent).toBe("plan_day");
-    expect(parseRequest).not.toHaveBeenCalled();
-    // Wednesday 2pm in New York, though it is 7pm in UTC.
+describe("ask: the AI first, behind the switch, then the rules", () => {
+  it("with AI on, a question the rules could read still goes to the AI", async () => {
+    const { deps, logged, converse } = setup({ askOrbitAi: true, reply: reply() });
+    const { answer, log } = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(converse).toHaveBeenCalledTimes(1);
+    expect(answer).toEqual({
+      intent: "ai",
+      lines: ["Tomorrow is open after 3.", "Study then."],
+      actions: [],
+      misfits: [],
+      picker: null,
+      note: null,
+      asks: false,
+    });
+    expect(log).toEqual({
+      outcome: "ai",
+      proposals: { sent: 0, valid: 0, dropped: 0 },
+      snapshot: { events: 0, tasks: 0 },
+    });
+    // Wednesday 2pm in New York, though it is 7pm in UTC; no text in the row.
     expect(logged).toEqual([
-      { kind: "ask", lifeAreaId: null, weekday: 3, hour: 14, date: TODAY, outcome: "rules" },
+      { kind: "ask", lifeAreaId: null, weekday: 3, hour: 14, date: TODAY, outcome: "ai" },
     ]);
   });
 
-  it("with the switch off, a question the rules can't read gets the unknown answer", async () => {
-    const { deps, logged, parseRequest } = setup({ askOrbitAi: false, ai: aiRequest() });
-    const answer = await ask(actor, { question: "Am I overdoing it?" }, deps, NOW);
-    expect(parseRequest).not.toHaveBeenCalled();
+  it("the model gets the question, the history and the snapshot, and nothing else", async () => {
+    const ctx = context({ windowDays: [dayOf("2026-12-10", [DENTIST])] });
+    const { deps, converse } = setup({ askOrbitAi: true, reply: reply(), ctx });
+    const history = [
+      { who: "you" as const, text: "Am I free tomorrow?" },
+      { who: "orbit" as const, text: "Mostly, after the dentist." },
+    ];
+    const { log } = await ask(actor, { question: "Then plan it", history }, deps, NOW);
+    const sent = converse.mock.calls[0]![0];
+    expect(Object.keys(sent).sort()).toEqual(["history", "question", "snapshot"]);
+    expect(sent.question).toBe("Then plan it");
+    expect(sent.history).toEqual(history);
+    expect(sent.snapshot).toEqual(buildSnapshot(ctx).snapshot);
+    expect(log.snapshot).toEqual({ events: 1, tasks: 0 });
+    // Without history, an empty one.
+    await ask(actor, { question: "Hi" }, deps, NOW);
+    expect(converse.mock.calls[1]![0].history).toEqual([]);
+  });
+
+  it("history over 20 messages or a 501-character question is refused", async () => {
+    const { deps, converse } = setup({ askOrbitAi: true, reply: reply() });
+    const turn = (i: number) => ({ who: i % 2 ? "orbit" : "you", text: `m${i}` });
+    const ok = Array.from({ length: 20 }, (_, i) => turn(i));
+    await expect(ask(actor, { question: "q", history: ok }, deps, NOW)).resolves.toBeDefined();
+    for (const input of [
+      { question: "q", history: [...ok, turn(20)] },
+      { question: "x".repeat(501) },
+      { question: "q", history: [{ who: "you", text: "x".repeat(501) }] },
+      { question: "q", history: [{ who: "orbit", text: "x".repeat(2001) }] },
+      { question: "q", history: [{ who: "orbit", text: "  " }] },
+      { question: "q", history: [{ who: "them", text: "hi" }] },
+    ]) {
+      await expect(ask(actor, input, deps, NOW)).rejects.toMatchObject({
+        code: "validation_failed",
+      });
+    }
+    // A 2000-character Orbit message is fine.
+    const long = [{ who: "orbit", text: "x".repeat(2000) }];
+    await expect(ask(actor, { question: "q", history: long }, deps, NOW)).resolves.toBeDefined();
+    expect(converse).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed call gives the rules' answer with the fallback note and still counts", async () => {
+    const { deps, logged, converse } = setup({ askOrbitAi: true, reply: null });
+    const { answer, log } = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(converse).toHaveBeenCalledTimes(1);
+    expect(answer.intent).toBe("plan_day");
+    expect(answer.note).toBe(FALLBACK);
+    expect(answer.asks).toBe(false);
+    expect(logged.map((r) => r.outcome)).toEqual(["ai"]);
+    expect(log.outcome).toBe("ai_failed");
+    expect(log.proposals).toEqual({ sent: 0, valid: 0, dropped: 0 });
+    // A question the rules can't read: the unknown answer, under the same note.
+    const unknown = await ask(actor, { question: "Am I overdoing it?" }, deps, NOW);
+    expect(unknown.answer).toMatchObject({ intent: null, lines: UNKNOWN, note: FALLBACK });
+  });
+
+  it("a thrown call is a failed call", async () => {
+    const { deps, converse } = setup({ askOrbitAi: true });
+    converse.mockRejectedValueOnce(new Error("boom"));
+    const { answer, log } = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(answer.note).toBe(FALLBACK);
+    expect(log.outcome).toBe("ai_failed");
+  });
+
+  it("an invalid reply is a failed call", async () => {
+    for (const bad of [
+      "just text",
+      { asks: false, proposals: [] },
+      reply({ message: "" }),
+      reply({ message: " \n\t " }),
+      reply({ asks: "no" }),
+    ]) {
+      const { deps, logged } = setup({ askOrbitAi: true, reply: bad });
+      const { answer, log } = await ask(actor, { question: "Plan my day" }, deps, NOW);
+      expect(answer.intent).toBe("plan_day");
+      expect(answer.note).toBe(FALLBACK);
+      expect(log.outcome).toBe("ai_failed");
+      expect(logged.map((r) => r.outcome)).toEqual(["ai"]);
+    }
+  });
+
+  it(`capped: rules with the cap note after ${AI_DAILY_CAP} calls today; yesterday's don't count`, async () => {
+    const { deps, logged, converse } = setup({ askOrbitAi: true, reply: reply() });
+    logged.push(...Array.from({ length: 10 }, () => aiRow(d("2026-12-08"))));
+    logged.push(...Array.from({ length: AI_DAILY_CAP - 1 }, () => aiRow()));
+    logged.push({ ...aiRow(), outcome: "rules" });
+    await ask(actor, { question: "hmm?" }, deps, NOW); // the 50th today
+    expect(converse).toHaveBeenCalledTimes(1);
+    const { answer, log } = await ask(actor, { question: "Plan my day" }, deps, NOW); // the 51st
+    expect(converse).toHaveBeenCalledTimes(1);
+    expect(answer.intent).toBe("plan_day");
+    expect(answer.note).toBe(CAPPED);
+    expect(log.outcome).toBe("capped");
+    expect(logged.at(-1)?.outcome).toBe("rules");
+  });
+
+  it("switch off: rules, no note, the model is never called", async () => {
+    const { deps, logged, converse } = setup({ askOrbitAi: false, reply: reply() });
+    const { answer, log } = await ask(actor, { question: "Am I overdoing it?" }, deps, NOW);
+    expect(converse).not.toHaveBeenCalled();
     expect(answer).toEqual({
       intent: null,
       lines: UNKNOWN,
       actions: [],
       misfits: [],
       picker: null,
+      note: null,
+      asks: false,
+    });
+    expect(log).toEqual({
+      outcome: "rules",
+      proposals: { sent: 0, valid: 0, dropped: 0 },
+      snapshot: { events: 0, tasks: 0 },
     });
     expect(logged.map((r) => r.outcome)).toEqual(["rules"]);
   });
 
   it("without AI on the server, the same", async () => {
     const { deps } = setup({ askOrbitAi: true });
-    const answer = await ask(
+    const { answer, log } = await ask(
       actor,
-      { question: "Am I overdoing it?" },
+      { question: "Plan my day" },
       { ...deps, model: null },
       NOW,
     );
-    expect(answer.lines).toEqual(UNKNOWN);
+    expect(answer.intent).toBe("plan_day");
+    expect(answer.note).toBeNull();
+    expect(log.outcome).toBe("rules");
   });
 
-  it("with the switch on, asks the AI once, sending only the question, date, time, zone and area names", async () => {
-    const { deps, logged, parseRequest } = setup({ askOrbitAi: true, ai: aiRequest() });
-    const answer = await ask(actor, { question: "Am I overdoing it?" }, deps, NOW);
-    expect(parseRequest).toHaveBeenCalledTimes(1);
-    expect(parseRequest).toHaveBeenCalledWith("Am I overdoing it?", {
-      today: TODAY,
-      weekday: "Wednesday",
-      time: "14:05",
-      zone: NY,
-      areaNames: ["Gym", "Friends"], // not the archived one
-    });
-    // The context holds a real event title and a person's name; neither goes out.
-    const sent = JSON.stringify(parseRequest.mock.calls);
-    expect(sent).not.toContain("Dentist");
-    expect(sent).not.toContain("Priya");
-    expect(sent).not.toContain("Jordan");
-    expect(answer.intent).toBe("week_recap");
-    expect(answer.actions).toEqual([{ label: "Open Me", kind: "open", href: "/me" }]);
-    expect(logged.map((r) => r.outcome)).toEqual(["ai"]);
+  it("a picker ask never goes to the AI", async () => {
+    const { deps, logged, converse } = setup({ askOrbitAi: true, reply: reply() });
+    const { answer, log } = await ask(
+      actor,
+      { question: FREE_TIME_CHIP, picker: { slotStart: null, mood: "any" } },
+      deps,
+      NOW,
+    );
+    expect(converse).not.toHaveBeenCalled();
+    expect(answer.intent).toBe("free_time");
+    expect(answer.note).toBeNull();
+    expect(log.outcome).toBe("rules");
+    expect(logged.map((r) => r.outcome)).toEqual(["rules"]);
   });
 
-  it("an AI reply of null, or a past day outside the week recap, gets the unknown answer", async () => {
-    const { deps, logged } = setup({ askOrbitAi: true, ai: null });
-    expect((await ask(actor, { question: "hmm?" }, deps, NOW)).lines).toEqual(UNKNOWN);
-    const past = aiRequest({ intent: "plan_day", when: { day: d("2026-12-08"), minute: null } });
-    const late = setup({ askOrbitAi: true, ai: past });
-    expect((await ask(actor, { question: "hmm?" }, late.deps, NOW)).lines).toEqual(UNKNOWN);
-    // A call was made each time: both count toward the cap.
-    expect([...logged, ...late.logged].map((r) => r.outcome)).toEqual(["ai", "ai"]);
+  it("a question back has asks true and no actions", async () => {
+    const question = reply({ message: "Which day do you mean?", asks: true });
+    const { deps } = setup({ askOrbitAi: true, reply: question });
+    const { answer } = await ask(actor, { question: "Plan it" }, deps, NOW);
+    expect(answer).toMatchObject({ lines: ["Which day do you mean?"], asks: true, actions: [] });
+    // A reply that both asks and proposes a change that fits isn't a question back.
+    const both = setup({ askOrbitAi: true, reply: { ...question, proposals: [addStudy] } });
+    expect((await ask(actor, { question: "Plan it" }, both.deps, NOW)).answer.asks).toBe(false);
+  });
+
+  it("proposals become checked actions", async () => {
+    const proposals = [
+      addStudy,
+      { kind: "move_event", event: "e99", start: "2026-12-10 15:00", end: "2026-12-10 16:00" },
+    ];
+    const { deps } = setup({ askOrbitAi: true, reply: reply({ proposals }) });
+    const { answer, log } = await ask(actor, { question: "Find me study time" }, deps, NOW);
+    expect(answer.actions).toHaveLength(1);
+    expect(answer.actions[0]).toMatchObject({ kind: "add_event" });
+    expect(answer.misfits).toEqual([]);
+    expect(log.proposals).toEqual({ sent: 2, valid: 1, dropped: 1 });
   });
 
   it("a failed log write still answers, and warns with the code only", async () => {
@@ -247,28 +378,9 @@ describe("ask: rules first, then the AI behind the switch", () => {
     deps.basics.log.add = async () => {
       throw new DomainError("storage_failed", "suggestion_log write failed: 08006");
     };
-    const answer = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    const { answer } = await ask(actor, { question: "Plan my day" }, deps, NOW);
     expect(answer.intent).toBe("plan_day");
     expect(deps.warn).toHaveBeenCalledWith("assistant.log_failed", { code: "storage_failed" });
-  });
-
-  it("a thrown AI call is a null reply", async () => {
-    const { deps, parseRequest } = setup({ askOrbitAi: true });
-    parseRequest.mockRejectedValueOnce(new Error("boom"));
-    expect((await ask(actor, { question: "hmm?" }, deps, NOW)).lines).toEqual(UNKNOWN);
-  });
-
-  it(`stops calling the AI after ${AI_DAILY_CAP} calls today; yesterday's don't count`, async () => {
-    const { deps, logged, parseRequest } = setup({ askOrbitAi: true, ai: aiRequest() });
-    logged.push(...Array.from({ length: 10 }, () => aiRow(d("2026-12-08"))));
-    logged.push(...Array.from({ length: AI_DAILY_CAP - 1 }, () => aiRow()));
-    logged.push({ ...aiRow(), outcome: "rules" });
-    await ask(actor, { question: "hmm?" }, deps, NOW); // the 50th today
-    expect(parseRequest).toHaveBeenCalledTimes(1);
-    const answer = await ask(actor, { question: "hmm?" }, deps, NOW); // the 51st
-    expect(parseRequest).toHaveBeenCalledTimes(1);
-    expect(answer.lines).toEqual(UNKNOWN);
-    expect(logged.at(-1)?.outcome).toBe("rules");
   });
 
   it("refuses a missing or overlong question", async () => {
@@ -282,14 +394,14 @@ describe("ask: rules first, then the AI behind the switch", () => {
 describe("ask: each intent goes to its planner", () => {
   it("free time: the picker, with the asked mood", async () => {
     const { deps } = setup();
-    const answer = await ask(actor, { question: "What should I do? I'm tired" }, deps, NOW);
+    const { answer } = await ask(actor, { question: "What should I do? I'm tired" }, deps, NOW);
     expect(answer.intent).toBe("free_time");
     expect(answer.picker?.mood).toBe("low");
   });
 
   it('"What should I do … I want to go out" asks for social ideas, not about an event', async () => {
     const { deps } = setup();
-    const answer = await ask(
+    const { answer } = await ask(
       actor,
       { question: "What should I do tonight? I want to go out" },
       deps,
@@ -300,15 +412,15 @@ describe("ask: each intent goes to its planner", () => {
   });
 
   it("the picker's slot and mood re-ask free time without reading the question again", async () => {
-    const { deps, parseRequest } = setup({ askOrbitAi: true, ai: aiRequest() });
+    const { deps, converse } = setup({ askOrbitAi: true, reply: reply() });
     const slotStart = at("2026-12-10", "18:00");
-    const answer = await ask(
+    const { answer } = await ask(
       actor,
       { question: "anything?", picker: { slotStart, mood: "focus" } },
       deps,
       NOW,
     );
-    expect(parseRequest).not.toHaveBeenCalled();
+    expect(converse).not.toHaveBeenCalled();
     expect(answer.intent).toBe("free_time");
     expect(answer.picker?.mood).toBe("focus");
     expect(answer.picker?.slot?.start).toBe(slotStart);
@@ -316,17 +428,17 @@ describe("ask: each intent goes to its planner", () => {
 
   it("should I: matches the event by its words, on the day asked about", async () => {
     const { deps } = setup();
-    const answer = await ask(actor, { question: "Can I go to Jordan's party?" }, deps, NOW);
+    const { answer } = await ask(actor, { question: "Can I go to Jordan's party?" }, deps, NOW);
     expect(answer.intent).toBe("should_i");
     expect(answer.lines[0]).toBe("You can.");
   });
 
-  it("should I: with no shared word, the local embedder picks the event; titles stay local", async () => {
-    const { deps, base } = setup({ askOrbitAi: true });
+  it("should I: with no shared word, the local embedder picks the event", async () => {
+    const { deps, base } = setup();
     base.embedder.vectors.set("the gathering", [1, 0, 0]);
     base.embedder.vectors.set("Jordan's party", [0.9, 0.1, 0]);
     base.embedder.vectors.set("Dentist with Priya", [0, 1, 0]);
-    const answer = await ask(actor, { question: "Should I skip the gathering?" }, deps, NOW);
+    const { answer } = await ask(actor, { question: "Should I skip the gathering?" }, deps, NOW);
     expect(answer.lines[0]).toBe("You can.");
     expect(base.embedder.calls[0]).toEqual([
       "the gathering",
@@ -338,7 +450,7 @@ describe("ask: each intent goes to its planner", () => {
   it("should I: the embedder down leaves word overlap only, and logs the code", async () => {
     const { deps, base } = setup();
     base.embedder.down = true;
-    const answer = await ask(actor, { question: "Should I skip the gathering?" }, deps, NOW);
+    const { answer } = await ask(actor, { question: "Should I skip the gathering?" }, deps, NOW);
     expect(answer.lines).toEqual([
       `I can't find "the gathering" on your calendar. Which event do you mean?`,
     ]);
@@ -357,7 +469,7 @@ describe("ask: each intent goes to its planner", () => {
     const gym = (await base.areas.list(USER_ID))[0]!;
     base.embedder.vectors.set("bouldering", [1, 0, 0]);
     base.embedder.vectors.set("Gym", [0.95, 0.05, 0]);
-    const answer = await ask(
+    const { answer } = await ask(
       actor,
       { question: "Could I start bouldering twice a week?" },
       deps,
@@ -370,8 +482,10 @@ describe("ask: each intent goes to its planner", () => {
 
   it("plan my day and the week recap", async () => {
     const { deps } = setup();
-    expect((await ask(actor, { question: "Plan tomorrow" }, deps, NOW)).intent).toBe("plan_day");
-    const recap = await ask(actor, { question: "How is my week going?" }, deps, NOW);
+    expect((await ask(actor, { question: "Plan tomorrow" }, deps, NOW)).answer.intent).toBe(
+      "plan_day",
+    );
+    const { answer: recap } = await ask(actor, { question: "How is my week going?" }, deps, NOW);
     expect(recap.intent).toBe("week_recap");
     expect(recap.actions.map((a) => a.label)).toEqual(["Open Me"]);
   });

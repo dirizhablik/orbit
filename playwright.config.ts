@@ -6,6 +6,8 @@ const PORT = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = `http://127.0.0.1:${PORT}`;
 /** Serves the Canvas feed fixture; the app sends `canvas.test` here only when APP_ENV is test. */
 const CANVAS_FIXTURE_ORIGIN = "http://127.0.0.1:4010";
+/** The fake AI (tests/e2e/fixtures/fake-ai-server.mjs), so the E2E never calls a real provider. */
+const FAKE_AI_ORIGIN = "http://127.0.0.1:4011";
 
 /** The app's Supabase env, read from the running local stack (`pnpm db:start`). Never logged. */
 function supabaseEnv(): Record<string, string> {
@@ -56,6 +58,11 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
+      command: "node tests/e2e/fixtures/fake-ai-server.mjs",
+      url: `${FAKE_AI_ORIGIN}/health`,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
       command: `pnpm build && pnpm start --hostname 127.0.0.1 --port ${PORT}`,
       url: `${baseURL}/api/health`,
       reuseExistingServer: !process.env.CI,
@@ -69,6 +76,12 @@ export default defineConfig({
         CANVAS_FIXTURE_ORIGIN,
         // A throwaway key per run, so the E2E never depends on (or reads) .env.local's secrets.
         TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        // Set here, so they win over any AI_* in .env.local (Next never overrides process env).
+        AI_BASE_URL: `${FAKE_AI_ORIGIN}/v1`,
+        AI_API_KEY: "e2e",
+        AI_MODEL: "fake",
+        AI_PROVIDER_NAME: "Fake AI",
+        AI_NO_TRAINING: "false",
       },
     },
   ],

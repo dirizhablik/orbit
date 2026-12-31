@@ -74,6 +74,8 @@ const context = (
   habits: [],
   areas: [],
   me: { lead: "", bars: [], goals: [] },
+  windowDays: [],
+  habitDoneThisWeek: {},
   activityAreaId: null,
   ...over,
 });

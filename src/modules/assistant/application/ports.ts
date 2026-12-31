@@ -1,18 +1,13 @@
-import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
-import type { AssistantRequest } from "../domain";
+import type { AskSnapshot } from "../domain";
 
-/** Everything besides the question that may go to an AI model. Nothing else from the user's data. */
-export interface LanguageModelContext {
-  today: LocalDate;
-  /** In the profile zone, e.g. "Friday". */
-  weekday: string;
-  /** Wall time in the profile zone, "HH:MM". */
-  time: string;
-  zone: TimeZoneId;
-  areaNames: readonly string[];
-}
+/** One message of the conversation so far: the user's, or Orbit's answer as text. */
+export type Turn = { who: "you" | "orbit"; text: string };
 
-/** Reads a question the rules couldn't into a request; null on any failure. It never decides. */
 export interface LanguageModel {
-  parseRequest(question: string, context: LanguageModelContext): Promise<AssistantRequest | null>;
+  /** The reply as JSON-parsed data, or null on any failure. It never decides; Orbit checks it. */
+  converse(input: {
+    question: string;
+    history: readonly Turn[];
+    snapshot: AskSnapshot;
+  }): Promise<unknown | null>;
 }

@@ -16,8 +16,8 @@ import {
 } from "./helpers/calendar";
 import { calendarHydrated } from "./helpers/hydrated";
 
-// The profile zone (New York) differs from the browser's (Tokyo). AI isn't configured, so Ask
-// Orbit answers from its local rules, and areas are guessed on this machine's own embedder.
+// The profile zone (New York) differs from the browser's (Tokyo). The user's AI switch is off (the
+// fake AI is in ask-ai.spec.ts), so Ask Orbit answers from its local rules, and areas are guessed on this machine's own embedder.
 test.use({ timezoneId: "Asia/Tokyo" });
 test.describe.configure({ timeout: 120_000 });
 

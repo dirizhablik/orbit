@@ -40,18 +40,29 @@ export type TaskBooking = {
  * One tap in an answer: a preview the sheet applies through the existing editor actions, with Undo.
  * `detail` is the optional "why" under it (a free-time idea's reason).
  */
-export type AssistantAction = { label: string; detail?: string } & (
+export type AssistantAction = {
+  label: string;
+  detail?: string;
+  /**
+   * Indexes of the other actions in the same answer that this one must be applied with, directly or
+   * through them, in the order they apply (dependencies first), before this one (check-proposals.ts).
+   */
+  needs?: number[];
+} & (
   | { kind: "add_event"; event: NewEvent }
   | { kind: "add_events"; events: NewEvent[] }
   /** `target` is the calendar item's ref, so a single occurrence of a series can be edited. */
   /** `itemKey` is the calendar item's key (calendar.ts), so its later edits can stale the Undo. */
   | { kind: "edit_event"; target: EventRef; itemKey: string; start: Instant; end: Instant }
-  /** "Skip it" for an event made in Orbit: cancels it and adds the follow-up Inbox task, one Undo. */
+  /**
+   * "Skip it" for an event made in Orbit: cancels it and adds the follow-up Inbox task when there
+   * is one, one Undo.
+   */
   | {
       kind: "cancel_event";
       target: EventRef;
       itemKey: string;
-      followUp: { title: string; lifeAreaId: LifeAreaId | null };
+      followUp: { title: string; lifeAreaId: LifeAreaId | null } | null;
     }
   /**
    * Gives an open task its block (scheduleTaskAction), so the task leaves the Inbox instead of
@@ -64,6 +75,22 @@ export type AssistantAction = { label: string; detail?: string } & (
   | { kind: "create_habit"; title: string; lifeAreaId: LifeAreaId; timesPerWeek: number }
   | { kind: "open"; href: "/me" }
 );
+
+/** How many writes an action makes when applied: what `MAX_TAP_WRITES` counts. */
+export function writesOf(action: AssistantAction): number {
+  switch (action.kind) {
+    case "cancel_event":
+      return action.followUp ? 2 : 1;
+    case "add_events":
+      return action.events.length;
+    case "schedule_tasks":
+      return action.tasks.length;
+    case "open":
+      return 0;
+    default:
+      return 1;
+  }
+}
 
 /** A free stretch of time, half-open `[start, end)`. */
 export type FreeSlot = { start: Instant; end: Instant };
@@ -112,6 +139,13 @@ export type AssistantContext = {
   /** The user's people (whose names make an idea social). */
   people: Person[];
   habits: Habit[];
+  /**
+   * The local days from the start of this week through today + `WINDOW_DAYS_AHEAD`, past days
+   * included: what the AI snapshot reads (ask-snapshot.ts).
+   */
+  windowDays: CalendarDay[];
+  /** Per habit id, its occurrences (events and check-offs) in the current week up to today. */
+  habitDoneThisWeek: Record<string, number>;
   /** Every area, archived ones included. */
   areas: LifeArea[];
   /** This week from Me (meSummary): the lead, hours per area and habit goals. */

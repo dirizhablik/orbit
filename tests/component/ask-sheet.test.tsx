@@ -2,7 +2,7 @@ process.env.TZ = "Asia/Tokyo"; // the laptop's zone differs from the profile's
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AskAnswer } from "@/modules/assistant/application";
 import { wallTimeToInstant, type CalendarItem } from "@/modules/events/domain";
 import type { EventId, LifeAreaId, LocalDate, TaskId, TimeZoneId } from "@/modules/shared/domain";
@@ -45,6 +45,8 @@ const answer = (over: Partial<AskAnswer>): AskAnswer => ({
   actions: [],
   misfits: [],
   picker: null,
+  note: null,
+  asks: false,
   ...over,
 });
 const SLOT_A = { start: at("2026-12-09", 14 * 60), end: at("2026-12-09", 16 * 60) };
@@ -132,6 +134,51 @@ const shouldI = answer({
     },
   ],
 });
+/** An AI answer: Study fits only once the party moves out, so its tap moves the party too. */
+const STUDY = { start: at("2026-12-09", 18 * 60), end: at("2026-12-09", 19 * 60) };
+const MOVED = { start: at("2026-12-09", 20 * 60), end: at("2026-12-09", 21 * 60) };
+const aiAnswer = answer({
+  intent: "ai",
+  lines: ["Move the party later, then study.", "Say <b>hi</b> to Sam."],
+  actions: [
+    {
+      label: "Add Study, Today 6pm–7pm",
+      kind: "add_event",
+      event: { title: "Study", ...STUDY, lifeAreaId: null },
+      needs: [1],
+    },
+    {
+      label: "Move Jordan's party to Today 8pm–9pm",
+      kind: "edit_event",
+      target: { kind: "event", id: PARTY },
+      itemKey: `event:${PARTY}`,
+      ...MOVED,
+    },
+    { label: "Add task Call Sam", kind: "add_task", title: "Call Sam", lifeAreaId: null },
+  ],
+  misfits: [{ title: "Add Nap, Today 3pm–4pm", why: "overlaps Meeting" }],
+});
+const MOVE_STEP = {
+  op: "update",
+  input: {
+    target: { kind: "event", id: PARTY },
+    patch: { timing: { kind: "timed", ...MOVED } },
+  },
+};
+const STUDY_STEP = {
+  op: "create",
+  input: {
+    title: "Study",
+    timing: { kind: "timed", ...STUDY },
+    lifeAreaId: null,
+    location: null,
+    meetingLink: null,
+    notes: null,
+    busy: true,
+  },
+};
+const card = (name: RegExp) => within(sheet()).getByRole("listitem", { name });
+const findCard = (name: RegExp) => within(sheet()).findByRole("listitem", { name });
 const UNDO = { kind: "batch", steps: [{ event: { kind: "delete", eventId: PARTY } }] };
 /** The party as the calendar shows it, for an edit made on the calendar after a tap. */
 const PARTY_ITEM = {
@@ -280,6 +327,18 @@ describe("Ask Orbit sheet", () => {
     await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
   });
 
+  it("a skip without a follow-up only deletes the event", async () => {
+    const skip = { ...shouldI.actions[1]!, followUp: null } as AskAnswer["actions"][number];
+    server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, actions: [skip] } });
+    const { actions } = setup();
+    await openAndAsk("Skip the party?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Skip it" }));
+    expect(actions.batch).toHaveBeenCalledWith({
+      steps: [{ op: "delete", input: { target: { kind: "event", id: PARTY } } }],
+    });
+    expect(within(sheet()).getByText("Skipped.")).toBeVisible();
+  });
+
   it("a later edit of the event takes the tap's Undo away: it never undoes over the edit", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
     const { actions } = setup();
@@ -424,16 +483,9 @@ describe("Ask Orbit sheet", () => {
     expect(ghosts()).toEqual(["Read3pm to 4pm"]);
     await userEvent.keyboard("{Escape}");
     expect(ghosts()).toEqual([]);
-    // Reopened, the answer keeps what was added: no second Add, and only the rest previews.
-    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
-    const again = within(sheet()).getByRole("listitem", { name: "Essay" });
-    expect(within(again).queryByRole("button", { name: "Add" })).toBeNull();
-    expect(ghosts()).toEqual(["Read3pm to 4pm"]);
-    await userEvent.click(within(sheet()).getByRole("button", { name: "Add all" }));
-    expect(ghosts()).toEqual([]);
   });
 
-  it("previews only the newest answer, and only a day plan", async () => {
+  it("previews only the newest answer", async () => {
     server.askAction.mockResolvedValueOnce({ ok: true, answer: planDay });
     setup();
     await openAndAsk("Plan my day");
@@ -443,6 +495,33 @@ describe("Ask Orbit sheet", () => {
     await within(sheet()).findByRole("group", { name: "Time" });
     expect(ghosts()).toEqual([]);
     await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    expect(ghosts()).toEqual([]);
+  });
+
+  it("a free-time answer puts no ghosts on the calendar", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: freeTime("any") });
+    setup();
+    await openAndAsk("What should I do with my free time?");
+    await within(sheet()).findByRole("group", { name: "Time" });
+    await act(async () => {});
+    expect(ghosts()).toEqual([]);
+  });
+
+  it("taking one choice of a should-I answer takes the other's ghost away", async () => {
+    const goLate = {
+      ...shouldI.actions[0]!,
+      label: "Go from 8pm to 9pm",
+      start: at("2026-12-09", 20 * 60),
+      end: at("2026-12-09", 21 * 60),
+    } as AskAnswer["actions"][number];
+    server.askAction.mockResolvedValue({
+      ok: true,
+      answer: { ...shouldI, actions: [goLate, shouldI.actions[1]!] },
+    });
+    setup();
+    await openAndAsk("Can I go to the party tonight?");
+    await waitFor(() => expect(ghosts()).toEqual(["Go from 8pm to 9pm8pm to 9pm"]));
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Skip it" }));
     expect(ghosts()).toEqual([]);
   });
 
@@ -550,7 +629,7 @@ describe("Ask Orbit sheet", () => {
     expect(actions.previewAdd).not.toHaveBeenCalled();
   });
 
-  it("Escape closes it; the thread stays for this visit", async () => {
+  it("closing clears the conversation", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
     setup();
     await openAndAsk("Can I go to the party Saturday?");
@@ -558,7 +637,325 @@ describe("Ask Orbit sheet", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
-    expect(within(sheet()).getByText("Next: Presentation, Sun 9am.")).toBeVisible();
+    expect(within(sheet()).queryByText("Can I go to the party Saturday?")).toBeNull();
+    expect(within(sheet()).queryByText("Next: Presentation, Sun 9am.")).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "New conversation" })).toBeNull();
+    // The next question starts afresh.
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
+  });
+
+  it("New conversation clears it", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    expect(within(sheet()).queryByRole("button", { name: "New conversation" })).toBeNull();
+    await userEvent.type(input(), "Can I go to the party Saturday?{Enter}");
+    await within(sheet()).findByText("Next: Presentation, Sun 9am.");
+    await userEvent.click(within(sheet()).getByRole("button", { name: "New conversation" }));
+    expect(sheet()).toBeVisible();
+    expect(within(sheet()).queryByText("Next: Presentation, Sun 9am.")).toBeNull();
+    expect(await within(sheet()).findByRole("button", { name: CHIPS[1]! })).toBeVisible();
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
+  });
+
+  it("a follow-up sends the earlier question and the AI's answer", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    await within(sheet()).findByText("Move the party later, then study.");
+    server.askAction.mockResolvedValueOnce({ ok: false });
+    await userEvent.type(input(), "Hm?{Enter}");
+    await within(sheet()).findByText("Couldn't answer. Try again.");
+    await userEvent.type(input(), "What about Sunday?{Enter}");
+    // The failed ask is left out.
+    expect(server.askAction).toHaveBeenLastCalledWith({
+      question: "What about Sunday?",
+      history: [
+        { who: "you", text: "Can I fit study in?" },
+        { who: "orbit", text: "Move the party later, then study.\nSay <b>hi</b> to Sam." },
+      ],
+    });
+  });
+
+  it("a built-in answer's text never goes back as history: it can name your people", async () => {
+    const recap = answer({
+      intent: "week_recap",
+      lines: ["Your week so far.", "Slipping: Sam: 3 weeks"],
+    });
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: recap });
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("How is my week going?");
+    await within(sheet()).findByText("Your week so far.");
+    await userEvent.type(input(), "And next week?{Enter}");
+    const { history } = server.askAction.mock.lastCall![0];
+    expect(history).toEqual([
+      { who: "you", text: "How is my week going?" },
+      { who: "orbit", text: "(Orbit's built-in answer)" },
+    ]);
+    expect(JSON.stringify(history)).not.toContain("Sam");
+  });
+
+  it("a second question doesn't crash where scrollIntoView returns a promise (Chrome)", async () => {
+    // jsdom has no scrollIntoView; Chrome's returns a promise, which an effect mustn't return.
+    Element.prototype.scrollIntoView = () => Promise.resolve() as unknown as void;
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    await within(sheet()).findByText("Next: Presentation, Sun 9am.");
+    await userEvent.type(input(), "What about Sunday?{Enter}");
+    await waitFor(() =>
+      expect(within(sheet()).getAllByText("Next: Presentation, Sun 9am.")).toHaveLength(2),
+    );
+  });
+
+  it("history keeps only the newest 20 messages, each answer clipped to 2000 characters", async () => {
+    const long = "x".repeat(2500);
+    server.askAction.mockResolvedValue({
+      ok: true,
+      answer: answer({ intent: "ai", lines: [long] }),
+    });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    for (let n = 1; n <= 11; n++) {
+      await userEvent.type(input(), `q${n}{Enter}`);
+      await waitFor(() => expect(within(sheet()).queryByRole("status")).toBeNull());
+    }
+    await userEvent.type(input(), "q12{Enter}");
+    const { history } = server.askAction.mock.lastCall![0];
+    expect(history).toHaveLength(20);
+    expect(history[0]).toEqual({ who: "you", text: "q2" });
+    expect(history[19]).toEqual({ who: "orbit", text: "x".repeat(2000) });
+  });
+
+  it("an answer arriving after New conversation is dropped", async () => {
+    let finish!: (result: unknown) => void;
+    server.askAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: shouldI });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    await userEvent.type(input(), "Can I go to the party Saturday?{Enter}");
+    await userEvent.click(within(sheet()).getByRole("button", { name: "New conversation" }));
+    await act(async () => finish({ ok: true, answer: planDay }));
+    expect(within(sheet()).queryByText("Today, 2 tasks fit between 2pm and 4pm.")).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "New conversation" })).toBeNull();
+    expect(ghosts()).toEqual([]);
+    // The next question has no history from the cleared conversation.
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
+  });
+
+  it("Thinking… shows and send is disabled while asking", async () => {
+    let finish!: (result: unknown) => void;
+    server.askAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    setup();
+    await openAndAsk("Plan my week");
+    expect(within(sheet()).getByRole("status")).toHaveTextContent("Thinking…");
+    const send = within(sheet()).getByRole("button", { name: "Ask" });
+    expect(send).toBeDisabled();
+    await userEvent.type(input(), "And next week?{Enter}");
+    expect(server.askAction).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, answer: shouldI }));
+    expect(within(sheet()).queryByText("Thinking…")).toBeNull();
+    expect(send).toBeEnabled();
+  });
+
+  it("a second ask while one waits is ignored, from the add bar too", async () => {
+    server.askAction.mockReturnValueOnce(new Promise(() => {}));
+    setup();
+    await openAndAsk("Plan my week");
+    const bar = screen.getByLabelText("Add something or ask Orbit");
+    await userEvent.type(bar, "what should I do tonight?{Enter}");
+    expect(server.askAction).toHaveBeenCalledTimes(1);
+    expect(within(sheet()).queryByText("what should I do tonight?")).toBeNull();
+  });
+
+  it("the free-time chip asks as the picker", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: freeTime("any") });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    await userEvent.click(await within(sheet()).findByRole("button", { name: CHIPS[0]! }));
+    expect(server.askAction).toHaveBeenCalledWith({
+      question: CHIPS[0],
+      picker: { slotStart: null, mood: "any" },
+    });
+    expect(await within(sheet()).findByRole("group", { name: "Time" })).toBeVisible();
+  });
+
+  it("each card's Apply button is named by its card", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    expect(
+      await within(sheet()).findByRole("button", { name: "Apply: Add Study, Today 6pm–7pm" }),
+    ).toBeVisible();
+    expect(within(sheet()).getByRole("button", { name: "Apply: Add task Call Sam" })).toBeVisible();
+  });
+
+  it("an AI answer's message renders as text", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    expect(await within(sheet()).findByText("Say <b>hi</b> to Sam.")).toBeVisible();
+    expect(within(sheet()).getByText("Move the party later, then study.")).toBeVisible();
+    expect(within(sheet()).getByRole("heading", { name: "Doesn't fit" })).toBeVisible();
+    expect(
+      within(card(/^Add Study/)).getByText("Also: Move Jordan's party to Today 8pm–9pm"),
+    ).toBeVisible();
+  });
+
+  it("a card that needs another applies both in one batch", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(
+      within(await findCard(/^Add Study/)).getByRole("button", { name: /^Apply: / }),
+    );
+    expect(actions.batch).toHaveBeenCalledTimes(1);
+    expect(actions.batch).toHaveBeenCalledWith({ steps: [MOVE_STEP, STUDY_STEP] });
+    expect(within(card(/^Add Study/)).getByText("Added Study, Today 6pm")).toBeVisible();
+    expect(within(card(/^Move/)).getByText("Now from 8pm to 9pm")).toBeVisible();
+    expect(within(card(/^Move/)).queryByRole("button", { name: /^Apply: / })).toBeNull();
+    // One card is left, so there is nothing to apply all of.
+    expect(within(sheet()).queryByRole("button", { name: "Apply all" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledTimes(1));
+  });
+
+  it("once its need is applied, the card applies alone", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(
+      within(await findCard(/^Move/)).getByRole("button", { name: /^Apply: / }),
+    );
+    expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP] });
+    expect(within(card(/^Add Study/)).queryByText(/^Also:/)).toBeNull();
+    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: /^Apply: / }));
+    expect(actions.batch).toHaveBeenLastCalledWith({ steps: [STUDY_STEP] });
+    expect(actions.batch).toHaveBeenCalledTimes(2);
+  });
+
+  it("an Undo from the toast brings the card back, and the card that needs it applies both again", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(
+      within(await findCard(/^Move/)).getByRole("button", { name: /^Apply: / }),
+    );
+    expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP] });
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
+    expect(await within(card(/^Move/)).findByRole("button", { name: /^Apply: / })).toBeVisible();
+    expect(within(card(/^Move/)).queryByText("Now from 8pm to 9pm")).toBeNull();
+    expect(
+      within(card(/^Add Study/)).getByText("Also: Move Jordan's party to Today 8pm–9pm"),
+    ).toBeVisible();
+    await userEvent.click(within(card(/^Add Study/)).getByRole("button", { name: /^Apply: / }));
+    expect(actions.batch).toHaveBeenLastCalledWith({ steps: [MOVE_STEP, STUDY_STEP] });
+  });
+
+  it("a failed Undo leaves the cards taken", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    actions.undoBatch.mockResolvedValueOnce({ ok: false, error: "x" });
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(
+      within(await findCard(/^Move/)).getByRole("button", { name: /^Apply: / }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(within(card(/^Move/)).getByText("Now from 8pm to 9pm")).toBeVisible();
+    expect(within(card(/^Move/)).queryByRole("button", { name: /^Apply: / })).toBeNull();
+  });
+
+  it("after a follow-up, an older AI answer's cards are text only: they were checked against another calendar", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Plan my Saturday");
+    await findCard(/^Add Study/);
+    await userEvent.type(input(), "What about Sunday instead?{Enter}");
+    await waitFor(() =>
+      expect(within(sheet()).getAllByRole("listitem", { name: /^Add Study/ })).toHaveLength(2),
+    );
+    const [older, newer] = within(sheet()).getAllByRole("listitem", { name: /^Add Study/ });
+    expect(within(older!).queryByRole("button")).toBeNull();
+    expect(within(older!).getByText(/^Also:/)).toBeVisible();
+    expect(within(newer!).getByRole("button", { name: /^Apply: / })).toBeVisible();
+    expect(within(sheet()).getAllByRole("button", { name: "Apply all" })).toHaveLength(1);
+    expect(within(sheet()).getAllByText("Ask again to use this plan.")).toHaveLength(1);
+  });
+
+  it("Apply all applies every unapplied card once", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Apply all" }));
+    expect(actions.batch).toHaveBeenCalledTimes(1);
+    expect(actions.batch).toHaveBeenCalledWith({
+      steps: [
+        MOVE_STEP,
+        STUDY_STEP,
+        { op: "addTask", input: { text: "Call Sam", lifeAreaId: null } },
+      ],
+    });
+    expect(within(sheet()).queryByRole("button", { name: /^Apply/ })).toBeNull();
+    expect(within(sheet()).getByText("Added to Inbox: Call Sam")).toBeVisible();
+  });
+
+  it("moves and adds of the newest AI answer show as ghosts; applied ones don't", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I fit study in?");
+    await waitFor(() =>
+      expect(ghosts()).toEqual([
+        "Study6pm to 7pm",
+        "Move Jordan's party to Today 8pm–9pm8pm to 9pm",
+      ]),
+    );
+    await userEvent.click(within(card(/^Move/)).getByRole("button", { name: /^Apply: / }));
+    expect(ghosts()).toEqual(["Study6pm to 7pm"]);
+  });
+
+  it("the fallback note shows with a rules answer", async () => {
+    const note = "Orbit's AI didn't answer, so here's the built-in answer.";
+    server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, note } });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    expect(await within(sheet()).findByText(note)).toBeVisible();
+    await userEvent.type(input(), "Really?{Enter}");
+    await waitFor(() => expect(within(sheet()).getAllByText(note)).toHaveLength(2));
+  });
+
+  it("the cap note shows once per conversation", async () => {
+    const note = "You've used today's AI questions.";
+    server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, note } });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    expect(await within(sheet()).findByText(note)).toBeVisible();
+    await userEvent.type(input(), "Really?{Enter}");
+    await waitFor(() =>
+      expect(within(sheet()).getAllByText("Next: Presentation, Sun 9am.")).toHaveLength(2),
+    );
+    expect(within(sheet()).getAllByText(note)).toHaveLength(1);
+    // A new conversation shows it again.
+    await userEvent.click(within(sheet()).getByRole("button", { name: "New conversation" }));
+    await userEvent.type(input(), "And Sunday?{Enter}");
+    expect(await within(sheet()).findByText(note)).toBeVisible();
   });
 
   it("has no axe violations, empty and answered", async () => {

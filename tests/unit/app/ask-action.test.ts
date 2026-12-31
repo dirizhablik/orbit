@@ -4,10 +4,14 @@ import { MAX_TAP_WRITES } from "@/modules/assistant/domain";
 vi.mock("server-only", () => ({}));
 
 const warn = vi.fn();
+const info = vi.fn();
 vi.mock("@/infrastructure/logging/server-logger", () => ({
-  logger: () => ({ warn, info: vi.fn() }),
+  logger: () => ({ warn, info }),
 }));
 vi.mock("@/infrastructure/auth/get-actor", () => ({ getActor: vi.fn() }));
+vi.mock("@/infrastructure/config/server-env", () => ({ serverEnv: () => ({}) }));
+const assistant = vi.hoisted(() => ({ ask: vi.fn(), askChips: vi.fn() }));
+vi.mock("@/modules/assistant/application", () => assistant);
 vi.mock("@/app/(app)/data", () => ({ deps: vi.fn(), loadAssistantContext: vi.fn() }));
 
 const event = vi.hoisted(() => ({
@@ -28,7 +32,8 @@ vi.mock("@/app/(app)/areas/actions", () => ({
   deleteHabitAction: vi.fn(),
 }));
 
-import { applyBatchAction } from "@/app/(app)/ask-action";
+import { getActor } from "@/infrastructure/auth/get-actor";
+import { applyBatchAction, askAction } from "@/app/(app)/ask-action";
 
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
 const CREATED = { kind: "delete", eventId: EVENT_ID };
@@ -60,5 +65,32 @@ describe("applyBatchAction", () => {
     event.undoEventAction.mockResolvedValue({ ok: false });
     expect(await applyBatchAction({ steps: [CREATE, ADD] })).toEqual({ ok: false, partial: true });
     expect(warn).toHaveBeenCalledWith("assistant.rollback_failed", { code: "undo_failed" });
+  });
+});
+
+describe("askAction", () => {
+  it("logs how the question was answered in ids and counts, never text", async () => {
+    vi.mocked(getActor).mockResolvedValue({ userId: "user-1" } as never);
+    assistant.ask.mockResolvedValue({
+      answer: { intent: "ai", lines: ["Private reply"], actions: [], misfits: [] },
+      log: {
+        outcome: "ai",
+        proposals: { sent: 3, valid: 2, dropped: 1 },
+        snapshot: { events: 12, tasks: 4 },
+      },
+    });
+    const result = await askAction({ question: "Private question" });
+    expect(result).toMatchObject({ ok: true });
+    expect(info).toHaveBeenCalledExactlyOnceWith("assistant.answered", {
+      userId: "user-1",
+      intent: "ai",
+      outcome: "ai",
+      proposalsSent: 3,
+      proposalsValid: 2,
+      proposalsDropped: 1,
+      snapshotEvents: 12,
+      snapshotTasks: 4,
+      ms: expect.any(Number),
+    });
   });
 });

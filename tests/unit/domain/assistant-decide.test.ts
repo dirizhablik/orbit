@@ -139,6 +139,8 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   habits: [],
   areas: [],
   me: { lead: "", bars: [], goals: [] },
+  windowDays: [],
+  habitDoneThisWeek: {},
   activityAreaId: null,
   ...over,
 });
@@ -237,14 +239,19 @@ describe("shouldI", () => {
     });
   });
 
-  it("only adds the follow-up task for an imported event", () => {
+  it("skips an imported event like any other: Orbit's copy goes, Google is untouched", () => {
     const imported = item("Team dinner", "2026-12-12", "19:00", "21:00", {
       origin: { provider: "google", calendarName: "Work" },
     });
     const answer = shouldI(request(), context({ days: daysOf([imported]) }), imported.key);
-    expect(answer.actions.map((a) => a.kind)).not.toContain("cancel_event");
     expect(answer.actions).toEqual([
-      { label: "Skip it", kind: "add_task", title: "Follow up: Team dinner", lifeAreaId: null },
+      {
+        label: "Skip it",
+        kind: "cancel_event",
+        target: imported.ref,
+        itemKey: imported.key,
+        followUp: { title: "Follow up: Team dinner", lifeAreaId: null },
+      },
     ]);
   });
 

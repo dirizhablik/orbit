@@ -24,6 +24,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --project unit --project component",
     "test:integration": "vitest run --project integration",
+    "test:quality": "vitest run --project quality",
     "test:watch": "vitest --project unit --project component",
     "test:coverage": "vitest run --project unit --project component --coverage",
     "test:e2e": "playwright test",

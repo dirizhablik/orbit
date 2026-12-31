@@ -2,27 +2,50 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { createOpenAICompatibleModel } from "@/infrastructure/ai/openai-compatible";
+import { createOpenAICompatibleModel, SYSTEM_PROMPT } from "@/infrastructure/ai/openai-compatible";
 import { aiConfig } from "@/infrastructure/config/env-schema";
+import type { AskSnapshot } from "@/modules/assistant/domain";
 import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
 const KEY = "test-key-not-real";
-const context = {
-  today: "2026-12-11" as LocalDate,
-  weekday: "Friday",
-  time: "14:30",
-  zone: "Europe/Berlin" as TimeZoneId,
-  areaNames: ["Area One", "Area Two"],
+const snapshot: AskSnapshot = {
+  now: {
+    date: "2026-12-11" as LocalDate,
+    weekday: "Friday",
+    time: "14:30",
+    zone: "Europe/Berlin" as TimeZoneId,
+    clock: "24h",
+    weekStartsOn: "monday",
+  },
+  window: { from: "2026-12-07" as LocalDate, to: "2026-12-25" as LocalDate },
+  areas: ["Area One"],
+  events: [
+    {
+      id: "e1",
+      title: "Dentist with Priya",
+      start: "2026-12-12 10:00",
+      end: "2026-12-12 11:00",
+      allDay: false,
+      areas: ["Area One"],
+      from: "orbit",
+      past: false,
+    },
+  ],
+  basics: [],
+  tasks: [],
+  routine: {
+    up: "07:00",
+    bed: "23:00",
+    meals: { breakfast: "08:00", lunch: "12:30", dinner: "19:00" },
+    noHeavyWorkAfter: "21:00",
+  },
+  habits: [],
+  hours: [],
+  free: [{ start: "2026-12-11 15:00", end: "2026-12-11 18:00" }],
+  leftOut: { events: 0, tasks: 0 },
 };
-const valid = {
-  intent: "free_time",
-  when: { day: "2026-12-11", minute: 900 },
-  mood: "low",
-  activity: null,
-  timesPerWeek: null,
-  minutes: 60,
-  eventRef: null,
-};
+const good = { message: "Go at 3.", asks: false, proposals: [] };
+const input = { question: "q", history: [], snapshot };
 
 const reply = (content: string, status = 200) =>
   new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }), {
@@ -43,7 +66,7 @@ function setup(...responses: Response[]) {
       baseUrl: "https://ai.example/v1beta/openai/",
       apiKey: KEY,
       model: "model-1",
-      timeoutMs: 6_000,
+      timeoutMs: 25_000,
       onError,
     },
     fetchImpl as typeof fetch,
@@ -56,147 +79,116 @@ afterEach(() => {
 });
 
 describe("OpenAI-compatible language model", () => {
-  it("turns a valid reply into a request", async () => {
-    const { model, calls, onError } = setup(reply(JSON.stringify(valid)));
-    await expect(model.parseRequest("q", context)).resolves.toEqual(valid);
-    expect(calls[0]!.url).toBe("https://ai.example/v1beta/openai/chat/completions");
-    expect(calls[0]!.init.method).toBe("POST");
+  it("converse sends the system prompt, the history as user/assistant turns, then the question with the snapshot", async () => {
+    const { model, calls } = setup(reply(JSON.stringify(good)));
+    const history = [
+      { who: "you" as const, text: "Am I free tomorrow?" },
+      { who: "orbit" as const, text: "After the dentist." },
+    ];
+    await model.converse({ question: "Then plan it", history, snapshot });
+    const { url, init } = calls[0]!;
+    expect(url).toBe("https://ai.example/v1beta/openai/chat/completions");
+    expect(init.method).toBe("POST");
+    const body = JSON.parse(String(init.body));
+    // No temperature: some models (OpenAI's gpt-6-luna) refuse anything but their default.
+    expect(Object.keys(body).sort()).toEqual(["messages", "model", "response_format"]);
+    expect(body).toMatchObject({
+      model: "model-1",
+      response_format: { type: "json_object" },
+    });
+    expect(body.messages).toEqual([
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: "Am I free tomorrow?" },
+      { role: "assistant", content: "After the dentist." },
+      { role: "user", content: expect.any(String) },
+    ]);
+    expect(JSON.parse(body.messages[3].content)).toEqual({ question: "Then plan it", snapshot });
+  });
+
+  it("a good reply returns the parsed object", async () => {
+    const { model, onError } = setup(reply(JSON.stringify(good)));
+    await expect(model.converse(input)).resolves.toEqual(good);
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it("fills fields the model left out with null", async () => {
-    const { model } = setup(
-      reply(JSON.stringify({ intent: "plan_day", when: { day: "2026-12-12" } })),
-    );
-    await expect(model.parseRequest("q", context)).resolves.toEqual({
-      intent: "plan_day",
-      when: { day: "2026-12-12", minute: null },
-      mood: null,
-      activity: null,
-      timesPerWeek: null,
-      minutes: null,
-      eventRef: null,
-    });
-  });
-
-  it.each([
-    ["prose", "Sure! You could take a walk."],
-    ["wrong-shape JSON", JSON.stringify({ answer: "walk" })],
-    ["an unknown intent", JSON.stringify({ ...valid, intent: "book_flight" })],
-    ["an unknown extra field", JSON.stringify({ ...valid, confidence: 0.9 })],
-    ["a JSON array", JSON.stringify([valid])],
-    [
-      "a past day outside the week recap",
-      JSON.stringify({ ...valid, when: { day: "2026-12-10", minute: null } }),
-    ],
-  ])("returns null for %s", async (_, content) => {
-    const { model, onError } = setup(reply(content));
-    await expect(model.parseRequest("q", context)).resolves.toBeNull();
+  it("invalid JSON is null with ai.invalid_reply", async () => {
+    const { model, onError } = setup(reply("Sure! You could take a walk."));
+    await expect(model.converse(input)).resolves.toBeNull();
     expect(onError).toHaveBeenCalledExactlyOnceWith("ai.invalid_reply");
   });
 
-  it("returns null for a reply without choices", async () => {
+  it("a reply without choices is null with ai.invalid_reply", async () => {
     const { model, onError } = setup(new Response(JSON.stringify({ error: "x" })));
-    await expect(model.parseRequest("q", context)).resolves.toBeNull();
+    await expect(model.converse(input)).resolves.toBeNull();
     expect(onError).toHaveBeenCalledExactlyOnceWith("ai.invalid_reply");
   });
 
-  it("returns null on an HTTP error, reporting only the status", async () => {
+  it("HTTP 500 is null with ai.http_500", async () => {
     const { model, onError } = setup(reply("{}", 500));
-    await expect(model.parseRequest("q", context)).resolves.toBeNull();
+    await expect(model.converse(input)).resolves.toBeNull();
     expect(onError).toHaveBeenCalledExactlyOnceWith("ai.http_500");
   });
 
-  it("returns null on a network failure", async () => {
+  it("a network failure is null with ai.network", async () => {
     const onError = vi.fn();
     const model = createOpenAICompatibleModel(
-      { baseUrl: "https://ai.example", apiKey: KEY, model: "m", timeoutMs: 6_000, onError },
+      { baseUrl: "https://ai.example", apiKey: KEY, model: "m", timeoutMs: 25_000, onError },
       (async () => {
         throw new TypeError("fetch failed");
       }) as typeof fetch,
     );
-    await expect(model.parseRequest("q", context)).resolves.toBeNull();
+    await expect(model.converse(input)).resolves.toBeNull();
     expect(onError).toHaveBeenCalledExactlyOnceWith("ai.network");
   });
 
-  it("gives up after the timeout when the reply would take 7 s", async () => {
+  it("a timeout is null with ai.timeout", async () => {
     vi.useFakeTimers();
     const onError = vi.fn();
-    // Like real fetch: answers after 7 s unless the signal aborts first.
+    // Like real fetch: answers after 30 s unless the signal aborts first.
     const slowFetch = (_: unknown, init?: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
-        const timer = setTimeout(() => resolve(reply(JSON.stringify(valid))), 7_000);
+        const timer = setTimeout(() => resolve(reply(JSON.stringify(good))), 30_000);
         init?.signal?.addEventListener("abort", () => {
           clearTimeout(timer);
           reject(init.signal!.reason);
         });
       });
     const model = createOpenAICompatibleModel(
-      { baseUrl: "https://ai.example", apiKey: KEY, model: "m", timeoutMs: 6_000, onError },
+      { baseUrl: "https://ai.example", apiKey: KEY, model: "m", timeoutMs: 25_000, onError },
       slowFetch as typeof fetch,
     );
-    const answer = model.parseRequest("q", context);
-    await vi.advanceTimersByTimeAsync(6_000);
+    const answer = model.converse(input);
+    await vi.advanceTimersByTimeAsync(25_000);
     await expect(answer).resolves.toBeNull();
     expect(onError).toHaveBeenCalledExactlyOnceWith("ai.timeout");
   });
 
-  it("sends only the question, date, weekday, time, zone and area names", async () => {
-    const { model, calls } = setup(reply(JSON.stringify(valid)), reply(JSON.stringify(valid)));
-    // A caller that leaks extra data into the context (a seeded event's title, a person's name)
-    // must still send only the allowed fields: the adapter picks them, it doesn't spread.
-    const seededTitle = "Dentist with Priya";
-    const personName = "Priya";
-    const leaky = { ...context, events: [{ title: seededTitle }], people: [personName] };
-
-    await model.parseRequest("What should I do tonight?", leaky);
-    await model.parseRequest("Plan my day", {
-      ...context,
-      today: "2027-03-28" as LocalDate,
-      weekday: "Sunday",
-      time: "09:05",
-      zone: "America/New_York" as TimeZoneId,
-      areaNames: [],
-    });
-
-    const [first, second] = calls.map((c) => JSON.parse(String(c.init.body)));
-    expect(Object.keys(first).sort()).toEqual([
-      "messages",
-      "model",
-      "response_format",
-      "temperature",
-    ]);
-    expect(first).toMatchObject({
-      model: "model-1",
-      temperature: 0,
-      response_format: { type: "json_object" },
-    });
-    expect(first.messages).toHaveLength(2);
-    expect(first.messages[0].role).toBe("system");
-    // The system prompt is fixed text: nothing of the user's reaches it.
-    expect(second.messages[0]).toEqual(first.messages[0]);
-    expect(first.messages[1]).toEqual({
-      role: "user",
-      content: JSON.stringify({
-        question: "What should I do tonight?",
-        today: "2026-12-11",
-        weekday: "Friday",
-        time: "14:30",
-        zone: "Europe/Berlin",
-        areaNames: ["Area One", "Area Two"],
-      }),
-    });
-    for (const call of calls) {
-      const body = String(call.init.body);
-      expect(body).not.toContain(seededTitle);
-      expect(body).not.toContain(personName);
-      expect(body).not.toContain(KEY);
-    }
+  it("the deadline also covers reading the body", async () => {
+    vi.useFakeTimers();
+    const onError = vi.fn();
+    // Headers arrive at once; the body never finishes unless the signal aborts it.
+    const stalledBody = (_: unknown, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () =>
+          new Promise<string>((_, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)),
+          ),
+      } as Response);
+    const model = createOpenAICompatibleModel(
+      { baseUrl: "https://ai.example", apiKey: KEY, model: "m", timeoutMs: 25_000, onError },
+      stalledBody as typeof fetch,
+    );
+    const answer = model.converse(input);
+    await vi.advanceTimersByTimeAsync(25_000);
+    await expect(answer).resolves.toBeNull();
+    expect(onError).toHaveBeenCalledExactlyOnceWith("ai.timeout");
   });
 
-  it("sends the key only in the Authorization header", async () => {
-    const { model, calls } = setup(reply(JSON.stringify(valid)));
-    await model.parseRequest("q", context);
+  it("sends the key only in the Authorization header, and refuses redirects", async () => {
+    const { model, calls } = setup(reply(JSON.stringify(good)));
+    await model.converse(input);
     const { url, init } = calls[0]!;
     const headers = new Headers(init.headers);
     expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
@@ -208,13 +200,42 @@ describe("OpenAI-compatible language model", () => {
     expect(init.redirect).toBe("error");
   });
 
-  it("reports codes only: never the question, the reply or the key", async () => {
-    const { model, onError } = setup(reply("Secret reply text"));
-    await model.parseRequest("Private question", context);
-    const reported = JSON.stringify(onError.mock.calls);
-    for (const text of ["Secret reply text", "Private question", KEY]) {
-      expect(reported).not.toContain(text);
+  it("the key, the question and the reply never appear in onError or thrown errors", async () => {
+    const secrets = ["Secret reply text", "Private question", KEY];
+    const thrower = (async () => {
+      throw new Error(`boom ${KEY} Private question`);
+    }) as typeof fetch;
+    const onError = vi.fn();
+    const throwing = createOpenAICompatibleModel(
+      { baseUrl: "https://ai.example", apiKey: KEY, model: "m", timeoutMs: 25_000, onError },
+      thrower,
+    );
+    const { model, onError: onError2 } = setup(
+      reply("Secret reply text"),
+      reply("Secret reply text", 500),
+    );
+    const q = { ...input, question: "Private question" };
+    // Every failure resolves to null: nothing is thrown that could carry the text.
+    await expect(throwing.converse(q)).resolves.toBeNull();
+    await expect(model.converse(q)).resolves.toBeNull();
+    await expect(model.converse(q)).resolves.toBeNull();
+    const reported = JSON.stringify([...onError.mock.calls, ...onError2.mock.calls]);
+    for (const text of secrets) expect(reported).not.toContain(text);
+  });
+
+  it("the system prompt carries no user data", async () => {
+    const { model, calls } = setup(reply(JSON.stringify(good)), reply(JSON.stringify(good)));
+    await model.converse(input);
+    await model.converse({
+      question: "Something else entirely",
+      history: [{ who: "you", text: "Earlier" }],
+      snapshot: { ...snapshot, areas: ["Other"], events: [] },
+    });
+    for (const call of calls) {
+      const [system] = JSON.parse(String(call.init.body)).messages;
+      expect(system).toEqual({ role: "system", content: SYSTEM_PROMPT });
     }
+    expect(SYSTEM_PROMPT).not.toContain("Dentist");
   });
 });
 

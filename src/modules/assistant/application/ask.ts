@@ -6,9 +6,15 @@ import {
   type BasicsRepository,
 } from "@/modules/basics/application";
 import { basicsBusy } from "@/modules/basics/domain";
-import { addDays, areaIdsOf, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import {
+  addDays,
+  areaIdsOf,
+  minuteOfDay,
+  weekStartOf,
+  type CalendarDay,
+} from "@/modules/events/domain";
 import { loadHistory, type HistoryDeps } from "@/modules/insights/application";
-import { meSummary, nameMatches, slippingRows } from "@/modules/insights/domain";
+import { habitOccurrences, meSummary, nameMatches, slippingRows } from "@/modules/insights/domain";
 import { calendarDays } from "@/modules/integrations/application/views";
 import type { ProfileRepository } from "@/modules/profile/application/profile-repository";
 import { getProfile } from "@/modules/profile/application/use-cases";
@@ -23,6 +29,9 @@ import {
 } from "@/modules/shared/domain";
 import { busyRanges } from "@/modules/tasks/application/schedule";
 import {
+  AiReplySchema,
+  buildSnapshot,
+  checkProposals,
   fitNew,
   freeTime,
   matchEvent,
@@ -31,39 +40,58 @@ import {
   readQuestion,
   shouldI,
   UPCOMING_DAYS,
+  WINDOW_DAYS_AHEAD,
   weekRecap,
   whenIsAllowed,
   type AssistantAnswer,
   type AssistantContext,
   type AssistantRequest,
 } from "../domain";
+import { CAP_NOTE, FREE_TIME_CHIP } from "../domain/copy";
 import type { LanguageModel } from "./ports";
 
 /** AI calls per user per local day; past it, rules only. */
 export const AI_DAILY_CAP = 50;
+export { CAP_NOTE, FREE_TIME_CHIP };
+const FALLBACK_NOTE = "Orbit's AI didn't answer, so here's the built-in answer.";
 /** fit_new's "last 6 weeks". */
 const PAST_DAYS = 42;
 const DAY_MS = 86_400_000;
-const WEEKDAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
 
-/** A question, or (with `picker`) the free-time picker's slot and mood asked again. */
+const Text = (max: number) => z.string().trim().min(1).max(max);
+/** A question with the conversation so far, or (with `picker`) the free-time picker asked again. */
 export const AskInputSchema = z
   .object({
-    question: z.string().trim().min(1).max(500),
+    question: Text(500),
+    history: z
+      .array(
+        z.discriminatedUnion("who", [
+          z.object({ who: z.literal("you"), text: Text(500) }).strict(),
+          z.object({ who: z.literal("orbit"), text: Text(2000) }).strict(),
+        ]),
+      )
+      .max(20)
+      .optional(),
     picker: z.object({ slotStart: InstantSchema.nullable(), mood: MoodSchema }).strict().optional(),
   })
   .strict();
 
-/** The answer, and which planner gave it (null for the unknown answer): the sheet lays it out by intent. */
-export type AskAnswer = AssistantAnswer & { intent: AssistantRequest["intent"] | null };
+/**
+ * The answer, and who gave it: a planner's intent, "ai", or null for the unknown answer. `note` is
+ * the fallback or cap line; `asks` marks a question back.
+ */
+export type AskAnswer = AssistantAnswer & {
+  intent: AssistantRequest["intent"] | "ai" | null;
+  note: string | null;
+  asks: boolean;
+};
+
+/** How the question was answered, in counts only: what the action logs. */
+export type AskLog = {
+  outcome: "ai" | "ai_failed" | "rules" | "capped";
+  proposals: { sent: number; valid: number; dropped: number };
+  snapshot: { events: number; tasks: number };
+};
 
 export type AskDeps = GuessDeps & {
   profiles: ProfileRepository;
@@ -80,47 +108,33 @@ const UNKNOWN: AssistantAnswer = {
   misfits: [],
   picker: null,
 };
+const NO_PROPOSALS = { sent: 0, valid: 0, dropped: 0 };
 
 /**
- * Answers a question about the user's time. The rules read it first; only when they can't, and
- * the server has AI, the user's switch is on and today's calls are under the cap, the AI reads it,
- * getting nothing but the question, the date and time, the zone and the area names. Either way
- * Orbit's planners decide. Logs how it was read, never the text.
+ * Answers a question about the user's time (spec "Who answers"). With AI on the server, the user's
+ * switch on and today's calls under the cap, the AI gets the question, the conversation and the
+ * snapshot, and Orbit checks every change it proposes. Otherwise, after a failed call, or for the
+ * free-time picker, the rules answer. Logs how it was answered, never the text.
  */
 export async function ask(
   actor: Actor | null,
   input: unknown,
   deps: AskDeps,
   now: Instant,
-): Promise<AskAnswer> {
+): Promise<{ answer: AskAnswer; log: AskLog }> {
   const { userId } = requireActor(actor);
   const parsed = AskInputSchema.safeParse(input);
   if (!parsed.success) throw new DomainError("validation_failed", "Invalid question");
-  const { question, picker } = parsed.data;
+  const { question, history = [], picker } = parsed.data;
   const ctx = await deps.context();
   const { zone } = ctx;
   const today = localDateAt(Date.parse(now), zone) as LocalDate;
   const nowMinute = minuteOfDay(now, today, zone);
   const weekday = new Date(Date.parse(today)).getUTCDay();
+  const ai = picker || !deps.model ? "off" : await aiState(userId, today, deps);
 
-  let request: AssistantRequest | null = picker
-    ? pickerRequest(picker, ctx, today)
-    : readQuestion(question, { today, nowMinute, zone });
-  let outcome: "rules" | "ai" = "rules";
-  if (request === null && deps.model && (await aiAllowed(userId, today, deps))) {
-    outcome = "ai";
-    const reply = await deps.model
-      .parseRequest(question, {
-        today,
-        weekday: WEEKDAY_NAMES[weekday]!,
-        time: `${pad(Math.floor(nowMinute / 60))}:${pad(nowMinute % 60)}`,
-        zone,
-        areaNames: ctx.areas.filter((a) => a.archivedAt === null).map((a) => a.name),
-      })
-      .catch(() => null); // any failure is the rules' answer
-    request = reply && whenIsAllowed(reply, today) ? reply : null;
-  }
-  // The log feeds the AI cap and patterns; losing one row never costs the user the answer.
+  // Logged before the call, so a failed call counts toward the cap. Losing one row never costs
+  // the user the answer.
   await deps.basics.log
     .add(userId, {
       kind: "ask",
@@ -128,25 +142,68 @@ export async function ask(
       weekday,
       hour: Math.floor(nowMinute / 60),
       date: today,
-      outcome,
+      outcome: ai === "on" ? "ai" : "rules",
     })
     .catch((error: unknown) =>
       deps.warn("assistant.log_failed", {
         code: error instanceof DomainError ? error.code : "unexpected",
       }),
     );
-  if (request === null) return { ...UNKNOWN, intent: null };
-  return { ...(await planFor(userId, request, ctx, deps)), intent: request.intent };
+
+  let note = ai === "capped" ? CAP_NOTE : null;
+  let log: AskLog = {
+    outcome: ai === "capped" ? "capped" : "rules",
+    proposals: NO_PROPOSALS,
+    snapshot: { events: 0, tasks: 0 },
+  };
+  if (ai === "on" && deps.model) {
+    const { snapshot, refs } = buildSnapshot(ctx);
+    const counts = { events: snapshot.events.length, tasks: snapshot.tasks.length };
+    const raw = await deps.model.converse({ question, history, snapshot }).catch(() => null);
+    const reply = AiReplySchema.safeParse(raw);
+    if (reply.success) {
+      const { message, asks, proposals } = reply.data;
+      const checked = checkProposals(proposals, refs, ctx, snapshot.window);
+      const { actions, misfits, dropped } = checked;
+      return {
+        answer: {
+          lines: message.split(/\r?\n/).filter((line) => line.trim() !== ""),
+          actions,
+          misfits,
+          picker: null,
+          intent: "ai",
+          note: null,
+          asks: asks && actions.length === 0,
+        },
+        log: {
+          outcome: "ai",
+          proposals: { sent: proposals.length, valid: actions.length, dropped },
+          snapshot: counts,
+        },
+      };
+    }
+    note = FALLBACK_NOTE;
+    log = { outcome: "ai_failed", proposals: NO_PROPOSALS, snapshot: counts };
+  }
+
+  const request = picker
+    ? pickerRequest(picker, ctx, today)
+    : readQuestion(question, { today, nowMinute, zone });
+  const answer = request === null ? UNKNOWN : await planFor(userId, request, ctx, deps);
+  return { answer: { ...answer, intent: request?.intent ?? null, note, asks: false }, log };
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-async function aiAllowed(userId: UserId, today: LocalDate, deps: AskDeps): Promise<boolean> {
+/** "on" when the user's switch is on and today's AI calls are under the cap. */
+async function aiState(
+  userId: UserId,
+  today: LocalDate,
+  deps: AskDeps,
+): Promise<"on" | "off" | "capped"> {
   const profile = await deps.profiles.get(userId);
-  if (!profile?.preferences.askOrbitAi) return false;
+  if (!profile?.preferences.askOrbitAi) return "off";
   const rows = await deps.basics.log.listSince(userId, today);
   const calls = rows.filter((r) => r.kind === "ask" && r.outcome === "ai" && r.date === today);
-  return calls.length < AI_DAILY_CAP;
+  return calls.length < AI_DAILY_CAP ? "on" : "capped";
 }
 
 /** Free time again for the picker's slot (its start, in the zone) and mood. */
@@ -261,7 +318,7 @@ export function askChips(ctx: AssistantContext): string[] {
     })
     .sort((a, b) => Date.parse(startOf(a)) - Date.parse(startOf(b)))[0];
   return [
-    "What should I do with my free time?",
+    FREE_TIME_CHIP,
     "Plan my day",
     "How is my week going?",
     ...(social ? [`Can I go to ${social.title}?`] : []),
@@ -297,6 +354,8 @@ export async function assistantContext(
   ];
   const ahead = days.filter((day) => day.date >= today);
   const me = meSummary(h);
+  const windowFrom = weekStartOf(today, profile.preferences.weekStartsOn);
+  const windowTo = addDays(today, WINDOW_DAYS_AHEAD);
   return {
     now,
     zone,
@@ -312,6 +371,14 @@ export async function assistantContext(
     habits: h.habits,
     areas: h.areas,
     me: { lead: me.lead, bars: me.bars, goals: me.goals },
+    windowDays: days.filter((day) => day.date >= windowFrom && day.date <= windowTo),
+    habitDoneThisWeek: Object.fromEntries(
+      h.habits.map((habit) => [
+        habit.id,
+        habitOccurrences(habit, h.past, h.checkoffs).filter((d) => d >= windowFrom && d <= today)
+          .length,
+      ]),
+    ),
     activityAreaId: null,
   };
 }

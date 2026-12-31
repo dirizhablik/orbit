@@ -135,7 +135,7 @@ test.describe("add bar", () => {
     await page.keyboard.press("Enter");
     const sheet = page.getByRole("dialog", { name: "Ask Orbit" });
     await expect(sheet.getByText("what should I do tonight?")).toBeVisible();
-    // Free time, read by the rules (no AI in tests): the picker's moods.
+    // Free time, read by the rules (the AI switch is off): the picker's moods.
     await expect(sheet.getByRole("group", { name: "How you feel" })).toBeVisible({
       timeout: 15_000,
     });
