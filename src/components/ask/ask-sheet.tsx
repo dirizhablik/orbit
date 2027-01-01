@@ -48,8 +48,9 @@ type Entry = {
     | { kind: "failed" }
     /**
      * `applied`: its taps' result lines, kept so a redrawn answer never offers them again.
-     * `turnId`: its saved turn, which a picker re-ask updates. `revision`: the editor's when it
-     * arrived; `frozen`: why it no longer applies (the calendar changed, or the sheet closed).
+     * `turnId`: its saved turn, which a picker re-ask updates. `revision`: the editor's when its
+     * question was sent; `frozen`: why it no longer applies (the calendar changed, or the sheet
+     * closed).
      */
     | {
         kind: "answered";
@@ -122,7 +123,7 @@ export function AskProvider({
   const chipsAsked = useRef(false);
   const chatAsked = useRef(false);
   const earlierAsked = useRef(false);
-  // The revision for an answer arriving (read in its handler, never while rendering).
+  // The editor's revision, for the handlers that send a question (never read while rendering).
   const revisionNow = useRef(revision);
   useLayoutEffect(() => {
     revisionNow.current = revision;
@@ -142,9 +143,11 @@ export function AskProvider({
     );
   }
 
+  /** `revision`: the editor's when the question was sent, as the server may have read it. */
   async function send(
     id: number,
     version: number,
+    revision: number,
     question: string,
     picker?: Picker,
     turnId?: string,
@@ -162,7 +165,7 @@ export function AskProvider({
             applied: {},
             turnId: result.turnId,
             frozen: null,
-            revision: revisionNow.current,
+            revision,
           }
         : { kind: "failed" },
     );
@@ -175,7 +178,7 @@ export function AskProvider({
     const at = clockNow();
     setNow(at);
     setThread((all) => [...all, { id, question, at, state: { kind: "asking" }, version: 0 }]);
-    void send(id, 0, question, picker);
+    void send(id, 0, revisionNow.current, question, picker);
   }
 
   const savedEntries = (turns: ChatTurn[]): Entry[] =>
@@ -243,7 +246,7 @@ export function AskProvider({
   const frozenOf = (state: Extract<Entry["state"], { kind: "answered" }>) =>
     state.frozen ?? (state.revision === revision ? null : "changed");
 
-  /** Closing keeps the thread, but no answer in it applies any more: it's checked again on asking. */
+  /** Closing keeps the thread, but no answer in it applies any more: asking checks again. */
   function setOpenAndFreeze(next: boolean) {
     setOpen(next);
     if (next) return;
@@ -273,7 +276,7 @@ export function AskProvider({
     const version = entry.version + 1;
     const turnId = entry.state.kind === "answered" ? entry.state.turnId : null;
     setThread((all) => all.map((e) => (e.id === entry.id ? { ...e, version } : e)));
-    void send(entry.id, version, entry.question, picker, turnId ?? undefined);
+    void send(entry.id, version, revisionNow.current, entry.question, picker, turnId ?? undefined);
   }
 
   function open(question?: string) {

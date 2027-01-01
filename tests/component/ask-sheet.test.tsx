@@ -783,6 +783,27 @@ describe("Ask Orbit sheet", () => {
     expect(actions.batch).not.toHaveBeenCalled();
   });
 
+  it("a hand edit saved while the question waits freezes the answer it gets", async () => {
+    let finish!: (result: unknown) => void;
+    server.askAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { actions } = setup();
+    const moved = { kind: "patch", eventId: PARTY, fields: { timing: PARTY_ITEM.timing } };
+    actions.update.mockResolvedValueOnce({ ok: true, savedAt: 0, undo: moved });
+    await openAndAsk("Can I fit study in?");
+    await userEvent.click(screen.getByRole("button", { name: "Move party" }));
+    expect(await screen.findByText("Moved")).toBeVisible();
+    // The server may have read the calendar before the edit.
+    await act(async () => finish({ ok: true, answer: aiAnswer, turnId: TURN }));
+    expect(
+      await within(sheet()).findByText("Your calendar changed. Ask again to use this plan."),
+    ).toBeVisible();
+    expect(within(sheet()).queryByRole("button", { name: /Apply/ })).toBeNull();
+  });
+
   it("applying the answer's own card, and that card's Undo, leave it live", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer, turnId: TURN });
     const { actions } = setup();
