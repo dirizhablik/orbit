@@ -247,7 +247,7 @@ export function AnswerView({
   newest?: boolean;
   /**
    * Why a live answer stopped being live: the calendar changed since it was checked, or the sheet
-   * closed. A frozen AI answer's cards are text only, and no answer shows ghosts once frozen.
+   * closed. A frozen answer offers no taps that write (its links stay) and shows no ghosts.
    */
   frozen?: null | "changed" | "closed";
   /** The live answer fills it, so the phone bar's "Apply all" runs this answer's own batch. */
@@ -262,7 +262,9 @@ export function AnswerView({
   // Once any card of the plan is applied, the other plans are set aside until Undo.
   const picked = Object.keys(applied).length > 0;
   const ai = intent === "ai";
-  const live = !ai || (newest && frozen === null);
+  // Any answer stops once frozen; only the newest AI answer's cards apply (older ones were checked
+  // against another calendar).
+  const live = frozen === null && (!ai || newest);
   const indexes = actions.map((_, i) => i);
   const rows = indexes.filter((i) => ai || actions[i]!.detail !== undefined);
   const taskRows = rows.filter((i) => actions[i]!.kind === "schedule_task");
@@ -432,10 +434,19 @@ export function AnswerView({
       if (controlsRef.current === mine) controlsRef.current = null;
     };
   });
-  const sharedShown = shared.filter((i) => {
+  const sharedLeft = shared.filter((i) => {
     const action = unbooked(actions[i]!);
     return action.kind !== "schedule_tasks" || action.tasks.length > 0;
   });
+  // A frozen answer keeps only its links ("Open Me"): they don't change the calendar.
+  const sharedShown = sharedLeft.filter((i) => live || actions[i]!.kind === "open");
+  // Taps a frozen answer no longer offers, so it says how to get them back.
+  const tapsLeft = ai
+    ? cardsLeft.length
+    : rows.filter(unapplied).length +
+      (takenShared === undefined
+        ? sharedLeft.filter((i) => actions[i]!.kind !== "open").length
+        : 0);
   return (
     <div className="grid gap-3 leading-[1.55]">
       {ai &&
@@ -559,7 +570,7 @@ export function AnswerView({
           </button>
         </div>
       )}
-      {!live && cardsLeft.length > 0 && (
+      {!live && tapsLeft > 0 && (
         <p className="m-0 text-sm text-muted-foreground">
           {frozen === "changed" && "Your calendar changed. "}Ask again to use this plan.
         </p>

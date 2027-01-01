@@ -818,6 +818,72 @@ describe("Ask Orbit sheet", () => {
     expect(within(sheet()).queryByText(/calendar changed/)).toBeNull();
   });
 
+  it("a built-in answer freezes too: after a hand edit its taps are gone", async () => {
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI });
+    const { actions } = setup();
+    const moved = { kind: "patch", eventId: PARTY, fields: { timing: PARTY_ITEM.timing } };
+    actions.update.mockResolvedValueOnce({ ok: true, savedAt: 0, undo: moved });
+    await openAndAsk("Can I go to the party Saturday?");
+    await within(sheet()).findByRole("button", { name: "Skip it" });
+    await userEvent.click(screen.getByRole("button", { name: "Move party" }));
+    expect(
+      await within(sheet()).findByText("Your calendar changed. Ask again to use this plan."),
+    ).toBeVisible();
+    expect(within(sheet()).queryByRole("button", { name: "Skip it" })).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: /^Go from/ })).toBeNull();
+  });
+
+  it("an answer that lands after the sheet closed comes back frozen", async () => {
+    let finish!: (result: unknown) => void;
+    server.askAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    setup();
+    await openAndAsk("Can I fit study in?");
+    await userEvent.keyboard("{Escape}");
+    await act(async () => finish({ ok: true, answer: aiAnswer, turnId: TURN }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    await findCard(/^Add Study/);
+    expect(within(sheet()).queryByRole("button", { name: /Apply/ })).toBeNull();
+    expect(within(sheet()).getByText("Ask again to use this plan.")).toBeVisible();
+    expect(seen.previews.adds).toEqual([]);
+  });
+
+  it("a tap on an older answer changes the calendar: the newest freezes", async () => {
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: shouldI });
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: aiAnswer });
+    setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    await within(sheet()).findByRole("button", { name: "Skip it" });
+    await userEvent.type(input(), "Can I fit study in?{Enter}");
+    await within(sheet()).findByRole("button", { name: "Apply all" });
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Skip it" }));
+    expect(
+      await within(sheet()).findByText("Your calendar changed. Ask again to use this plan."),
+    ).toBeVisible();
+    expect(within(sheet()).queryByRole("button", { name: /Apply/ })).toBeNull();
+  });
+
+  it("Undo of an older answer's tap changes the calendar: the newest freezes", async () => {
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: shouldI });
+    server.askAction.mockResolvedValueOnce({ ok: true, answer: aiAnswer });
+    const { actions } = setup();
+    await openAndAsk("Can I go to the party Saturday?");
+    await userEvent.click(await within(sheet()).findByRole("button", { name: "Skip it" }));
+    await userEvent.type(input(), "Can I fit study in?{Enter}");
+    await within(sheet()).findByRole("button", { name: "Apply all" });
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(UNDO));
+    await waitFor(() =>
+      expect(within(sheet()).queryByRole("button", { name: /Apply/ })).toBeNull(),
+    );
+    expect(
+      within(sheet()).getAllByText("Your calendar changed. Ask again to use this plan."),
+    ).not.toHaveLength(0);
+  });
+
   it("Clear chat asks first: Cancel keeps the chat, Delete deletes it", async () => {
     server.askChatAction.mockResolvedValue({ ok: true, turns: [TODAY_TURN], more: false });
     setup();
@@ -1320,6 +1386,42 @@ describe("Ask Orbit sheet", () => {
       await openAndAsk("Can I fit study in?");
       await findCard(/^Add Study/);
       expect(within(sheet()).queryByRole("button", { pressed: true })).toBeNull();
+    });
+
+    it("an older answer's tabs switch its text but don't move the calendar", async () => {
+      const elsewhere = answer({
+        intent: "ai",
+        lines: ["Two days."],
+        plans: [
+          { name: "Today", actions: [block("Party", 18)], misfits: [] },
+          {
+            name: "Friday",
+            actions: [
+              {
+                label: "Add Rehearse",
+                kind: "add_event",
+                event: {
+                  title: "Rehearse",
+                  start: at("2026-12-11", 9 * 60),
+                  end: at("2026-12-11", 10 * 60),
+                  lifeAreaId: null,
+                },
+              },
+            ],
+            misfits: [],
+          },
+        ],
+      });
+      server.askAction.mockResolvedValueOnce({ ok: true, answer: elsewhere });
+      server.askAction.mockResolvedValueOnce({ ok: true, answer: aiAnswer });
+      setup();
+      await openAndAsk("Today or Friday?");
+      await findCard(/^Add Party/);
+      await userEvent.type(input(), "Can I fit study in?{Enter}");
+      await findCard(/^Add Study/);
+      await userEvent.click(tab("Friday"));
+      await findCard(/^Add Rehearse/);
+      expect(router.push).not.toHaveBeenCalled();
     });
 
     it("a not-live answer's tabs still switch the text but offer no Apply", async () => {

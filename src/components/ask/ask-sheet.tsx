@@ -200,7 +200,7 @@ export function AskProvider({
   timeFormat: TimeFormat;
   children: ReactNode;
 }) {
-  const { revision, weekStart } = useEditor();
+  const { revision, weekStart, calendarChanged } = useEditor();
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
@@ -313,7 +313,8 @@ export function AskProvider({
             applied: {},
             plan: 0,
             turnId: result.turnId,
-            frozen: null,
+            // Landing after the sheet closed, it is as frozen as the answers closing froze.
+            frozen: openNow.current ? null : "closed",
             revision,
           }
         : { kind: "failed" },
@@ -410,8 +411,14 @@ export function AskProvider({
     );
   }
 
-  /** For the answer at `version` only: a tap's outcome mustn't land on a newer answer. */
+  /**
+   * For the answer at `version` only: a tap's outcome mustn't land on a newer answer. Only the
+   * newest answer's own taps and their Undo leave it live; any other answer's tap (or Undo)
+   * changes the calendar under it.
+   */
   function setApplied(id: number, version: number, next: (prev: Applied) => Applied) {
+    const newest = threadNow.current.at(-1);
+    if (newest?.id !== id || newest.version !== version) calendarChanged();
     setThread((all) =>
       all.map((e) =>
         e.id === id && e.version === version && e.state.kind === "answered"
@@ -421,11 +428,13 @@ export function AskProvider({
     );
   }
 
-  /** Switching plans is refused while any card is applied. */
+  /** Switching plans is refused while any card is applied; only the live answer moves the calendar. */
   function setPlan(id: number, version: number, plan: number) {
-    const entry = thread.find((e) => e.id === id && e.version === version);
+    const entry = thread.at(-1);
     if (
-      entry?.state.kind === "answered" &&
+      entry?.id === id &&
+      entry.version === version &&
+      entry.state.kind === "answered" &&
       !frozenOf(entry.state) &&
       Object.keys(entry.state.applied).length === 0
     )
