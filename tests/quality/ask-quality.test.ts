@@ -10,6 +10,7 @@ import {
   AiReplySchema,
   buildSnapshot,
   checkProposals,
+  plansOf,
   type AssistantContext,
 } from "@/modules/assistant/domain";
 import { basicsBusy, DEFAULT_ROUTINE, type BasicsContext } from "@/modules/basics/domain";
@@ -142,8 +143,11 @@ const ctx: AssistantContext = {
   activityAreaId: null,
 };
 
-/** Each question, with the one before it as history when it's a follow-up. */
-const QUESTIONS: { question: string; followUp?: true }[] = [
+/**
+ * Each question, with the one before it as history when it's a follow-up; `adds` must name one of
+ * its valid add_task or add_event proposals.
+ */
+const QUESTIONS: { question: string; followUp?: true; adds?: RegExp }[] = [
   {
     question:
       "I want to go to the party Sunday 9pm but I also have a final presentation Monday and don't want to skip gym. Should I go, what's the best plan?",
@@ -157,6 +161,7 @@ const QUESTIONS: { question: string; followUp?: true }[] = [
   { question: "when should I rehearse my presentation?" },
   { question: "how is my week going?" },
   { question: "move tomorrow's gym to the morning" },
+  { question: "Plan my afternoon. Also I need to call mom.", adds: /mom/i },
 ];
 
 describe.skipIf(!config)("Ask Orbit with the real model (made-up calendar)", () => {
@@ -170,26 +175,33 @@ describe.skipIf(!config)("Ask Orbit with the real model (made-up calendar)", () 
   const { snapshot, refs } = buildSnapshot(ctx);
   let last: Turn[] = [];
 
-  for (const { question, followUp } of QUESTIONS) {
+  for (const { question, followUp, adds } of QUESTIONS) {
     it(question, { timeout: 90_000 }, async () => {
       const history = followUp ? last : [];
       const raw = await model.converse({ question, history, snapshot });
       const reply = AiReplySchema.safeParse(raw);
+      const added: string[] = [];
       const out = [`\nQ: ${question}${followUp ? " (follow-up)" : ""}`];
       if (reply.success) {
-        const { actions, misfits, dropped } = checkProposals(
-          reply.data.proposals,
-          refs,
-          ctx,
-          snapshot.window,
-        );
         out.push(`A${reply.data.asks ? " (asks back)" : ""}: ${reply.data.message}`);
-        for (const a of actions) {
-          const needs = (a.needs ?? []).map((j) => actions[j]!.label);
-          out.push(`  + ${a.label}${needs.length ? ` (also: ${needs.join(", ")})` : ""}`);
+        // Each plan is checked on its own, as the app does.
+        for (const plan of plansOf(reply.data)) {
+          const { actions, misfits, dropped } = checkProposals(
+            plan.proposals,
+            refs,
+            ctx,
+            snapshot.window,
+          );
+          if (plan.name !== null) out.push(` Plan: ${plan.name}`);
+          for (const a of actions) {
+            const needs = (a.needs ?? []).map((j) => actions[j]!.label);
+            out.push(`  + ${a.label}${needs.length ? ` (also: ${needs.join(", ")})` : ""}`);
+            if (a.kind === "add_task") added.push(a.title);
+            if (a.kind === "add_event") added.push(a.event.title);
+          }
+          for (const m of misfits) out.push(`  x ${m.title}: ${m.why}`);
+          if (dropped > 0) out.push(`  (${dropped} dropped)`);
         }
-        for (const m of misfits) out.push(`  x ${m.title}: ${m.why}`);
-        if (dropped > 0) out.push(`  (${dropped} dropped)`);
         last = [
           { who: "you", text: question },
           { who: "orbit", text: reply.data.message },
@@ -199,6 +211,7 @@ describe.skipIf(!config)("Ask Orbit with the real model (made-up calendar)", () 
       expect(reply.success).toBe(true);
       // The ids are for proposals; the person reads titles, never "e9" or "t1".
       if (reply.success) expect(reply.data.message).not.toMatch(/\b[et]\d+\b/);
+      if (adds) expect(added.some((title) => adds.test(title))).toBe(true);
     });
   }
 });

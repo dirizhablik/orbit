@@ -90,10 +90,12 @@ export function EventBlock({
   /** False when every area it has is switched off: drawn lighter, same place and time. */
   counts?: boolean;
 }) {
-  const { select } = useEditor();
+  const { select, previews } = useEditor();
   const { item } = block;
+  // An open Ask answer moves or skips this event: it stays until applied, struck and faded.
+  const leaving = previews.leaving.some((l) => l.key === item.key);
   const done = item.task?.done;
-  const titleClass = done && "text-muted-foreground line-through";
+  const titleClass = [done && "text-muted-foreground", (done || leaving) && "line-through"];
   const check = done && (
     <span data-testid="done-check" aria-hidden className="mr-1">
       ✓
@@ -143,10 +145,12 @@ export function EventBlock({
       data-flip-key={item.key}
       style={style}
       data-counts={counts ? undefined : "false"}
+      data-preview={leaving ? "" : undefined}
       className={cn(
         "absolute z-[1] select-none [-webkit-touch-callout:none] has-[:focus-visible]:z-[2]",
         !counts && "opacity-60",
         lifted && LIFTED,
+        leaving && "opacity-50",
       )}
     >
       <button
@@ -177,7 +181,7 @@ export function EventBlock({
         {compact && short ? (
           <span className="w-full truncate" style={room}>
             <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>{" "}
-            <span className={cn("font-medium", titleClass)}>
+            <span className={cn("font-medium", ...titleClass)}>
               {check}
               {item.title}
             </span>
@@ -185,7 +189,7 @@ export function EventBlock({
         ) : compact ? (
           <>
             <span className={cn("text-[11.5px]", TIME)}>{startTime}</span>
-            <span className={cn("truncate font-medium", titleClass)} style={room}>
+            <span className={cn("truncate font-medium", ...titleClass)} style={room}>
               {check}
               {item.title}
             </span>
@@ -193,7 +197,7 @@ export function EventBlock({
         ) : (
           <span className={cn("min-w-0", short && "truncate")} style={short ? room : undefined}>
             <span
-              className={cn("font-medium", short ? "mr-2 inline" : "block", titleClass)}
+              className={cn("font-medium", short ? "mr-2 inline" : "block", ...titleClass)}
               style={short ? undefined : room}
             >
               {check}

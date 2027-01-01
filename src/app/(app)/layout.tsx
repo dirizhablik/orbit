@@ -114,7 +114,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <main
             id="main"
             tabIndex={-1}
-            className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px] lg:min-h-0 lg:overflow-y-auto"
+            className="flex-1 px-7 pt-1 outline-none max-[760px]:px-4 max-[760px]:pb-[150px] group-data-[ask=open]/ask:min-[761px]:pr-[440px] lg:min-h-0 lg:overflow-y-auto"
           >
             {children}
           </main>

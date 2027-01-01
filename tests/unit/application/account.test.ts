@@ -25,6 +25,7 @@ const areaDeps = () => ({
   checklist: new FakeChecklistRepository(),
   examples: { list: async () => [], upsert: async () => {}, listAll: async () => [] },
   hidden: { list: async () => [], add: async () => {}, listAll: async () => [] },
+  chat: { listAll: async () => [] },
 });
 
 describe("deleteAccount", () => {

@@ -21,6 +21,7 @@ import { getProfile } from "@/modules/profile/application/use-cases";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import {
   DomainError,
+  canonicalInstant,
   InstantSchema,
   localDateAt,
   type Instant,
@@ -43,12 +44,17 @@ import {
   WINDOW_DAYS_AHEAD,
   weekRecap,
   whenIsAllowed,
+  plansOf,
+  aiHistory,
+  planAt,
+  type AnswerPlan,
   type AssistantAnswer,
   type AssistantContext,
   type AssistantRequest,
+  type SavedAnswer,
 } from "../domain";
 import { CAP_NOTE, FREE_TIME_CHIP } from "../domain/copy";
-import type { LanguageModel } from "./ports";
+import type { AskChatRepository, LanguageModel } from "./ports";
 
 /** AI calls per user per local day; past it, rules only. */
 export const AI_DAILY_CAP = 50;
@@ -59,22 +65,16 @@ const PAST_DAYS = 42;
 const DAY_MS = 86_400_000;
 
 const Text = (max: number) => z.string().trim().min(1).max(max);
-/** A question with the conversation so far, or (with `picker`) the free-time picker asked again. */
+/** A question, or (with `picker`) the free-time picker asked again. */
 export const AskInputSchema = z
   .object({
     question: Text(500),
-    history: z
-      .array(
-        z.discriminatedUnion("who", [
-          z.object({ who: z.literal("you"), text: Text(500) }).strict(),
-          z.object({ who: z.literal("orbit"), text: Text(2000) }).strict(),
-        ]),
-      )
-      .max(20)
-      .optional(),
     picker: z.object({ slotStart: InstantSchema.nullable(), mood: MoodSchema }).strict().optional(),
+    /** The saved turn the picker answers again; only with `picker`. */
+    turnId: z.string().uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => input.turnId === undefined || input.picker !== undefined);
 
 /**
  * The answer, and who gave it: a planner's intent, "ai", or null for the unknown answer. `note` is
@@ -84,11 +84,16 @@ export type AskAnswer = AssistantAnswer & {
   intent: AssistantRequest["intent"] | "ai" | null;
   note: string | null;
   asks: boolean;
+  /** Two or three versions, each checked alone (then `actions` and `misfits` are empty); else none. */
+  plans: AnswerPlan[];
 };
 
 /** How the question was answered, in counts only: what the action logs. */
 export type AskLog = {
   outcome: "ai" | "ai_failed" | "rules" | "capped";
+  /** 1 without versions. */
+  plans: number;
+  /** Summed over plans. */
   proposals: { sent: number; valid: number; dropped: number };
   snapshot: { events: number; tasks: number };
 };
@@ -98,6 +103,7 @@ export type AskDeps = GuessDeps & {
   basics: Pick<BasicsRepository, "log">;
   /** Null when the server has no AI set up. */
   model: LanguageModel | null;
+  chat: AskChatRepository;
   /** Everything the planners read, built once per question (`assistantContext`). */
   context: () => Promise<AssistantContext>;
 };
@@ -108,6 +114,33 @@ const UNKNOWN: AssistantAnswer = {
   misfits: [],
   picker: null,
 };
+const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((n, x) => n + f(x), 0);
+const WEEK_MS = 7 * DAY_MS;
+const cut = (s: string, max: number) => s.slice(0, max);
+
+/** What the chat keeps of an answer, cut to `SavedAnswerSchema`'s limits so a save never fails on length. */
+export function savedOf(answer: AskAnswer): SavedAnswer {
+  return {
+    ai: answer.intent === "ai",
+    lines: answer.lines.slice(0, 200).map((l) => cut(l, 2000)),
+    note: answer.note === null ? null : cut(answer.note, 300),
+    asks: answer.asks,
+    plans: Array.from({ length: Math.min(3, Math.max(1, answer.plans.length)) }, (_, n) => {
+      const plan = planAt(answer, n);
+      return {
+        name: plan.name === null ? null : cut(plan.name, 40),
+        cards: plan.actions.slice(0, 100).map((a) => ({
+          label: cut(a.label, 300),
+          detail: a.detail === undefined ? null : cut(a.detail, 500),
+        })),
+        misfits: plan.misfits
+          .slice(0, 100)
+          .map((m) => ({ title: cut(m.title, 300), why: cut(m.why, 500) })),
+      };
+    }),
+  };
+}
+const codeOf = (error: unknown) => (error instanceof DomainError ? error.code : "unexpected");
 const NO_PROPOSALS = { sent: 0, valid: 0, dropped: 0 };
 
 /**
@@ -121,11 +154,11 @@ export async function ask(
   input: unknown,
   deps: AskDeps,
   now: Instant,
-): Promise<{ answer: AskAnswer; log: AskLog }> {
+): Promise<{ answer: AskAnswer; log: AskLog; turnId: string | null }> {
   const { userId } = requireActor(actor);
   const parsed = AskInputSchema.safeParse(input);
   if (!parsed.success) throw new DomainError("validation_failed", "Invalid question");
-  const { question, history = [], picker } = parsed.data;
+  const { question, picker, turnId } = parsed.data;
   const ctx = await deps.context();
   const { zone } = ctx;
   const today = localDateAt(Date.parse(now), zone) as LocalDate;
@@ -153,44 +186,92 @@ export async function ask(
   let note = ai === "capped" ? CAP_NOTE : null;
   let log: AskLog = {
     outcome: ai === "capped" ? "capped" : "rules",
+    plans: 1,
     proposals: NO_PROPOSALS,
     snapshot: { events: 0, tasks: 0 },
   };
   if (ai === "on" && deps.model) {
     const { snapshot, refs } = buildSnapshot(ctx);
     const counts = { events: snapshot.events.length, tasks: snapshot.tasks.length };
+    const since = canonicalInstant(Date.parse(now) - WEEK_MS);
+    const turns = await deps.chat.list(userId, { limit: 10, since }).catch((error: unknown) => {
+      deps.warn("assistant.chat_read_failed", { code: codeOf(error) });
+      return [];
+    });
+    const history = aiHistory(turns, now);
     const raw = await deps.model.converse({ question, history, snapshot }).catch(() => null);
     const reply = AiReplySchema.safeParse(raw);
     if (reply.success) {
-      const { message, asks, proposals } = reply.data;
-      const checked = checkProposals(proposals, refs, ctx, snapshot.window);
-      const { actions, misfits, dropped } = checked;
+      const { message } = reply.data;
+      const checked = plansOf(reply.data).map((plan) => ({
+        name: plan.name,
+        sent: plan.proposals.length,
+        ...checkProposals(plan.proposals, refs, ctx, snapshot.window),
+      }));
+      const versions = checked.length > 1;
+      const only = checked[0]!;
+      const answer: AskAnswer = {
+        lines: message.split(/\r?\n/).filter((line) => line.trim() !== ""),
+        actions: versions ? [] : only.actions,
+        misfits: versions ? [] : only.misfits,
+        plans: versions
+          ? checked.map((c) => ({ name: c.name!, actions: c.actions, misfits: c.misfits }))
+          : [],
+        picker: null,
+        intent: "ai",
+        note: null,
+        asks: reply.data.asks && checked.every((c) => c.actions.length === 0),
+      };
       return {
-        answer: {
-          lines: message.split(/\r?\n/).filter((line) => line.trim() !== ""),
-          actions,
-          misfits,
-          picker: null,
-          intent: "ai",
-          note: null,
-          asks: asks && actions.length === 0,
-        },
+        answer,
+        turnId: await save(userId, question, answer, turnId, now, deps),
         log: {
           outcome: "ai",
-          proposals: { sent: proposals.length, valid: actions.length, dropped },
+          plans: checked.length,
+          proposals: {
+            sent: sum(checked, (c) => c.sent),
+            valid: sum(checked, (c) => c.actions.length),
+            dropped: sum(checked, (c) => c.dropped),
+          },
           snapshot: counts,
         },
       };
     }
     note = FALLBACK_NOTE;
-    log = { outcome: "ai_failed", proposals: NO_PROPOSALS, snapshot: counts };
+    log = { outcome: "ai_failed", plans: 1, proposals: NO_PROPOSALS, snapshot: counts };
   }
 
   const request = picker
     ? pickerRequest(picker, ctx, today)
     : readQuestion(question, { today, nowMinute, zone });
   const answer = request === null ? UNKNOWN : await planFor(userId, request, ctx, deps);
-  return { answer: { ...answer, intent: request?.intent ?? null, note, asks: false }, log };
+  const result: AskAnswer = {
+    ...answer,
+    intent: request?.intent ?? null,
+    note,
+    asks: false,
+    plans: [],
+  };
+  return { answer: result, log, turnId: await save(userId, question, result, turnId, now, deps) };
+}
+
+/** Saves the answer to the chat (the picker's again replaces its turn); null when that failed. */
+async function save(
+  userId: UserId,
+  question: string,
+  answer: AskAnswer,
+  turnId: string | undefined,
+  now: Instant,
+  deps: AskDeps,
+): Promise<string | null> {
+  try {
+    const saved = savedOf(answer);
+    if (turnId) return (await deps.chat.update(userId, turnId, saved)) ? turnId : null;
+    return await deps.chat.add(userId, { question, answer: saved, createdAt: now });
+  } catch (error) {
+    deps.warn("assistant.chat_save_failed", { code: codeOf(error) });
+    return null;
+  }
 }
 
 /** "on" when the user's switch is on and today's AI calls are under the cap. */

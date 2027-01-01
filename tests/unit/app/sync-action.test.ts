@@ -39,16 +39,16 @@ beforeEach(() => {
 });
 
 describe("syncIfStaleAction", () => {
-  it("after the sync, guesses the user's unguessed events; guessing some counts as a change", async () => {
+  it("after the sync, guesses the user's unguessed events; guesses are told apart from changes", async () => {
     backfillGuesses.mockResolvedValue({ guessed: 2 });
-    expect(await syncIfStaleAction()).toEqual({ changed: true });
+    expect(await syncIfStaleAction()).toEqual({ changed: false, guessed: true });
     expect(syncIfStale.mock.calls[0]![0]).toBe(ACTOR);
     expect(backfillGuesses).toHaveBeenCalledWith(ACTOR.userId, appDeps);
   });
 
   it("guesses even on a server without integrations", async () => {
     integrationDepsIfConfigured.mockResolvedValue(null);
-    expect(await syncIfStaleAction()).toEqual({ changed: false });
+    expect(await syncIfStaleAction()).toEqual({ changed: false, guessed: false });
     expect(syncIfStale).not.toHaveBeenCalled();
     expect(backfillGuesses).toHaveBeenCalledOnce();
   });
@@ -56,7 +56,7 @@ describe("syncIfStaleAction", () => {
   it("a failed backfill never fails the open: the sync's answer stands and the code is logged", async () => {
     syncIfStale.mockResolvedValue({ changed: true });
     backfillGuesses.mockRejectedValue(new DomainError("storage_failed", "events read failed"));
-    expect(await syncIfStaleAction()).toEqual({ changed: true });
+    expect(await syncIfStaleAction()).toEqual({ changed: true, guessed: false });
     expect(warn).toHaveBeenCalledExactlyOnceWith("area_guess.backfill_failed", {
       userId: ACTOR.userId,
       code: "storage_failed",
@@ -66,7 +66,7 @@ describe("syncIfStaleAction", () => {
   it("signed out without integrations: nothing to guess", async () => {
     getActor.mockResolvedValue(null);
     integrationDepsIfConfigured.mockResolvedValue(null);
-    expect(await syncIfStaleAction()).toEqual({ changed: false });
+    expect(await syncIfStaleAction()).toEqual({ changed: false, guessed: false });
     expect(backfillGuesses).not.toHaveBeenCalled();
   });
 });

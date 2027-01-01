@@ -158,6 +158,7 @@ describe("AddBar's preview strip", () => {
         title: "Gym",
         lifeAreaId: "a-gym",
         overlaps: true,
+        movedFrom: null,
       }),
     );
     await userEvent.keyboard("{Escape}");

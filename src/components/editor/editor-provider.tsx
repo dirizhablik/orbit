@@ -136,7 +136,17 @@ export interface AddProposal {
   title: string;
   lifeAreaId: LifeAreaId | null;
   overlaps: boolean;
+  /** The ghost of a moved event: where it is now ("3pm", "Fri 3pm"); null for an add. */
+  movedFrom: string | null;
 }
+
+/** An open Ask answer's plan on the calendar: ghosts to draw, and items it moves or skips. */
+export interface Previews {
+  adds: readonly AddProposal[];
+  /** Item keys (the action's `itemKey`) of events the plan moves or skips, and their day. */
+  leaving: readonly { key: string; date: LocalDate }[];
+}
+export const NO_PREVIEWS: Previews = { adds: [], leaving: [] };
 
 interface Open {
   item: CalendarItem;
@@ -243,9 +253,16 @@ export interface Editor {
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
   proposal: AddProposal | null;
   propose(proposal: AddProposal | null): void;
+  /**
+   * Counts changes to the calendar: every saved change and Undo, and `calendarChanged`, except an
+   * Ask Orbit tap and its Undo. A live answer freezes when it moves past the one it arrived at.
+   */
+  revision: number;
+  /** The calendar changed other than through a save here (a sync brought changes). */
+  calendarChanged(): void;
   /** An open Ask Orbit answer's proposed blocks, shown as ghosts like the proposal. */
-  previews: readonly AddProposal[];
-  showPreviews(previews: readonly AddProposal[]): void;
+  previews: Previews;
+  showPreviews(previews: Previews): void;
   /** Where Enter would put the add bar's draft; it writes nothing. */
   previewAdd: EditorActions["previewAdd"];
   /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
@@ -323,7 +340,9 @@ export function EditorProvider({
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [proposal, propose] = useState<AddProposal | null>(null);
-  const [previews, showPreviews] = useState<readonly AddProposal[]>([]);
+  const [previews, showPreviews] = useState<Previews>(NO_PREVIEWS);
+  const [revision, setRevision] = useState(0);
+  const calendarChanged = useCallback(() => setRevision((r) => r + 1), []);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
@@ -481,6 +500,11 @@ export function EditorProvider({
       save.item !== null &&
       result.start !== (save.input as TaskInputs["addFromBar"]).start;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt, unplaced });
+    // An Ask tap and its Undo are the answer's own changes: it stays live through them.
+    const ask =
+      save.op === "batch" ||
+      (save.op === "undo" && "kind" in save.input && save.input.kind === "batch");
+    if (!ask) calendarChanged();
     return result;
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
@@ -731,6 +755,8 @@ export function EditorProvider({
     },
     proposal,
     propose,
+    revision,
+    calendarChanged,
     previews,
     showPreviews,
     previewAdd: actions.previewAdd,
@@ -845,6 +871,13 @@ function RouteWatcher({ onChange }: { onChange: () => void }) {
     changed();
   }, [key]);
   return null;
+}
+
+const noop = () => {};
+
+/** Tells the editor the calendar changed; a no-op outside one (a page without the editor). */
+export function useCalendarChanged(): () => void {
+  return useContext(EditorContext)?.calendarChanged ?? noop;
 }
 
 export function useEditor(): Editor {

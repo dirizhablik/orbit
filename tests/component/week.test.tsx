@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -8,7 +9,12 @@ vi.mock("next/navigation", () => ({
 
 import { MonthView } from "@/components/calendar/month-grid";
 import { WeekView } from "@/components/calendar/week-view";
-import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
+import {
+  EditorProvider,
+  useEditor,
+  type EditorActions,
+  type Previews,
+} from "@/components/editor/editor-provider";
 import {
   addDays,
   monthGridRange,
@@ -249,6 +255,88 @@ describe("WeekView", () => {
     expect(screen.queryByText(/are open\./)).toBeNull();
   });
 
+  it("an answer's ghost sits in the day's event lanes, beside the event it overlaps", () => {
+    let show: (p: Previews) => void = () => {};
+    function Probe() {
+      const { showPreviews } = useEditor();
+      useEffect(() => {
+        show = showPreviews;
+      }, [showPreviews]);
+      return null;
+    }
+    const days = emptyDays(TODAY, 7);
+    days[0]!.timed.push(
+      item({
+        title: "Nap",
+        timing: {
+          kind: "timed",
+          start: "2026-12-07T15:00:00.000Z" as Instant,
+          end: "2026-12-07T16:00:00.000Z" as Instant,
+        },
+      }),
+    );
+    const { container } = render(
+      <EditorProvider actions={{} as EditorActions}>
+        <Probe />
+        <WeekView
+          start={TODAY}
+          today={TODAY}
+          now={Date.now()}
+          days={days}
+          tasks={{ needsTime: [], asOf: 0 }}
+          areas={[]}
+          asOf={0}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
+    );
+    act(() =>
+      show({
+        adds: [
+          {
+            date: TODAY,
+            start: 600,
+            end: 660,
+            title: "Gym",
+            lifeAreaId: null,
+            overlaps: false,
+            movedFrom: null,
+          },
+        ],
+        leaving: [],
+      }),
+    );
+    const ghost = container.querySelector("[data-add-ghost]")!;
+    const nap = screen.getByRole("button", { name: /^Nap/ }).closest("[data-flip-key]")!;
+    expect(ghost.parentElement).toBe(nap.parentElement);
+  });
+
+  it("Month opens today's month from a week that spans two months", () => {
+    const start = "2026-12-28" as LocalDate;
+    render(
+      <EditorProvider actions={{} as EditorActions}>
+        <WeekView
+          start={start}
+          today={"2027-01-01" as LocalDate}
+          now={Date.now()}
+          days={emptyDays(start, 7)}
+          tasks={{ needsTime: [], asOf: 0 }}
+          areas={[]}
+          asOf={0}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Month" })).toHaveAttribute(
+      "href",
+      "/week?view=month&month=2027-01",
+    );
+  });
+
   it("a day name links to Today for that date", () => {
     renderWeek(TODAY);
     expect(screen.getByRole("link", { name: "Tue 8" })).toHaveAttribute(
@@ -259,6 +347,52 @@ describe("WeekView", () => {
 });
 
 describe("MonthView", () => {
+  it("marks a day an open answer adds to or moves an event off with data-plan-day", () => {
+    const month = "2026-12-01" as LocalDate;
+    const days = emptyDays(monthGridRange(month, "monday").from, 35);
+    let show: (p: Previews) => void = () => {};
+    function Probe() {
+      const { showPreviews } = useEditor();
+      useEffect(() => {
+        show = showPreviews;
+      }, [showPreviews]);
+      return null;
+    }
+    const { container } = render(
+      <EditorProvider actions={{} as EditorActions}>
+        <Probe />
+        <MonthView
+          month={month}
+          today={TODAY}
+          days={days}
+          areas={[]}
+          asOf={0}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
+    );
+    expect(container.querySelectorAll("[data-plan-day]")).toHaveLength(0);
+    act(() =>
+      show({
+        adds: [
+          {
+            date: "2026-12-12" as LocalDate,
+            start: 540,
+            end: 600,
+            title: "Gym",
+            lifeAreaId: null,
+            overlaps: false,
+            movedFrom: null,
+          },
+        ],
+        leaving: [{ key: "event:1", date: "2026-12-11" as LocalDate }],
+      }),
+    );
+    expect(container.querySelectorAll("[data-plan-day]")).toHaveLength(2);
+  });
+
   it('Month shows at most 3 big items per day, then "2 more"', () => {
     const month = "2026-12-01" as LocalDate;
     const range = monthGridRange(month, "monday");

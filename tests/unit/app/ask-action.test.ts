@@ -75,6 +75,7 @@ describe("askAction", () => {
       answer: { intent: "ai", lines: ["Private reply"], actions: [], misfits: [] },
       log: {
         outcome: "ai",
+        plans: 2,
         proposals: { sent: 3, valid: 2, dropped: 1 },
         snapshot: { events: 12, tasks: 4 },
       },
@@ -85,6 +86,7 @@ describe("askAction", () => {
       userId: "user-1",
       intent: "ai",
       outcome: "ai",
+      plans: 2,
       proposalsSent: 3,
       proposalsValid: 2,
       proposalsDropped: 1,

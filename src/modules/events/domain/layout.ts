@@ -62,9 +62,23 @@ const SIDE_BY_SIDE_MINUTES = 60;
 const STEP = 0.12;
 const MAX_INDENT = 0.62; // a block keeps over a third of the column
 
+/** A time range to lay out beside the day's items (a preview's ghost), in minutes of the day. */
+export type GhostSlot = { key: string; startMinute: number; endMinute: number };
+export type PlacedGhost = GhostSlot & { left: number; width: number };
+
 /** Timed items of one day, clipped to the day, laid out in lanes per overlap cluster. */
 export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
-  const blocks: PlacedBlock[] = day.timed.flatMap((item) =>
+  return layoutDayWithGhosts(day, zone, []).blocks;
+}
+
+/** `layoutDay` with ghosts placed in the same lanes as the items they overlap. */
+export function layoutDayWithGhosts(
+  day: CalendarDay,
+  zone: TimeZoneId,
+  ghosts: readonly GhostSlot[],
+): { blocks: PlacedBlock[]; ghosts: PlacedGhost[] } {
+  type Entry = Omit<PlacedBlock, "item"> & { item?: CalendarItem; ghost?: GhostSlot };
+  const items: Entry[] = day.timed.flatMap((item) =>
     item.timing.kind === "timed"
       ? [
           {
@@ -78,17 +92,28 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
         ]
       : [],
   );
+  const blocks: Entry[] = [
+    ...items,
+    ...ghosts.map((ghost) => ({
+      ghost,
+      startMinute: ghost.startMinute,
+      endMinute: ghost.endMinute,
+      left: 0,
+      width: 1,
+      titleRoom: 1,
+    })),
+  ];
   // By start (longer first). Blocks starting within an hour of a group's first block share its
   // width in lanes. A later start begins a new group drawn on top (it comes later): on the right
   // half of a block it sits inside, else one step right of each group it overlaps.
   const sorted = [...blocks].sort(
     (a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute,
   );
-  const overlaps = (a: PlacedBlock, b: PlacedBlock) =>
+  const overlaps = (a: Entry, b: Entry) =>
     a.startMinute < b.endMinute && b.startMinute < a.endMinute;
-  const inside = (inner: PlacedBlock, outer: PlacedBlock) =>
+  const inside = (inner: Entry, outer: Entry) =>
     inner.startMinute > outer.startMinute && inner.endMinute <= outer.endMinute;
-  type Group = { indent: number; first: number; members: PlacedBlock[]; lanes: PlacedBlock[][] };
+  type Group = { indent: number; first: number; members: Entry[]; lanes: Entry[][] };
   const groups: Group[] = [];
   const place = ({ indent, lanes }: Group) => {
     const laneWidth = (1 - indent) / lanes.length;
@@ -143,7 +168,10 @@ export function layoutDay(day: CalendarDay, zone: TimeZoneId): PlacedBlock[] {
         block.titleRoom = Math.min(block.titleRoom, (over.left - block.left) / block.width);
     }
   });
-  return sorted;
+  return {
+    blocks: sorted.filter((e): e is PlacedBlock => e.item !== undefined),
+    ghosts: sorted.flatMap((e) => (e.ghost ? [{ ...e.ghost, left: e.left, width: e.width }] : [])),
+  };
 }
 
 export interface DayStats {

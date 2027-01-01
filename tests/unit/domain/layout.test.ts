@@ -4,6 +4,7 @@ import {
   bigItems,
   dayStats,
   layoutDay,
+  layoutDayWithGhosts,
   minuteOfDay,
   nowState,
   timelineStart,
@@ -117,6 +118,31 @@ describe("timelineStart", () => {
       timed: [timed("Flight", "2027-01-01T10:30:00Z", "2027-01-01T12:00:00Z")], // 05:30 EST
     });
     expect(timelineStart([eve, newYear], ny, 420)).toBe(300);
+  });
+});
+
+describe("layoutDayWithGhosts", () => {
+  const mins = (h: number) => h * 60;
+  it("a ghost over an event of the same time sits beside it, half and half", () => {
+    const gym = timed("Gym", "2026-11-04T20:00:00Z", "2026-11-04T21:00:00Z"); // 15:00-16:00 EST
+    const { blocks, ghosts } = layoutDayWithGhosts(day("2026-11-04", { timed: [gym] }), ny, [
+      { key: "0", startMinute: mins(15), endMinute: mins(16) },
+    ]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ width: 0.5 });
+    expect(ghosts[0]).toMatchObject({ key: "0", width: 0.5 });
+    expect(ghosts[0]!.left).not.toBe(blocks[0]!.left);
+  });
+
+  it("a ghost with no overlap takes the full width, and no ghosts leaves layoutDay as is", () => {
+    const gym = timed("Gym", "2026-11-04T20:00:00Z", "2026-11-04T21:00:00Z");
+    const d = day("2026-11-04", { timed: [gym] });
+    const { blocks, ghosts } = layoutDayWithGhosts(d, ny, [
+      { key: "0", startMinute: mins(9), endMinute: mins(10) },
+    ]);
+    expect(ghosts[0]).toMatchObject({ left: 0, width: 1 });
+    expect(blocks[0]).toMatchObject({ left: 0, width: 1 });
+    expect(layoutDayWithGhosts(d, ny, []).blocks).toEqual(layoutDay(d, ny));
   });
 });
 

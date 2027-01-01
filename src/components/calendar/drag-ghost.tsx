@@ -2,10 +2,11 @@
 
 import { type CSSProperties, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
-import { useEditor } from "@/components/editor/editor-provider";
+import { useEditor, type AddProposal } from "@/components/editor/editor-provider";
 import { NO_AREA_COLOR } from "./color";
 import { clockOfMinute, type TimeFormat } from "./format";
-import type { LocalDate } from "@/modules/shared/domain";
+import { layoutDayWithGhosts, type CalendarDay } from "@/modules/events/domain";
+import type { LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
 /** What a drag shows in flight: minutes of `date`'s column and their "2pm to 3:15pm" label. */
 export interface Ghost {
@@ -96,48 +97,69 @@ export function DragGhost({
   );
 }
 
-/**
- * Where the add bar's typed task would go, and an open Ask Orbit answer's proposed blocks: dashed
- * blocks in `date`'s column, above the others.
- */
+/** The add bar's proposal and an open Ask answer's new blocks, in that order. */
+export function useGhosts(): AddProposal[] {
+  const { proposal, previews } = useEditor();
+  return [...(proposal ? [proposal] : []), ...previews.adds];
+}
+
+/** A ghost with its lane in the column (fractions of its width), from `layoutDayWithGhosts`. */
+export type PlacedProposal = AddProposal & { left: number; width: number };
+
+/** Lays out a day's items with the ghosts on it: the blocks, and the ghosts placed beside them. */
+export function layoutWithGhosts(
+  day: CalendarDay,
+  zone: TimeZoneId,
+  ghosts: readonly AddProposal[],
+) {
+  const onDay = ghosts.filter((g) => g.date === day.date);
+  const laid = layoutDayWithGhosts(
+    day,
+    zone,
+    onDay.map((g, i) => ({ key: `${i}`, startMinute: g.start, endMinute: g.end })),
+  );
+  return {
+    blocks: laid.blocks,
+    ghosts: laid.ghosts.map((g) => ({ ...onDay[Number(g.key)]!, left: g.left, width: g.width })),
+  };
+}
+
+/** Dashed blocks in a day's column, above the others: the add bar's task, an answer's blocks. */
 export function AddGhost({
-  date,
+  ghosts,
   timelineStart,
   pxPerMinute,
   timeFormat,
   areaColors,
-  compact = false,
 }: {
-  date: LocalDate;
+  ghosts: readonly PlacedProposal[];
   timelineStart: number;
   pxPerMinute: number;
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
-  compact?: boolean;
 }) {
-  const { proposal, previews } = useEditor();
-  const shown = [...(proposal ? [proposal] : []), ...previews].filter((p) => p.date === date);
-  return shown.map((ghost, i) => (
+  return ghosts.map((ghost, i) => (
     <div
       key={i}
       data-add-ghost=""
+      data-preview=""
       aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute z-[5] truncate rounded-md border-[1.5px] border-dashed px-2 py-0.5 text-xs tabular-nums",
-        compact ? "inset-x-[3px]" : "inset-x-0",
-      )}
+      className="pointer-events-none absolute z-[5] truncate rounded-md border-[1.5px] border-dashed px-2 py-0.5 text-xs tabular-nums"
       style={
         {
           "--c": (ghost.lifeAreaId && areaColors.get(ghost.lifeAreaId)) || NO_AREA_COLOR,
           borderColor: "var(--c)",
           background: "color-mix(in srgb, var(--c) 12%, transparent)",
           color: "color-mix(in srgb, var(--c) 35%, #111)",
+          left: `${ghost.left * 100}%`,
+          width: `${ghost.width * 100}%`,
           ...boxOf(ghost.start, ghost.end, timelineStart, pxPerMinute),
         } as CSSProperties
       }
     >
       <span className="mr-1.5 font-medium">{ghost.title}</span>
       {clockOfMinute(ghost.start, timeFormat)} to {clockOfMinute(ghost.end, timeFormat)}
+      {ghost.movedFrom && <span className="ml-1.5">moved from {ghost.movedFrom}</span>}
     </div>
   ));
 }

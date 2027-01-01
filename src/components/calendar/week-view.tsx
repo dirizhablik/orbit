@@ -111,7 +111,8 @@ export function WeekView({
               <ViewToggle
                 view="week"
                 weekHref={weekHref(start)}
-                monthHref={`/week?view=month&month=${start.slice(0, 7)}`}
+                // This week's Month is today's month, even when the week began in the last one.
+                monthHref={`/week?view=month&month=${(showingToday ? today : start).slice(0, 7)}`}
               />
               <WeekNav
                 unit="week"

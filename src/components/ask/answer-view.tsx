@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useId, useMemo } from "react";
+import { useEffect, useId, useMemo, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import type { BatchStep } from "@/app/(app)/ask-action";
 import { formatClock, formatDuration, type TimeFormat } from "@/components/calendar/format";
-import { useEditor, type AddProposal } from "@/components/editor/editor-provider";
+import {
+  NO_PREVIEWS,
+  useEditor,
+  type AddProposal,
+  type Previews,
+} from "@/components/editor/editor-provider";
 import { itemQueueKey } from "@/components/editor/pending";
 import { whenText } from "@/components/tasks/format";
 import type { AskAnswer } from "@/modules/assistant/application";
 import type { AssistantAction, Mood, NewEvent, TaskBooking } from "@/modules/assistant/domain";
+import { planAt } from "@/modules/assistant/domain/answer";
 import { minuteOfDay } from "@/modules/events/domain";
 import {
   localDateAt,
@@ -140,6 +146,9 @@ const bookingsOf = (action: AssistantAction): TaskBooking[] =>
   action.kind === "schedule_task" ? [action] : action.kind === "schedule_tasks" ? action.tasks : [];
 
 /** What a tap did, as its result line and its toast. */
+const weekdayShort = (date: LocalDate) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(Date.parse(date));
+
 function resultOf(action: Tap, now: Instant, zone: TimeZoneId, timeFormat: TimeFormat): string {
   const when = (at: Instant) => whenText(at, now, zone, timeFormat);
   switch (action.kind) {
@@ -184,6 +193,15 @@ function rowOf(action: AssistantAction): { title: string; minutes: number | null
   }
 }
 
+/** Cards of plan `plan` not yet applied. */
+export function changesLeft(
+  answer: AskAnswer,
+  plan: number,
+  applied: Record<number, string>,
+): number {
+  return planAt(answer, plan).actions.filter((_, i) => applied[i] === undefined).length;
+}
+
 /**
  * One answer (prototype `.a`): its lines, the free-time picker, its taps and what doesn't fit.
  * A tap goes through the editor with one Undo, and its button gives way to its result line.
@@ -202,7 +220,11 @@ export function AnswerView({
   onClose,
   applied,
   onApplied,
+  plan,
+  onPlan,
   newest = false,
+  frozen = null,
+  controls: controlsRef,
 }: {
   answer: AskAnswer;
   now: Instant;
@@ -215,19 +237,34 @@ export function AnswerView({
   /** Result lines by action index; "" for a task row that "Add all" booked. */
   applied: Readonly<Record<number, string>>;
   onApplied(next: (prev: Readonly<Record<number, string>>) => Record<number, string>): void;
+  /** The selected plan of an answer with versions, and how the tabs pick another. */
+  plan: number;
+  onPlan(n: number): void;
   /**
    * The newest answer: its blocks not yet added show on the calendar while it's open, and only here
    * can an AI answer's cards apply (an older one was checked against a calendar since changed).
    */
   newest?: boolean;
+  /**
+   * Why a live answer stopped being live: the calendar changed since it was checked, or the sheet
+   * closed. A frozen answer offers no taps that write (its links stay) and shows no ghosts.
+   */
+  frozen?: null | "changed" | "closed";
+  /** The live answer fills it, so the phone bar's "Apply all" runs this answer's own batch. */
+  controls?: RefObject<{ applyAll(): void } | null>;
 }) {
   const editor = useEditor();
   const { showPreviews } = editor;
   const router = useRouter();
   const id = useId();
-  const { actions, lines, misfits, picker, intent } = answer;
+  const { lines, picker, intent, plans } = answer;
+  const { actions, misfits } = planAt(answer, plan);
+  // Once any card of the plan is applied, the other plans are set aside until Undo.
+  const picked = Object.keys(applied).length > 0;
   const ai = intent === "ai";
-  const live = !ai || newest;
+  // Any answer stops once frozen; only the newest AI answer's cards apply (older ones were checked
+  // against another calendar).
+  const live = frozen === null && (!ai || newest);
   const indexes = actions.map((_, i) => i);
   const rows = indexes.filter((i) => ai || actions[i]!.detail !== undefined);
   const taskRows = rows.filter((i) => actions[i]!.kind === "schedule_task");
@@ -287,7 +324,8 @@ export function AnswerView({
       for (const j of [...needsOf(i), i]) if (!order.includes(j)) order.push(j);
     }
     const taken = order.map((j) => [j, resultOf(tapAt(j), now, zone, timeFormat)] as const);
-    write(order.map(tapAt), taken, `Applied ${order.length} changes`, order.at(-1)!);
+    const text = `Applied ${order.length} ${order.length === 1 ? "change" : "changes"}`;
+    write(order.map(tapAt), taken, text, order.at(-1)!);
   }
 
   /** One batch with one Undo; `taken` are the result lines by index, shown at once. */
@@ -320,7 +358,8 @@ export function AnswerView({
 
   const previews = useMemo(() => {
     // Free-time ideas are alternatives in one slot, not a plan: stacked ghosts would be noise.
-    if (!newest || intent === "free_time") return [];
+    if (!newest || frozen !== null || intent === "free_time") return NO_PREVIEWS;
+    const { actions } = planAt(answer, plan);
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
@@ -331,15 +370,36 @@ export function AnswerView({
     const sharedTaken = actions.some((_, j) => inShared(j) && applied[j] !== undefined);
     // A task is booked by "Add all" and by its own row: one ghost, keyed by the task.
     const shown = new Map<string, AddProposal>();
+    const leaving: Previews["leaving"][number][] = [];
+    const dateOf = (at: string) => localDateAt(Date.parse(at), zone) as LocalDate;
+    // "3pm" on the same day, else "Fri 3pm": where a moved event is now.
+    const movedFrom = (was: string, to: string) => {
+      const day = dateOf(was);
+      const clock = formatClock(was, zone, timeFormat);
+      return day === dateOf(to) ? clock : `${weekdayShort(day)} ${clock}`;
+    };
     actions.forEach((a, i) => {
       if (applied[i] !== undefined || (sharedTaken && inShared(i))) return;
+      if (a.kind === "cancel_event" && a.was) {
+        leaving.push({ key: a.itemKey, date: dateOf(a.was.start) });
+        return;
+      }
+      if (a.kind === "edit_event") leaving.push({ key: a.itemKey, date: dateOf(a.was.start) });
       const blocks: (NewEvent & { key: string })[] =
         a.kind === "add_event"
           ? [{ ...a.event, key: `${i}` }]
           : a.kind === "add_events"
             ? a.events.map((e, n) => ({ ...e, key: `${i}:${n}` }))
             : a.kind === "edit_event"
-              ? [{ title: a.label, start: a.start, end: a.end, lifeAreaId: null, key: `${i}` }]
+              ? [
+                  {
+                    title: a.title,
+                    start: a.start,
+                    end: a.end,
+                    lifeAreaId: a.lifeAreaId,
+                    key: `${i}`,
+                  },
+                ]
               : bookingsOf(a)
                   .filter((t) => !booked.has(t.taskId))
                   .map((t) => ({ ...t, key: `task:${t.taskId}` }));
@@ -353,23 +413,41 @@ export function AnswerView({
           title: b.title,
           lifeAreaId: b.lifeAreaId,
           overlaps: false,
+          movedFrom: a.kind === "edit_event" ? movedFrom(a.was.start, a.start) : null,
         });
       }
     });
-    return [...shown.values()];
-  }, [newest, intent, actions, applied, zone]);
+    return { adds: [...shown.values()], leaving };
+  }, [newest, frozen, intent, answer, plan, applied, zone, timeFormat]);
   useEffect(() => {
-    if (previews.length === 0) return;
+    if (previews.adds.length === 0 && previews.leaving.length === 0) return;
     showPreviews(previews);
-    return () => showPreviews([]);
+    return () => showPreviews(NO_PREVIEWS);
   }, [previews, showPreviews]);
 
   const [lead, ...facts] = lines;
   const cardsLeft = ai ? rows.filter(unapplied) : [];
-  const sharedShown = shared.filter((i) => {
+  useEffect(() => {
+    if (!controlsRef) return;
+    const mine = { applyAll: () => applyAll(cardsLeft) };
+    controlsRef.current = mine;
+    return () => {
+      if (controlsRef.current === mine) controlsRef.current = null;
+    };
+  });
+  const sharedLeft = shared.filter((i) => {
     const action = unbooked(actions[i]!);
     return action.kind !== "schedule_tasks" || action.tasks.length > 0;
   });
+  // A frozen answer keeps only its links ("Open Me"): they don't change the calendar.
+  const sharedShown = sharedLeft.filter((i) => live || actions[i]!.kind === "open");
+  // Taps a frozen answer no longer offers, so it says how to get them back.
+  const tapsLeft = ai
+    ? cardsLeft.length
+    : rows.filter(unapplied).length +
+      (takenShared === undefined
+        ? sharedLeft.filter((i) => actions[i]!.kind !== "open").length
+        : 0);
   return (
     <div className="grid gap-3 leading-[1.55]">
       {ai &&
@@ -378,6 +456,25 @@ export function AnswerView({
             {line}
           </p>
         ))}
+      {plans.length >= 2 && (
+        <div className="flex flex-wrap gap-2">
+          {plans.map((p, n) => (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={n === plan}
+              disabled={picked && n !== plan}
+              onClick={() => onPlan(n)}
+              className={`${QUIET} disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-muted`}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {plans.length >= 2 && picked && (
+        <p className="m-0 text-sm text-muted-foreground">You picked {plans[plan]!.name}</p>
+      )}
       {!ai && lead && <p className="m-0">{lead}</p>}
       {!ai && facts.length > 0 && (
         <ul className="m-0 grid gap-1 pl-[18px] text-sm text-muted-foreground">
@@ -474,8 +571,10 @@ export function AnswerView({
           </button>
         </div>
       )}
-      {!live && cardsLeft.length > 0 && (
-        <p className="m-0 text-sm text-muted-foreground">Ask again to use this plan.</p>
+      {!live && tapsLeft > 0 && (
+        <p className="m-0 text-sm text-muted-foreground">
+          {frozen === "changed" && "Your calendar changed. "}Ask again to use this plan.
+        </p>
       )}
       {misfits.length > 0 && (
         <div className="grid gap-1">

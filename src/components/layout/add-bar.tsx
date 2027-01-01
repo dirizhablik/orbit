@@ -75,6 +75,7 @@ export function AddBar({
             title: shown.title,
             lifeAreaId: shown.lifeAreaId,
             overlaps: plan.overlaps.length > 0,
+            movedFrom: null,
           }
         : null,
     [shown, plan, zone],

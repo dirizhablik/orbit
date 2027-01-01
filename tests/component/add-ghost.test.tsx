@@ -34,6 +34,7 @@ const proposal = (over: Partial<AddProposal> = {}): AddProposal => ({
   title: "Gym",
   lifeAreaId: null,
   overlaps: false,
+  movedFrom: null,
   ...over,
 });
 
@@ -93,6 +94,14 @@ describe("Add bar ghost", () => {
     expect((ghosts()[0] as HTMLElement).style.getPropertyValue("--c")).toBe("#12ab34");
     act(() => propose(proposal()));
     expect((ghosts()[0] as HTMLElement).style.getPropertyValue("--c")).toBe("#8a8f99");
+  });
+
+  it("a moved event's ghost says where it moved from", () => {
+    renderToday();
+    act(() => propose(proposal({ movedFrom: "3pm" })));
+    expect(ghosts()[0]).toHaveTextContent("moved from 3pm");
+    act(() => propose(proposal()));
+    expect(ghosts()[0]).not.toHaveTextContent("moved from");
   });
 
   it("a proposal for a day not shown draws nothing, and clearing removes the ghost", () => {
