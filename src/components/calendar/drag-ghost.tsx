@@ -131,16 +131,13 @@ export function AddGhost({
   pxPerMinute,
   timeFormat,
   areaColors,
-  compact = false,
 }: {
   ghosts: readonly PlacedProposal[];
   timelineStart: number;
   pxPerMinute: number;
   timeFormat: TimeFormat;
   areaColors: ReadonlyMap<string, string>;
-  compact?: boolean;
 }) {
-  const pad = compact ? 3 : 0;
   return ghosts.map((ghost, i) => (
     <div
       key={i}
@@ -154,8 +151,8 @@ export function AddGhost({
           borderColor: "var(--c)",
           background: "color-mix(in srgb, var(--c) 12%, transparent)",
           color: "color-mix(in srgb, var(--c) 35%, #111)",
-          left: `calc(${pad}px + (100% - ${2 * pad}px) * ${ghost.left})`,
-          width: `calc((100% - ${2 * pad}px) * ${ghost.width})`,
+          left: `${ghost.left * 100}%`,
+          width: `${ghost.width * 100}%`,
           ...boxOf(ghost.start, ghost.end, timelineStart, pxPerMinute),
         } as CSSProperties
       }

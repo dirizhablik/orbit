@@ -178,20 +178,20 @@ export function WeekGrid({
                 areaColors={areaColors}
                 compact
               />
+              {/* In the events' lanes, so a ghost sits beside the event it overlaps. */}
+              <AddGhost
+                ghosts={ghosts}
+                timelineStart={start}
+                pxPerMinute={PX_PER_MINUTE}
+                timeFormat={timeFormat}
+                areaColors={areaColors}
+              />
             </div>
             <DragGhost
               store={dragStore}
               date={day.date}
               timelineStart={start}
               pxPerMinute={PX_PER_MINUTE}
-              compact
-            />
-            <AddGhost
-              ghosts={ghosts}
-              timelineStart={start}
-              pxPerMinute={PX_PER_MINUTE}
-              timeFormat={timeFormat}
-              areaColors={areaColors}
               compact
             />
             <NowLine

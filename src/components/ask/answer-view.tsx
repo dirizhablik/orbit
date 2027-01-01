@@ -324,7 +324,8 @@ export function AnswerView({
       for (const j of [...needsOf(i), i]) if (!order.includes(j)) order.push(j);
     }
     const taken = order.map((j) => [j, resultOf(tapAt(j), now, zone, timeFormat)] as const);
-    write(order.map(tapAt), taken, `Applied ${order.length} changes`, order.at(-1)!);
+    const text = `Applied ${order.length} ${order.length === 1 ? "change" : "changes"}`;
+    write(order.map(tapAt), taken, text, order.at(-1)!);
   }
 
   /** One batch with one Undo; `taken` are the result lines by index, shown at once. */

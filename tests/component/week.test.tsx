@@ -255,6 +255,64 @@ describe("WeekView", () => {
     expect(screen.queryByText(/are open\./)).toBeNull();
   });
 
+  it("an answer's ghost sits in the day's event lanes, beside the event it overlaps", () => {
+    let show: (p: Previews) => void = () => {};
+    function Probe() {
+      const { showPreviews } = useEditor();
+      useEffect(() => {
+        show = showPreviews;
+      }, [showPreviews]);
+      return null;
+    }
+    const days = emptyDays(TODAY, 7);
+    days[0]!.timed.push(
+      item({
+        title: "Nap",
+        timing: {
+          kind: "timed",
+          start: "2026-12-07T15:00:00.000Z" as Instant,
+          end: "2026-12-07T16:00:00.000Z" as Instant,
+        },
+      }),
+    );
+    const { container } = render(
+      <EditorProvider actions={{} as EditorActions}>
+        <Probe />
+        <WeekView
+          start={TODAY}
+          today={TODAY}
+          now={Date.now()}
+          days={days}
+          tasks={{ needsTime: [], asOf: 0 }}
+          areas={[]}
+          asOf={0}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
+    );
+    act(() =>
+      show({
+        adds: [
+          {
+            date: TODAY,
+            start: 600,
+            end: 660,
+            title: "Gym",
+            lifeAreaId: null,
+            overlaps: false,
+            movedFrom: null,
+          },
+        ],
+        leaving: [],
+      }),
+    );
+    const ghost = container.querySelector("[data-add-ghost]")!;
+    const nap = screen.getByRole("button", { name: /^Nap/ }).closest("[data-flip-key]")!;
+    expect(ghost.parentElement).toBe(nap.parentElement);
+  });
+
   it("Month opens today's month from a week that spans two months", () => {
     const start = "2026-12-28" as LocalDate;
     render(

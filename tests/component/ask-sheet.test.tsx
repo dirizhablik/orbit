@@ -884,6 +884,21 @@ describe("Ask Orbit sheet", () => {
     ).not.toHaveLength(0);
   });
 
+  it("a chat that loads after a question was answered doesn't show that turn twice", async () => {
+    server.askChatAction.mockResolvedValueOnce({ ok: false });
+    server.askChatAction.mockResolvedValueOnce({ ok: true, turns: [TODAY_TURN], more: false });
+    server.askAction.mockResolvedValue({ ok: true, answer: shouldI, turnId: TODAY_TURN.id });
+    setup();
+    await openAndAsk("Plan today?");
+    await within(sheet()).findByText("Next: Presentation, Sun 9am.");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+    await waitFor(() => expect(server.askChatAction).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(within(sheet()).getAllByText("Plan today?")).toHaveLength(1);
+    expect(within(sheet()).queryByText("Answer to Plan today?")).toBeNull();
+  });
+
   it("Clear chat asks first: Cancel keeps the chat, Delete deletes it", async () => {
     server.askChatAction.mockResolvedValue({ ok: true, turns: [TODAY_TURN], more: false });
     setup();
@@ -1515,6 +1530,7 @@ describe("Ask Orbit sheet", () => {
       await userEvent.click(within(bar()).getByRole("button", { name: "Apply all" }));
       await within(bar()).findByText("All applied");
       expect(within(bar()).getByRole("button", { name: "Next plan" })).toBeDisabled();
+      expect(await screen.findByText("Applied 1 change")).toBeVisible();
     });
 
     it("the Ask Orbit button opens the folded sheet again", async () => {

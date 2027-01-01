@@ -354,7 +354,16 @@ export function AskProvider({
           return;
         }
         const loaded = savedEntries(r.turns);
-        setThread((all) => [...loaded, ...all]);
+        // A question answered while an earlier load failed is saved too: it shows once, live.
+        setThread((all) => {
+          const live = new Set(
+            all.flatMap((e) => (e.state.kind === "answered" ? [e.state.turnId] : [])),
+          );
+          return [
+            ...loaded.filter((e) => !(e.state.kind === "saved" && live.has(e.state.turn.id))),
+            ...all,
+          ];
+        });
         setMore(r.more);
       });
   }
