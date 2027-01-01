@@ -42,6 +42,35 @@ function replyTo(messages) {
       ],
     };
   }
+  if (asked.includes("party or rehearse")) {
+    // Two plans on the first Saturday whose evening (7pm to 11pm) is one free stretch.
+    const fits = (day, from, to) =>
+      snapshot.free.some(
+        (f) =>
+          minutes(f.start) <= minutes(`${day} ${from}`) &&
+          minutes(`${day} ${to}`) <= minutes(f.end),
+      );
+    const day = [...new Set(snapshot.free.map((f) => f.start.slice(0, 10)))].find(
+      (d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 6 && fits(d, "19:00", "23:00"),
+    );
+    if (!day) return { message: "Saturday evening is full.", asks: false, proposals: [] };
+    const add = (title, from, to) => ({
+      kind: "add_event",
+      title,
+      start: `${day} ${from}`,
+      end: `${day} ${to}`,
+      area: null,
+    });
+    return {
+      message: "You can go to the party or stay in and rehearse.",
+      asks: false,
+      proposals: [],
+      plans: [
+        { name: "Go to the party", proposals: [add("Party", "20:00", "23:00")] },
+        { name: "Stay in and rehearse", proposals: [add("Rehearse", "19:00", "21:00")] },
+      ],
+    };
+  }
   return { message: "I'm the fake AI for tests.", asks: false, proposals: [] };
 }
 

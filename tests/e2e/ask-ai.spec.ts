@@ -74,6 +74,8 @@ test("plan my saturday: the AI's plan previews, Apply all writes it, Undo takes 
   // The Week grid is desktop-only; a phone shows the day.
   await page.goto(isMobile ? `/?date=${saturday}` : `/week?start=${saturday}`);
   const sheet = await ask(page, "plan my saturday");
+  // On a phone the answer folds into a bar so the day shows: open it to see the cards.
+  if (isMobile) await sheet.getByRole("button", { name: /^Show answer/ }).click();
   const study = sheet.getByRole("listitem", { name: /^Add Study, / });
   await expect(study).toContainText("Also: Move Gym to", { timeout: 15_000 });
   await expect(page.locator(`[data-day="${saturday}"] [data-add-ghost]`)).toHaveCount(2);
