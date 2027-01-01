@@ -5,11 +5,10 @@ import {
   addDays,
   isAction,
   openEditor,
-  newYorkTime,
+  seed,
   signInInNewYork,
   timeline,
   tomorrow,
-  ZONE,
 } from "./helpers/calendar";
 
 // Stage 7d: answers on the calendar, plans, the saved chat. The app talks to the fake AI
@@ -54,35 +53,12 @@ const mondayOf = (date: string) =>
   addDays(date, -((new Date(Date.parse(date)).getUTCDay() + 6) % 7));
 
 /**
- * An event in the area of the same name, New York wall time. Sorted by hand, so the area guess on
- * open has nothing to do: a guess is a calendar change, which would freeze a live answer.
+ * A Gym hour on Saturday afternoon, clear of the default meals: the fake AI's plan moves it. Seeded
+ * without an area on purpose: the area guess on open races the answer and must not freeze it.
  */
-async function seedSorted(owner: string, title: string, date: string, from: string, to: string) {
-  const area = await db()
-    .from("life_areas")
-    .select("id")
-    .eq("owner_id", owner)
-    .eq("name", title)
-    .single();
-  expect(area.error).toBeNull();
-  const { error } = await db()
-    .from("events")
-    .insert({
-      owner_id: owner,
-      title,
-      start_at: newYorkTime(date, from),
-      end_at: newYorkTime(date, to),
-      time_zone: ZONE,
-      life_area_id: area.data!.id,
-      area_set_by_user: true,
-    });
-  expect(error).toBeNull();
-}
-
-/** A Gym hour on Saturday afternoon, clear of the default meals: the fake AI's plan moves it. */
 async function seedGym(owner: string) {
   const saturday = nextSaturday();
-  await seedSorted(owner, "Gym", saturday, "15:00", "16:00");
+  await seed(owner, "Gym", saturday, "15:00", "16:00");
   return saturday;
 }
 
@@ -220,7 +196,7 @@ test("a hand edit through the calendar freezes the live plan", async ({ page, is
   await aiOn(owner);
   const saturday = await seedGym(owner);
   // Another event that day, clear of the plan's changes, to edit by hand.
-  await seedSorted(owner, "School", saturday, "13:00", "14:00");
+  await seed(owner, "School", saturday, "13:00", "14:00");
 
   await page.goto(`/?date=${saturday}`);
   const sheet = await ask(page, "plan my saturday");

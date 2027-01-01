@@ -9,9 +9,10 @@ import { deps as appDeps, integrationDepsIfConfigured } from "./data";
 
 /**
  * Runs on every app open: syncs the actor's stale connections (failures are stored on them), then
- * guesses the areas of events that have none yet. Guessing never fails the open.
+ * guesses the areas of events that have none yet. Guessing never fails the open. `changed`: the
+ * sync changed the calendar; `guessed`: only area guesses were added (the times are as they were).
  */
-export async function syncIfStaleAction(): Promise<{ changed: boolean }> {
+export async function syncIfStaleAction(): Promise<{ changed: boolean; guessed: boolean }> {
   const deps = await integrationDepsIfConfigured();
   const actor = await getActor();
   const { changed } = deps
@@ -19,15 +20,15 @@ export async function syncIfStaleAction(): Promise<{ changed: boolean }> {
         logger().warn("integrations.sync_failed", { userId: actor?.userId, ...fields }),
       )
     : { changed: false };
-  if (!actor) return { changed };
+  if (!actor) return { changed, guessed: false };
   try {
     const { guessed } = await backfillGuesses(actor.userId, await appDeps());
-    return { changed: changed || guessed > 0 };
+    return { changed, guessed: guessed > 0 };
   } catch (error) {
     logger().warn("area_guess.backfill_failed", {
       userId: actor?.userId,
       code: error instanceof DomainError ? error.code : "unexpected",
     });
-    return { changed };
+    return { changed, guessed: false };
   }
 }

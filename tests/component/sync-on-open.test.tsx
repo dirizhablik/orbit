@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const syncIfStaleAction = vi.fn<() => Promise<{ changed: boolean }>>();
+const syncIfStaleAction = vi.fn<() => Promise<{ changed: boolean; guessed: boolean }>>();
 vi.mock("@/app/(app)/sync-action", () => ({ syncIfStaleAction: () => syncIfStaleAction() }));
 
 import { EditorProvider, useEditor, type EditorActions } from "@/components/editor/editor-provider";
@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("SyncOnOpen", () => {
   it("calls the action once and refreshes when changed", async () => {
-    syncIfStaleAction.mockResolvedValue({ changed: true });
+    syncIfStaleAction.mockResolvedValue({ changed: true, guessed: false });
     // StrictMode runs effects twice: the ref guard keeps it to one call.
     const { rerender } = render(
       <StrictMode>
@@ -37,11 +37,12 @@ describe("SyncOnOpen", () => {
     expect(syncIfStaleAction).toHaveBeenCalledTimes(1);
   });
 
+  function Revision() {
+    return <p data-testid="revision">{useEditor().revision}</p>;
+  }
+
   it("tells the editor the calendar changed, so a live Ask answer freezes", async () => {
-    syncIfStaleAction.mockResolvedValue({ changed: true });
-    function Revision() {
-      return <p data-testid="revision">{useEditor().revision}</p>;
-    }
+    syncIfStaleAction.mockResolvedValue({ changed: true, guessed: false });
     render(
       <EditorProvider actions={{} as EditorActions}>
         <SyncOnOpen />
@@ -51,8 +52,20 @@ describe("SyncOnOpen", () => {
     await waitFor(() => expect(screen.getByTestId("revision")).toHaveTextContent("1"));
   });
 
+  it("area guesses only refresh: they leave a live Ask answer live", async () => {
+    syncIfStaleAction.mockResolvedValue({ changed: false, guessed: true });
+    render(
+      <EditorProvider actions={{} as EditorActions}>
+        <SyncOnOpen />
+        <Revision />
+      </EditorProvider>,
+    );
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("revision")).toHaveTextContent("0");
+  });
+
   it("does not refresh when unchanged", async () => {
-    syncIfStaleAction.mockResolvedValue({ changed: false });
+    syncIfStaleAction.mockResolvedValue({ changed: false, guessed: false });
     render(<SyncOnOpen />);
     await waitFor(() => expect(syncIfStaleAction).toHaveBeenCalledTimes(1));
     await Promise.resolve();
