@@ -1517,6 +1517,35 @@ describe("Ask Orbit sheet", () => {
       expect(within(bar()).getByRole("button", { name: "Next plan" })).toBeDisabled();
     });
 
+    it("the Ask Orbit button opens the folded sheet again", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({ ok: true, answer: two });
+      setup();
+      await openAndAsk("Plan?");
+      await within(bar()).findByText("2 changes");
+      await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+      expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+      expect(input()).toBeVisible();
+    });
+
+    it("an answer with nothing on the calendar keeps the sheet open", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({
+        ok: true,
+        answer: answer({
+          intent: "ai",
+          lines: ["Noted."],
+          actions: [
+            { label: "Add task Call Sam", kind: "add_task", title: "Call Sam", lifeAreaId: null },
+          ],
+        }),
+      });
+      setup();
+      await openAndAsk("Remind me to call Sam");
+      await findCard(/^Add task Call Sam/);
+      expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+    });
+
     it("asking again expands it", async () => {
       phone(true);
       server.askAction.mockResolvedValue({ ok: true, answer: two });

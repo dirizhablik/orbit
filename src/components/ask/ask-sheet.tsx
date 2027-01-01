@@ -299,8 +299,9 @@ export function AskProvider({
       threadNow.current.some((e) => e.id === id && e.version === version);
     if (result.ok && live) {
       showPlan(result.answer, 0, {}, now);
-      if (result.answer.intent === "ai" && planAt(result.answer, 0).actions.length > 0 && isPhone())
-        setCollapsed(true);
+      // Folds only for a plan with something on the calendar to look at.
+      const onCalendar = firstChangeDate(planAt(result.answer, 0).actions, {}, zone) !== null;
+      if (result.answer.intent === "ai" && onCalendar && isPhone()) setCollapsed(true);
     }
     update(
       id,
@@ -463,6 +464,7 @@ export function AskProvider({
 
   function open(question?: string) {
     setOpen(true);
+    setCollapsed(false); // the button unfolds the bar too
     setNow(clockNow());
     loadChat();
     if (!chipsAsked.current) {
