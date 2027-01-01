@@ -148,6 +148,9 @@ export function shouldI(
       itemKey: item.key,
       start: item.timing.start,
       end: canonicalInstant(limitedEnd),
+      title: item.title,
+      lifeAreaId: item.lifeAreaId,
+      was: { start: item.timing.start, end: item.timing.end },
     });
   }
   const followUp = { title: `Follow up: ${item.title}`, lifeAreaId: item.lifeAreaId };
@@ -157,6 +160,7 @@ export function shouldI(
     kind: "cancel_event",
     target: item.ref,
     itemKey: item.key,
+    was: { start: item.timing.start, end: item.timing.end },
     followUp,
   });
   const verdict = skip

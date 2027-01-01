@@ -225,6 +225,9 @@ describe("shouldI", () => {
       itemKey: party.key,
       start: at("2026-12-12", "21:00"),
       end: at("2026-12-13", "00:45"),
+      title: party.title,
+      lifeAreaId: party.lifeAreaId,
+      was: { start: at("2026-12-12", "21:00"), end: at("2026-12-13", "01:00") },
     });
   });
 
@@ -235,6 +238,7 @@ describe("shouldI", () => {
       kind: "cancel_event",
       target: party.ref,
       itemKey: party.key,
+      was: { start: at("2026-12-12", "21:00"), end: at("2026-12-13", "01:00") },
       followUp: { title: "Follow up: Jordan's party", lifeAreaId: FRIENDS },
     });
   });
@@ -250,6 +254,7 @@ describe("shouldI", () => {
         kind: "cancel_event",
         target: imported.ref,
         itemKey: imported.key,
+        was: { start: at("2026-12-12", "19:00"), end: at("2026-12-12", "21:00") },
         followUp: { title: "Follow up: Team dinner", lifeAreaId: null },
       },
     ]);

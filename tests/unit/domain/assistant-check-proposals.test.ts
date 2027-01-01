@@ -281,6 +281,16 @@ describe("checkProposals", () => {
     ]);
   });
 
+  it("skipping an all-day event has no old time to show", () => {
+    const trip = event("2027-01-16", "00:00", "00:00", {
+      title: "Trip",
+      timing: { kind: "all_day", startDate: d("2027-01-16"), endDate: d("2027-01-17") },
+    });
+    const { check } = setup([trip]);
+    const [action] = check([{ kind: "skip_event", event: "e1", followUp: null }]).actions;
+    expect(action).toMatchObject({ kind: "cancel_event", was: null });
+  });
+
   it("moving an occurrence targets the occurrence", () => {
     const ref: EventRef = {
       kind: "occurrence",
@@ -302,6 +312,9 @@ describe("checkProposals", () => {
         itemKey: gym.key,
         start: at("2027-01-16", "15:30"),
         end: at("2027-01-16", "16:30"),
+        title: "Gym",
+        lifeAreaId: gym.lifeAreaId,
+        was: { start: at("2027-01-16", "15:00"), end: at("2027-01-16", "16:00") },
       },
     ]);
   });
@@ -332,6 +345,7 @@ describe("checkProposals", () => {
         kind: "cancel_event",
         target: yoga.ref,
         itemKey: yoga.key,
+        was: { start: at("2027-01-16", "10:00"), end: at("2027-01-16", "11:00") },
         followUp: null,
       },
       {
@@ -339,6 +353,7 @@ describe("checkProposals", () => {
         kind: "cancel_event",
         target: essay.ref,
         itemKey: essay.key,
+        was: { start: at("2027-01-16", "12:00"), end: at("2027-01-16", "13:00") },
         followUp: null,
       },
       {
@@ -346,6 +361,7 @@ describe("checkProposals", () => {
         kind: "cancel_event",
         target: party.ref,
         itemKey: party.key,
+        was: { start: at("2027-01-16", "20:00"), end: at("2027-01-16", "21:30") },
         followUp: { title: "Text Sam", lifeAreaId: SCHOOL.id },
       },
     ]);
@@ -628,7 +644,9 @@ describe("writesOf", () => {
   it("counts the writes a tap makes", () => {
     const target: EventRef = { kind: "event", id: "ev" as EventId };
     const followUp = { title: "Text Sam", lifeAreaId: null };
-    expect(writesOf({ label: "", kind: "cancel_event", target, itemKey: "k", followUp })).toBe(2);
+    expect(
+      writesOf({ label: "", kind: "cancel_event", target, itemKey: "k", was: null, followUp }),
+    ).toBe(2);
     expect(writesOf({ label: "", kind: "add_task", title: "x", lifeAreaId: null })).toBe(1);
     expect(writesOf({ label: "", kind: "schedule_tasks", tasks: [] })).toBe(0);
     expect(writesOf({ label: "", kind: "open", href: "/me" })).toBe(0);

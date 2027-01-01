@@ -123,7 +123,17 @@ export function checkProposals(
         const why = timeProblem(block);
         if (why) return { title: label, why };
         return {
-          action: { label, kind: "edit_event", target: item.ref, itemKey: item.key, start, end },
+          action: {
+            label,
+            kind: "edit_event",
+            target: item.ref,
+            itemKey: item.key,
+            start,
+            end,
+            title: item.title,
+            lifeAreaId: item.lifeAreaId,
+            was: { start: item.timing.start, end: item.timing.end },
+          },
           block,
           name: item.title,
           frees: busyOf(item),
@@ -144,7 +154,14 @@ export function checkProposals(
         const followUp =
           p.followUp === null ? null : { title: p.followUp, lifeAreaId: item.lifeAreaId };
         return {
-          action: { label, kind: "cancel_event", target: item.ref, itemKey: item.key, followUp },
+          action: {
+            label,
+            kind: "cancel_event",
+            target: item.ref,
+            itemKey: item.key,
+            was: t.kind === "timed" ? { start: t.start, end: t.end } : null,
+            followUp,
+          },
           block: null,
           name: item.title,
           frees: busyOf(item),
