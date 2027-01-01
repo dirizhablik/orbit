@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -11,25 +12,54 @@ import {
 } from "react";
 import { MessageSquare, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { askAction, askChipsAction } from "@/app/(app)/ask-action";
+import {
+  askAction,
+  askChatAction,
+  askChipsAction,
+  clearAskChatAction,
+} from "@/app/(app)/ask-action";
 import type { TimeFormat } from "@/components/calendar/format";
+import { useEditor } from "@/components/editor/editor-provider";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import type { AskAnswer } from "@/modules/assistant/application";
+import type { ChatTurn } from "@/modules/assistant/domain/chat";
 import { CAP_NOTE, FREE_TIME_CHIP } from "@/modules/assistant/domain/copy";
 import type { Mood } from "@/modules/assistant/domain";
 import { canonicalInstant, type Instant, type TimeZoneId } from "@/modules/shared/domain";
 import { AnswerView, Chips } from "./answer-view";
+import { dayDivider } from "./day-divider";
+import { SavedAnswerView } from "./saved-answer";
 
 type Picker = { slotStart: Instant | null; mood: Mood };
 type Applied = Record<number, string>;
-/** One question and its answer; `now` is when the answer came, for its day words ("Today"). */
+/**
+ * One question and its answer; `at` is when it was asked, for the day dividers, and `now` is when
+ * the answer came, for its day words ("Today").
+ */
 type Entry = {
   id: number;
   question: string;
+  at: Instant;
   state:
+    /** A turn loaded from the saved chat: text only. */
+    | { kind: "saved"; turn: ChatTurn }
     | { kind: "asking" }
     | { kind: "failed" }
-    /** `applied`: its taps' result lines, kept so a redrawn answer never offers them again. */
-    | { kind: "answered"; answer: AskAnswer; now: Instant; applied: Applied };
+    /**
+     * `applied`: its taps' result lines, kept so a redrawn answer never offers them again.
+     * `turnId`: its saved turn, which a picker re-ask updates. `revision`: the editor's when it
+     * arrived; `frozen`: why it no longer applies (the calendar changed, or the sheet closed).
+     */
+    | {
+        kind: "answered";
+        answer: AskAnswer;
+        now: Instant;
+        applied: Applied;
+        turnId: string | null;
+        frozen: null | "changed" | "closed";
+        revision: number;
+      };
   /** Bumped by each ask, so only the newest answer for the entry lands. */
   version: number;
 };
@@ -63,9 +93,9 @@ export function AskButton() {
 }
 
 /**
- * Ask Orbit: a side sheet (a bottom sheet on a phone) with this visit's questions and answers,
- * the suggestion chips and the input. It doesn't block the page, so a toast's Undo stays in reach.
- * Lives inside the editor, which applies the answers' taps.
+ * Ask Orbit: a side sheet (a bottom sheet on a phone) with the saved chat and this visit's
+ * questions and answers, the suggestion chips and the input. It doesn't block the page, so a
+ * toast's Undo stays in reach. Lives inside the editor, which applies the answers' taps.
  */
 export function AskProvider({
   zone,
@@ -76,20 +106,35 @@ export function AskProvider({
   timeFormat: TimeFormat;
   children: ReactNode;
 }) {
+  const { revision } = useEditor();
   const [isOpen, setOpen] = useState(false);
   const [thread, setThread] = useState<Entry[]>([]);
+  /** Whether the saved chat has turns before the oldest loaded. */
+  const [more, setMore] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  /** The clock for the day dividers, read when the sheet opens and at each ask. */
+  const [now, setNow] = useState<Instant | null>(null);
   const [chips, setChips] = useState<string[] | null>(null);
   const [text, setText] = useState("");
   const ids = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const chipsAsked = useRef(false);
+  const chatAsked = useRef(false);
+  const earlierAsked = useRef(false);
+  // The revision for an answer arriving (read in its handler, never while rendering).
+  const revisionNow = useRef(revision);
+  useLayoutEffect(() => {
+    revisionNow.current = revision;
+  }, [revision]);
   const asking = thread.some((e) => e.state.kind === "asking");
+  const lastId = thread.at(-1)?.id;
 
   // Braced: Chrome's scrollIntoView returns a promise, and React would call it as the cleanup.
+  // On a new last entry only: earlier turns put first keep the place.
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
-  }, [thread.length]);
+  }, [lastId]);
 
   function update(id: number, version: number, state: Entry["state"]) {
     setThread((all) =>
@@ -97,14 +142,28 @@ export function AskProvider({
     );
   }
 
-  async function send(id: number, version: number, question: string, picker?: Picker) {
-    const input = picker ? { question, picker } : { question };
+  async function send(
+    id: number,
+    version: number,
+    question: string,
+    picker?: Picker,
+    turnId?: string,
+  ) {
+    const input = picker ? { question, picker, ...(turnId && { turnId }) } : { question };
     const result = await askAction(input).catch(() => ({ ok: false as const }));
     update(
       id,
       version,
       result.ok
-        ? { kind: "answered", answer: result.answer, now: clockNow(), applied: {} }
+        ? {
+            kind: "answered",
+            answer: result.answer,
+            now: clockNow(),
+            applied: {},
+            turnId: result.turnId,
+            frozen: null,
+            revision: revisionNow.current,
+          }
         : { kind: "failed" },
     );
   }
@@ -113,8 +172,51 @@ export function AskProvider({
   function ask(question: string, picker?: Picker) {
     if (asking) return;
     const id = ++ids.current;
-    setThread((all) => [...all, { id, question, state: { kind: "asking" }, version: 0 }]);
+    const at = clockNow();
+    setNow(at);
+    setThread((all) => [...all, { id, question, at, state: { kind: "asking" }, version: 0 }]);
     void send(id, 0, question, picker);
+  }
+
+  const savedEntries = (turns: ChatTurn[]): Entry[] =>
+    turns.map((turn) => ({
+      id: ++ids.current,
+      question: turn.question,
+      at: turn.createdAt,
+      state: { kind: "saved", turn },
+      version: 0,
+    }));
+
+  /** The saved chat, once a page: it goes before anything asked while it loaded. */
+  function loadChat() {
+    if (chatAsked.current) return;
+    chatAsked.current = true;
+    void askChatAction({})
+      .catch(() => ({ ok: false as const }))
+      .then((r) => {
+        if (!r.ok) {
+          chatAsked.current = false; // the next open tries again
+          return;
+        }
+        const loaded = savedEntries(r.turns);
+        setThread((all) => [...loaded, ...all]);
+        setMore(r.more);
+      });
+  }
+
+  function showEarlier() {
+    const oldest = thread[0];
+    if (earlierAsked.current || oldest?.state.kind !== "saved") return;
+    earlierAsked.current = true;
+    void askChatAction({ before: oldest.state.turn.createdAt })
+      .catch(() => ({ ok: false as const }))
+      .then((r) => {
+        earlierAsked.current = false;
+        if (!r.ok) return;
+        const loaded = savedEntries(r.turns);
+        setThread((all) => [...loaded, ...all]);
+        setMore(r.more);
+      });
   }
 
   /** A chip: the free-time one opens the rule-based picker, the others ask like a typed question. */
@@ -122,14 +224,36 @@ export function AskProvider({
     ask(question, question === FREE_TIME_CHIP ? { slotStart: null, mood: "any" } : undefined);
   }
 
-  /** A late answer for a cleared entry finds no entry to land on: entry ids are never reused. */
-  function clear() {
+  /**
+   * Deletes the saved chat, then empties the thread; a refused delete keeps it. A late answer for
+   * a cleared entry finds no entry to land on: entry ids are never reused.
+   */
+  async function clearChat() {
+    const result = await clearAskChatAction().catch(() => ({ ok: false }));
+    setConfirming(false);
+    if (!result.ok) return;
     setThread([]);
+    setMore(false);
   }
 
-  function setOpenAndClear(next: boolean) {
+  /**
+   * Why an answer no longer applies. A change to the calendar the answer didn't make (the editor's
+   * revision moved past the one it arrived at) freezes it: it was checked against the old calendar.
+   */
+  const frozenOf = (state: Extract<Entry["state"], { kind: "answered" }>) =>
+    state.frozen ?? (state.revision === revision ? null : "changed");
+
+  /** Closing keeps the thread, but no answer in it applies any more: it's checked again on asking. */
+  function setOpenAndFreeze(next: boolean) {
     setOpen(next);
-    if (!next) clear();
+    if (next) return;
+    setThread((all) =>
+      all.map((e) =>
+        e.state.kind === "answered" && !e.state.frozen
+          ? { ...e, state: { ...e.state, frozen: frozenOf(e.state) ?? "closed" } }
+          : e,
+      ),
+    );
   }
 
   /** For the answer at `version` only: a tap's outcome mustn't land on a newer answer. */
@@ -147,12 +271,15 @@ export function AskProvider({
   function reask(entry: Entry, picker: Picker) {
     if (asking) return;
     const version = entry.version + 1;
+    const turnId = entry.state.kind === "answered" ? entry.state.turnId : null;
     setThread((all) => all.map((e) => (e.id === entry.id ? { ...e, version } : e)));
-    void send(entry.id, version, entry.question, picker);
+    void send(entry.id, version, entry.question, picker, turnId ?? undefined);
   }
 
   function open(question?: string) {
     setOpen(true);
+    setNow(clockNow());
+    loadChat();
     if (!chipsAsked.current) {
       chipsAsked.current = true;
       void askChipsAction()
@@ -180,7 +307,7 @@ export function AskProvider({
   return (
     <AskContext.Provider value={{ open }}>
       {children}
-      <DialogPrimitive.Root open={isOpen} onOpenChange={setOpenAndClear} modal={false}>
+      <DialogPrimitive.Root open={isOpen} onOpenChange={setOpenAndFreeze} modal={false}>
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
@@ -198,13 +325,10 @@ export function AskProvider({
             {thread.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  clear();
-                  input.current?.focus();
-                }}
+                onClick={() => setConfirming(true)}
                 className="rounded-md px-2.5 py-1.5 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
-                New conversation
+                Clear chat
               </button>
             )}
             <DialogPrimitive.Close
@@ -215,43 +339,64 @@ export function AskProvider({
             </DialogPrimitive.Close>
           </div>
           <div className="flex flex-col gap-4 overflow-y-auto px-5 py-[18px]">
-            {thread.map((entry) => (
-              <div key={entry.id} className="flex flex-col gap-4">
-                <p className="m-0 max-w-[85%] self-end rounded-xl bg-background px-3 py-2">
-                  {entry.question}
-                </p>
-                {entry.state.kind === "asking" ? (
-                  <p role="status" className="m-0 animate-pulse text-muted-foreground">
-                    Thinking…
+            {more && (
+              <button
+                type="button"
+                onClick={showEarlier}
+                className="self-center rounded-md px-2.5 py-1.5 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Show earlier
+              </button>
+            )}
+            {thread.map((entry, n) => {
+              const day = now && dayDivider(entry.at, now, zone);
+              const newDay = day && (n === 0 || day !== dayDivider(thread[n - 1]!.at, now, zone));
+              return (
+                <div key={entry.id} className="flex flex-col gap-4">
+                  {newDay && (
+                    <p className="m-0 text-center text-xs font-medium text-muted-foreground">
+                      {day}
+                    </p>
+                  )}
+                  <p className="m-0 max-w-[85%] self-end rounded-xl bg-background px-3 py-2">
+                    {entry.question}
                   </p>
-                ) : entry.state.kind === "failed" ? (
-                  <p className="m-0 text-muted-foreground">Couldn&apos;t answer. Try again.</p>
-                ) : (
-                  <div className="grid gap-3">
-                    {entry.state.answer.note &&
-                      (entry.state.answer.note !== CAP_NOTE || entry.id === capShownBy) && (
-                        <p className="m-0 text-sm text-muted-foreground">
-                          {entry.state.answer.note}
-                        </p>
-                      )}
-                    <AnswerView
-                      key={entry.version}
-                      answer={entry.state.answer}
-                      now={entry.state.now}
-                      zone={zone}
-                      timeFormat={timeFormat}
-                      chips={chips ?? []}
-                      onAsk={askChip}
-                      onPick={(picker) => reask(entry, picker)}
-                      onClose={() => setOpenAndClear(false)}
-                      applied={entry.state.applied}
-                      onApplied={(next) => setApplied(entry.id, entry.version, next)}
-                      newest={entry === thread.at(-1)}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
+                  {entry.state.kind === "saved" ? (
+                    <SavedAnswerView answer={entry.state.turn.answer} />
+                  ) : entry.state.kind === "asking" ? (
+                    <p role="status" className="m-0 animate-pulse text-muted-foreground">
+                      Thinking…
+                    </p>
+                  ) : entry.state.kind === "failed" ? (
+                    <p className="m-0 text-muted-foreground">Couldn&apos;t answer. Try again.</p>
+                  ) : (
+                    <div className="grid gap-3">
+                      {entry.state.answer.note &&
+                        (entry.state.answer.note !== CAP_NOTE || entry.id === capShownBy) && (
+                          <p className="m-0 text-sm text-muted-foreground">
+                            {entry.state.answer.note}
+                          </p>
+                        )}
+                      <AnswerView
+                        key={entry.version}
+                        answer={entry.state.answer}
+                        now={entry.state.now}
+                        zone={zone}
+                        timeFormat={timeFormat}
+                        chips={chips ?? []}
+                        onAsk={askChip}
+                        onPick={(picker) => reask(entry, picker)}
+                        onClose={() => setOpenAndFreeze(false)}
+                        applied={entry.state.applied}
+                        onApplied={(next) => setApplied(entry.id, entry.version, next)}
+                        newest={entry === thread.at(-1)}
+                        frozen={frozenOf(entry.state)}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             <div ref={end} />
           </div>
           <div className="grid gap-3 border-t px-5 pt-3 pb-5">
@@ -280,6 +425,23 @@ export function AskProvider({
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Root>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent
+          aria-describedby={undefined}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            input.current?.focus();
+          }}
+        >
+          <DialogTitle>Delete the whole chat? This can&apos;t be undone.</DialogTitle>
+          <div className="mt-5 flex justify-end gap-2">
+            <DialogClose>Cancel</DialogClose>
+            <Button variant="destructive" onClick={() => void clearChat()}>
+              Delete
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </AskContext.Provider>
   );
 }

@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 
 import {
   EditorProvider,
+  useCalendarChanged,
   useEditor,
   useEditorContext,
   usePendingDays,
@@ -1440,6 +1441,55 @@ describe("EditorProvider", () => {
       await act(async () => first.resolve({ ok: true, savedAt: 0, undo: TASK_UNDO as never }));
       expect(actions.setTaskDone).toHaveBeenCalledTimes(1);
       expect(await screen.findByText("Done: Buy groceries")).toBeInTheDocument();
+    });
+  });
+
+  describe("revision", () => {
+    /** The revision, and an Ask tap's batch beside the calendar's own saves. */
+    function Revision() {
+      const editor = useEditor();
+      return (
+        <div>
+          <p data-testid="revision">{editor.revision}</p>
+          <button onClick={() => void editor.batch([], "Applied", [])}>ask tap</button>
+        </div>
+      );
+    }
+    const revision = () => screen.getByTestId("revision").textContent;
+
+    it("goes up after an event save and its Undo, not after an Ask batch nor its Undo", async () => {
+      const actions = fakeActions();
+      const BATCH_UNDO = { kind: "batch", steps: [] };
+      actions.batch.mockResolvedValue({ ok: true, savedAt: 0, undo: BATCH_UNDO });
+      actions.undoBatch.mockResolvedValue({ ok: true, savedAt: 0 });
+      render(
+        <EditorProvider actions={actions}>
+          <View />
+          <Revision />
+        </EditorProvider>,
+      );
+      expect(revision()).toBe("0");
+      click("ask tap");
+      await screen.findByText("Applied");
+      click("Undo");
+      await waitFor(() => expect(actions.undoBatch).toHaveBeenCalledWith(BATCH_UNDO));
+      await act(async () => {});
+      expect(revision()).toBe("0");
+
+      click("reschedule 1");
+      await screen.findByText("Moved A");
+      expect(revision()).toBe("1");
+      click("Undo");
+      await waitFor(() => expect(revision()).toBe("2"));
+    });
+
+    it("useCalendarChanged is a no-op outside an editor", () => {
+      function Outside() {
+        const changed = useCalendarChanged();
+        return <button onClick={changed}>changed</button>;
+      }
+      render(<Outside />);
+      expect(() => click("changed")).not.toThrow();
     });
   });
 });

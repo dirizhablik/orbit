@@ -1,13 +1,18 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const syncIfStaleAction = vi.fn<() => Promise<{ changed: boolean }>>();
 vi.mock("@/app/(app)/sync-action", () => ({ syncIfStaleAction: () => syncIfStaleAction() }));
 
+import { EditorProvider, useEditor, type EditorActions } from "@/components/editor/editor-provider";
 import { SyncOnOpen } from "@/components/layout/sync-on-open";
 
 afterEach(() => {
@@ -30,6 +35,20 @@ describe("SyncOnOpen", () => {
     );
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(syncIfStaleAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the editor the calendar changed, so a live Ask answer freezes", async () => {
+    syncIfStaleAction.mockResolvedValue({ changed: true });
+    function Revision() {
+      return <p data-testid="revision">{useEditor().revision}</p>;
+    }
+    render(
+      <EditorProvider actions={{} as EditorActions}>
+        <SyncOnOpen />
+        <Revision />
+      </EditorProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("revision")).toHaveTextContent("1"));
   });
 
   it("does not refresh when unchanged", async () => {

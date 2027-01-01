@@ -211,6 +211,7 @@ export function AnswerView({
   applied,
   onApplied,
   newest = false,
+  frozen = null,
 }: {
   answer: AskAnswer;
   now: Instant;
@@ -228,6 +229,11 @@ export function AnswerView({
    * can an AI answer's cards apply (an older one was checked against a calendar since changed).
    */
   newest?: boolean;
+  /**
+   * Why a live answer stopped being live: the calendar changed since it was checked, or the sheet
+   * closed. A frozen AI answer's cards are text only, and no answer shows ghosts once frozen.
+   */
+  frozen?: null | "changed" | "closed";
 }) {
   const editor = useEditor();
   const { showPreviews } = editor;
@@ -235,7 +241,7 @@ export function AnswerView({
   const id = useId();
   const { actions, lines, misfits, picker, intent } = answer;
   const ai = intent === "ai";
-  const live = !ai || newest;
+  const live = !ai || (newest && frozen === null);
   const indexes = actions.map((_, i) => i);
   const rows = indexes.filter((i) => ai || actions[i]!.detail !== undefined);
   const taskRows = rows.filter((i) => actions[i]!.kind === "schedule_task");
@@ -328,7 +334,7 @@ export function AnswerView({
 
   const previews = useMemo(() => {
     // Free-time ideas are alternatives in one slot, not a plan: stacked ghosts would be noise.
-    if (!newest || intent === "free_time") return NO_PREVIEWS;
+    if (!newest || frozen !== null || intent === "free_time") return NO_PREVIEWS;
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
@@ -387,7 +393,7 @@ export function AnswerView({
       }
     });
     return { adds: [...shown.values()], leaving };
-  }, [newest, intent, actions, applied, zone, timeFormat]);
+  }, [newest, frozen, intent, actions, applied, zone, timeFormat]);
   useEffect(() => {
     if (previews.adds.length === 0 && previews.leaving.length === 0) return;
     showPreviews(previews);
@@ -505,7 +511,9 @@ export function AnswerView({
         </div>
       )}
       {!live && cardsLeft.length > 0 && (
-        <p className="m-0 text-sm text-muted-foreground">Ask again to use this plan.</p>
+        <p className="m-0 text-sm text-muted-foreground">
+          {frozen === "changed" && "Your calendar changed. "}Ask again to use this plan.
+        </p>
       )}
       {misfits.length > 0 && (
         <div className="grid gap-1">

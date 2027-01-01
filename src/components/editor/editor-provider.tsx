@@ -253,6 +253,13 @@ export interface Editor {
   /** The add bar's proposal, shown as a ghost on the calendar; null when there is none. */
   proposal: AddProposal | null;
   propose(proposal: AddProposal | null): void;
+  /**
+   * Counts changes to the calendar: every saved change and Undo, and `calendarChanged`, except an
+   * Ask Orbit tap and its Undo. A live answer freezes when it moves past the one it arrived at.
+   */
+  revision: number;
+  /** The calendar changed other than through a save here (a sync brought changes). */
+  calendarChanged(): void;
   /** An open Ask Orbit answer's proposed blocks, shown as ghosts like the proposal. */
   previews: Previews;
   showPreviews(previews: Previews): void;
@@ -334,6 +341,8 @@ export function EditorProvider({
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [proposal, propose] = useState<AddProposal | null>(null);
   const [previews, showPreviews] = useState<Previews>(NO_PREVIEWS);
+  const [revision, setRevision] = useState(0);
+  const calendarChanged = useCallback(() => setRevision((r) => r + 1), []);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
@@ -491,6 +500,11 @@ export function EditorProvider({
       save.item !== null &&
       result.start !== (save.input as TaskInputs["addFromBar"]).start;
     dispatch({ type: "succeed", id: save.id, done, savedAt: result.savedAt, unplaced });
+    // An Ask tap and its Undo are the answer's own changes: it stays live through them.
+    const ask =
+      save.op === "batch" ||
+      (save.op === "undo" && "kind" in save.input && save.input.kind === "batch");
+    if (!ask) calendarChanged();
     return result;
   }
   const start = (save: NewSave) => void run({ ...save, id: ++ids.current, failed: false });
@@ -741,6 +755,8 @@ export function EditorProvider({
     },
     proposal,
     propose,
+    revision,
+    calendarChanged,
     previews,
     showPreviews,
     previewAdd: actions.previewAdd,
@@ -855,6 +871,13 @@ function RouteWatcher({ onChange }: { onChange: () => void }) {
     changed();
   }, [key]);
   return null;
+}
+
+const noop = () => {};
+
+/** Tells the editor the calendar changed; a no-op outside one (a page without the editor). */
+export function useCalendarChanged(): () => void {
+  return useContext(EditorContext)?.calendarChanged ?? noop;
 }
 
 export function useEditor(): Editor {
