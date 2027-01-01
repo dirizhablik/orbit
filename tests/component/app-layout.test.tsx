@@ -81,4 +81,12 @@ describe("AppLayout", () => {
       timeFormat: "24h",
     });
   });
+
+  it("pads <main> on the right while the Ask sheet is open, on a laptop only", async () => {
+    const tree = await AppLayout({ children: <p>Settings</p> });
+    const main = find(tree, "main");
+    expect(main?.props).toMatchObject({
+      className: expect.stringContaining("group-data-[ask=open]/ask:min-[761px]:pr-[440px]"),
+    });
+  });
 });

@@ -1090,6 +1090,52 @@ describe("Ask Orbit sheet", () => {
     expect(seen.previews.leaving).toEqual([]);
   });
 
+  describe("going to the plan", () => {
+    const addAt = (date: string) =>
+      answer({
+        intent: "ai",
+        lines: ["Plan."],
+        actions: [
+          {
+            label: "Add",
+            kind: "add_event",
+            event: {
+              title: "Gym",
+              start: at(date, 9 * 60),
+              end: at(date, 10 * 60),
+              lifeAreaId: GYM,
+            },
+          },
+        ],
+      });
+
+    it("an AI answer changing another day pushes that day; one on screen pushes nothing", async () => {
+      server.askAction.mockResolvedValue({ ok: true, answer: addAt("2026-12-11") });
+      setup();
+      await openAndAsk("Plan?");
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/?date=2026-12-11"));
+      cleanup();
+      router.push.mockReset();
+
+      server.askAction.mockResolvedValue({ ok: true, answer: addAt("2026-12-09") });
+      setup();
+      await openAndAsk("Plan?");
+      await screen.findByText("Plan.");
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("a rules answer never navigates", async () => {
+      server.askAction.mockResolvedValue({
+        ok: true,
+        answer: { ...addAt("2026-12-11"), intent: "plan_day" },
+      });
+      setup();
+      await openAndAsk("Plan?");
+      await screen.findByText("Plan.");
+      expect(router.push).not.toHaveBeenCalled();
+    });
+  });
+
   it("previews carry the event's title, area and old place; what moves or is skipped leaves", async () => {
     const GYM_KEY = "event:gym";
     const gym = {

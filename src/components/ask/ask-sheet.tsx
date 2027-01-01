@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { MessageSquare, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
   askAction,
@@ -26,9 +27,17 @@ import type { AskAnswer } from "@/modules/assistant/application";
 import type { ChatTurn } from "@/modules/assistant/domain/chat";
 import { CAP_NOTE, FREE_TIME_CHIP } from "@/modules/assistant/domain/copy";
 import type { Mood } from "@/modules/assistant/domain";
-import { canonicalInstant, type Instant, type TimeZoneId } from "@/modules/shared/domain";
+import { planAt } from "@/modules/assistant/domain/answer";
+import {
+  canonicalInstant,
+  localDateAt,
+  LocalDateSchema,
+  type Instant,
+  type TimeZoneId,
+} from "@/modules/shared/domain";
 import { AnswerView, Chips } from "./answer-view";
 import { dayDivider } from "./day-divider";
+import { firstChangeDate, planHref } from "./plan-nav";
 import { SavedAnswerView } from "./saved-answer";
 
 type Picker = { slotStart: Instant | null; mood: Mood };
@@ -109,7 +118,15 @@ export function AskProvider({
   timeFormat: TimeFormat;
   children: ReactNode;
 }) {
-  const { revision } = useEditor();
+  const { revision, weekStart } = useEditor();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  // Where the page is, for the handlers that navigate (never read while rendering).
+  const where = useRef({ pathname, search });
+  useLayoutEffect(() => {
+    where.current = { pathname, search };
+  }, [pathname, search]);
   const [isOpen, setOpen] = useState(false);
   const [thread, setThread] = useState<Entry[]>([]);
   /** Whether the saved chat has turns before the oldest loaded. */
@@ -139,6 +156,33 @@ export function AskProvider({
     end.current?.scrollIntoView?.({ block: "end" });
   }, [lastId]);
 
+  /**
+   * An AI plan's first change is shown: the calendar goes to its day or week (when it isn't on
+   * screen), then the topmost preview scrolls into view.
+   * shortcut: a fixed wait for the new page's previews to render, upgrade to an observer if slow.
+   */
+  function showPlan(answer: AskAnswer, plan: number, applied: Applied, now: Instant) {
+    if (answer.intent !== "ai") return;
+    const date = firstChangeDate(planAt(answer, plan).actions, applied, zone);
+    if (!date) return;
+    const today = LocalDateSchema.parse(localDateAt(Date.parse(now), zone));
+    const phone = window.matchMedia?.("(max-width: 760px)").matches ?? false;
+    const href = planHref(
+      where.current,
+      date,
+      today,
+      weekStart === "SU" ? "sunday" : "monday",
+      phone,
+    );
+    if (href) router.push(href);
+    setTimeout(() => {
+      const top = [...document.querySelectorAll("[data-preview]")].sort(
+        (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+      )[0];
+      top?.scrollIntoView?.({ block: "center" });
+    }, 400);
+  }
+
   function update(id: number, version: number, state: Entry["state"]) {
     setThread((all) =>
       all.map((e) => (e.id === id && e.version === version ? { ...e, state } : e)),
@@ -156,6 +200,8 @@ export function AskProvider({
   ) {
     const input = picker ? { question, picker, ...(turnId && { turnId }) } : { question };
     const result = await askAction(input).catch(() => ({ ok: false as const }));
+    const now = clockNow();
+    if (result.ok) showPlan(result.answer, 0, {}, now);
     update(
       id,
       version,
@@ -163,7 +209,7 @@ export function AskProvider({
         ? {
             kind: "answered",
             answer: result.answer,
-            now: clockNow(),
+            now,
             applied: {},
             plan: 0,
             turnId: result.turnId,
@@ -275,6 +321,13 @@ export function AskProvider({
 
   /** Switching plans is refused while any card is applied. */
   function setPlan(id: number, version: number, plan: number) {
+    const entry = thread.find((e) => e.id === id && e.version === version);
+    if (
+      entry?.state.kind === "answered" &&
+      !frozenOf(entry.state) &&
+      Object.keys(entry.state.applied).length === 0
+    )
+      showPlan(entry.state.answer, plan, {}, entry.state.now);
     setThread((all) =>
       all.map((e) =>
         e.id === id &&
@@ -326,7 +379,10 @@ export function AskProvider({
 
   return (
     <AskContext.Provider value={{ open }}>
-      {children}
+      {/* Marks the page while the sheet is open, so <main> can leave room for it. */}
+      <div className="group/ask contents" data-ask={isOpen ? "open" : "closed"}>
+        {children}
+      </div>
       <DialogPrimitive.Root open={isOpen} onOpenChange={setOpenAndFreeze} modal={false}>
         <DialogPrimitive.Content
           aria-describedby={undefined}
