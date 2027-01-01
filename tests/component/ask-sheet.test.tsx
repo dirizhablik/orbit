@@ -1392,9 +1392,8 @@ describe("Ask Orbit sheet", () => {
       setup();
       await openAndAsk("Plan?");
       await within(bar()).findByText("2 changes");
-      await userEvent.tab();
       const show = within(bar()).getByRole("button", { name: "Show answer: 2 changes" });
-      show.focus();
+      expect(show).toHaveFocus();
       await userEvent.keyboard("{Enter}");
       expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
       await waitFor(() => expect(input()).toHaveFocus());

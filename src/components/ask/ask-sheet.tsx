@@ -494,6 +494,16 @@ export function AskProvider({
     input.current?.focus();
   }, [barred]);
 
+  // Folding hides the element that had focus: it goes to the bar's count, unless it is elsewhere.
+  const barRef = useRef<HTMLDivElement>(null);
+  const folded = !!barred;
+  useEffect(() => {
+    if (!folded) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest('[role="dialog"]')) return;
+    barRef.current?.querySelector<HTMLElement>("button[aria-label^='Show answer']")?.focus();
+  }, [folded]);
+
   const capShownBy = thread.find(
     (e) => e.state.kind === "answered" && e.state.answer.note === CAP_NOTE,
   )?.id;
@@ -628,6 +638,7 @@ export function AskProvider({
           </div>
           {barred && barState && (
             <div
+              ref={barRef}
               role="region"
               aria-label="Answer"
               onClick={expand}
