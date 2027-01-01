@@ -14,6 +14,7 @@ import { itemQueueKey } from "@/components/editor/pending";
 import { whenText } from "@/components/tasks/format";
 import type { AskAnswer } from "@/modules/assistant/application";
 import type { AssistantAction, Mood, NewEvent, TaskBooking } from "@/modules/assistant/domain";
+import { planAt } from "@/modules/assistant/domain/answer";
 import { minuteOfDay } from "@/modules/events/domain";
 import {
   localDateAt,
@@ -192,6 +193,15 @@ function rowOf(action: AssistantAction): { title: string; minutes: number | null
   }
 }
 
+/** Cards of plan `plan` not yet applied. */
+export function changesLeft(
+  answer: AskAnswer,
+  plan: number,
+  applied: Record<number, string>,
+): number {
+  return planAt(answer, plan).actions.filter((_, i) => applied[i] === undefined).length;
+}
+
 /**
  * One answer (prototype `.a`): its lines, the free-time picker, its taps and what doesn't fit.
  * A tap goes through the editor with one Undo, and its button gives way to its result line.
@@ -210,6 +220,8 @@ export function AnswerView({
   onClose,
   applied,
   onApplied,
+  plan,
+  onPlan,
   newest = false,
   frozen = null,
 }: {
@@ -224,6 +236,9 @@ export function AnswerView({
   /** Result lines by action index; "" for a task row that "Add all" booked. */
   applied: Readonly<Record<number, string>>;
   onApplied(next: (prev: Readonly<Record<number, string>>) => Record<number, string>): void;
+  /** The selected plan of an answer with versions, and how the tabs pick another. */
+  plan: number;
+  onPlan(n: number): void;
   /**
    * The newest answer: its blocks not yet added show on the calendar while it's open, and only here
    * can an AI answer's cards apply (an older one was checked against a calendar since changed).
@@ -239,7 +254,10 @@ export function AnswerView({
   const { showPreviews } = editor;
   const router = useRouter();
   const id = useId();
-  const { actions, lines, misfits, picker, intent } = answer;
+  const { lines, picker, intent, plans } = answer;
+  const { actions, misfits } = planAt(answer, plan);
+  // Once any card of the plan is applied, the other plans are set aside until Undo.
+  const picked = Object.keys(applied).length > 0;
   const ai = intent === "ai";
   const live = !ai || (newest && frozen === null);
   const indexes = actions.map((_, i) => i);
@@ -335,6 +353,7 @@ export function AnswerView({
   const previews = useMemo(() => {
     // Free-time ideas are alternatives in one slot, not a plan: stacked ghosts would be noise.
     if (!newest || frozen !== null || intent === "free_time") return NO_PREVIEWS;
+    const { actions } = planAt(answer, plan);
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
@@ -393,7 +412,7 @@ export function AnswerView({
       }
     });
     return { adds: [...shown.values()], leaving };
-  }, [newest, frozen, intent, actions, applied, zone, timeFormat]);
+  }, [newest, frozen, intent, answer, plan, applied, zone, timeFormat]);
   useEffect(() => {
     if (previews.adds.length === 0 && previews.leaving.length === 0) return;
     showPreviews(previews);
@@ -414,6 +433,25 @@ export function AnswerView({
             {line}
           </p>
         ))}
+      {plans.length >= 2 && (
+        <div className="flex flex-wrap gap-2">
+          {plans.map((p, n) => (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={n === plan}
+              disabled={picked && n !== plan}
+              onClick={() => onPlan(n)}
+              className={`${QUIET} disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-muted`}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {plans.length >= 2 && picked && (
+        <p className="m-0 text-sm text-muted-foreground">You picked {plans[plan]!.name}</p>
+      )}
       {!ai && lead && <p className="m-0">{lead}</p>}
       {!ai && facts.length > 0 && (
         <ul className="m-0 grid gap-1 pl-[18px] text-sm text-muted-foreground">

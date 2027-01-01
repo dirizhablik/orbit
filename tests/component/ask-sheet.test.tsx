@@ -1165,6 +1165,87 @@ describe("Ask Orbit sheet", () => {
     );
   });
 
+  describe("plan tabs", () => {
+    const block = (title: string, hour: number) => ({
+      label: `Add ${title}`,
+      kind: "add_event" as const,
+      event: {
+        title,
+        start: at("2026-12-09", hour * 60),
+        end: at("2026-12-09", hour * 60 + 60),
+        lifeAreaId: null,
+      },
+    });
+    const versions = answer({
+      intent: "ai",
+      lines: ["Two ways."],
+      plans: [
+        { name: "Go out", actions: [block("Party", 18)], misfits: [] },
+        { name: "Stay in and rehearse", actions: [block("Rehearse", 19)], misfits: [] },
+      ],
+    });
+    const tab = (name: string) => within(sheet()).getByRole("button", { name });
+    const titles = () => seen.previews.adds.map((a) => a.title);
+
+    it("two plans are two toggle buttons; the second swaps cards and previews", async () => {
+      server.askAction.mockResolvedValue({ ok: true, answer: versions });
+      setup();
+      await openAndAsk("Party or rehearse?");
+      await findCard(/^Add Party/);
+      expect(tab("Go out")).toHaveAttribute("aria-pressed", "true");
+      expect(tab("Stay in and rehearse")).toHaveAttribute("aria-pressed", "false");
+      await waitFor(() => expect(titles()).toEqual(["Party"]));
+      await userEvent.click(tab("Stay in and rehearse"));
+      await findCard(/^Add Rehearse/);
+      expect(within(sheet()).queryByRole("listitem", { name: /^Add Party/ })).toBeNull();
+      await waitFor(() => expect(titles()).toEqual(["Rehearse"]));
+      expect(tab("Stay in and rehearse")).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("applying sets the other plan aside until Undo, then the other plan writes its own steps", async () => {
+      server.askAction.mockResolvedValue({ ok: true, answer: versions });
+      const { actions } = setup();
+      await openAndAsk("Party or rehearse?");
+      await userEvent.click(
+        await within(sheet()).findByRole("button", { name: "Stay in and rehearse" }),
+      );
+      await userEvent.click(
+        await within(sheet()).findByRole("button", { name: "Apply: Add Rehearse" }),
+      );
+      expect(tab("Go out")).toBeDisabled();
+      expect(within(sheet()).getByText("You picked Stay in and rehearse")).toBeVisible();
+      await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(tab("Go out")).toBeEnabled());
+      expect(within(sheet()).queryByText(/^You picked/)).toBeNull();
+      await userEvent.click(tab("Go out"));
+      await userEvent.click(
+        await within(sheet()).findByRole("button", { name: "Apply: Add Party" }),
+      );
+      const last = actions.batch.mock.calls.at(-1)![0] as { steps: { input: { title: string } }[] };
+      expect(last.steps.map((s) => s.input.title)).toEqual(["Party"]);
+    });
+
+    it("an answer without plans shows no plan buttons", async () => {
+      server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
+      setup();
+      await openAndAsk("Can I fit study in?");
+      await findCard(/^Add Study/);
+      expect(within(sheet()).queryByRole("button", { pressed: true })).toBeNull();
+    });
+
+    it("a not-live answer's tabs still switch the text but offer no Apply", async () => {
+      server.askAction.mockResolvedValue({ ok: true, answer: versions });
+      setup();
+      await openAndAsk("Party or rehearse?");
+      await findCard(/^Add Party/);
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
+      await userEvent.click(tab("Stay in and rehearse"));
+      await findCard(/^Add Rehearse/);
+      expect(within(sheet()).queryByRole("button", { name: /Apply/ })).toBeNull();
+    });
+  });
+
   it("the fallback note shows with a rules answer", async () => {
     const note = "Orbit's AI didn't answer, so here's the built-in answer.";
     server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, note } });

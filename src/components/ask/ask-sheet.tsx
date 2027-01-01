@@ -57,6 +57,8 @@ type Entry = {
         answer: AskAnswer;
         now: Instant;
         applied: Applied;
+        /** The selected plan of an answer with versions. */
+        plan: number;
         turnId: string | null;
         frozen: null | "changed" | "closed";
         revision: number;
@@ -163,6 +165,7 @@ export function AskProvider({
             answer: result.answer,
             now: clockNow(),
             applied: {},
+            plan: 0,
             turnId: result.turnId,
             frozen: null,
             revision,
@@ -265,6 +268,20 @@ export function AskProvider({
       all.map((e) =>
         e.id === id && e.version === version && e.state.kind === "answered"
           ? { ...e, state: { ...e.state, applied: next(e.state.applied) } }
+          : e,
+      ),
+    );
+  }
+
+  /** Switching plans is refused while any card is applied. */
+  function setPlan(id: number, version: number, plan: number) {
+    setThread((all) =>
+      all.map((e) =>
+        e.id === id &&
+        e.version === version &&
+        e.state.kind === "answered" &&
+        Object.keys(e.state.applied).length === 0
+          ? { ...e, state: { ...e.state, plan } }
           : e,
       ),
     );
@@ -392,6 +409,8 @@ export function AskProvider({
                         onClose={() => setOpenAndFreeze(false)}
                         applied={entry.state.applied}
                         onApplied={(next) => setApplied(entry.id, entry.version, next)}
+                        plan={entry.state.plan}
+                        onPlan={(n) => setPlan(entry.id, entry.version, n)}
                         newest={entry === thread.at(-1)}
                         frozen={frozenOf(entry.state)}
                       />
