@@ -6,11 +6,22 @@ import { createOpenAICompatibleModel } from "@/infrastructure/ai/openai-compatib
 import { aiConfig } from "@/infrastructure/config/env-schema";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { logger } from "@/infrastructure/logging/server-logger";
-import { ask, askChips, type AskAnswer } from "@/modules/assistant/application";
-import { MAX_TAP_WRITES } from "@/modules/assistant/domain";
+import {
+  ask,
+  askChips,
+  clearChat,
+  loadChat,
+  type AskAnswer,
+} from "@/modules/assistant/application";
+import { MAX_TAP_WRITES, type ChatTurn } from "@/modules/assistant/domain";
 import type { Undo } from "@/modules/events/domain";
 import type { Actor } from "@/modules/shared/application";
-import { canonicalInstant, DomainError, type HabitId } from "@/modules/shared/domain";
+import {
+  canonicalInstant,
+  DomainError,
+  InstantSchema,
+  type HabitId,
+} from "@/modules/shared/domain";
 import type { TaskUndo } from "@/modules/tasks/domain";
 import { createHabitAction, deleteHabitAction } from "./areas/actions";
 import { deps, loadAssistantContext } from "./data";
@@ -35,7 +46,7 @@ const codeOf = (error: unknown) => (error instanceof DomainError ? error.code : 
  */
 export async function askAction(
   input: unknown,
-): Promise<{ ok: true; answer: AskAnswer } | { ok: false }> {
+): Promise<{ ok: true; answer: AskAnswer; turnId: string | null } | { ok: false }> {
   const started = Date.now();
   let actor: Actor | null = null;
   try {
@@ -53,7 +64,7 @@ export async function askAction(
         onError: (code) => logger().warn("assistant.ai_failed", { userId, code }),
       });
     const d = await deps();
-    const { answer, log } = await ask(
+    const { answer, log, turnId } = await ask(
       actor,
       input,
       { ...d, model, context: () => loadAssistantContext(now) },
@@ -71,7 +82,7 @@ export async function askAction(
       snapshotTasks: log.snapshot.tasks,
       ms: Date.now() - started,
     });
-    return { ok: true, answer };
+    return { ok: true, answer, turnId };
   } catch (error) {
     logger().warn("assistant.ask_failed", { userId: actor?.userId, code: codeOf(error) });
     return { ok: false };
@@ -87,6 +98,36 @@ export async function askChipsAction(): Promise<{ ok: true; chips: string[] } | 
     return { ok: true, chips: askChips(await loadAssistantContext(now)) };
   } catch (error) {
     logger().warn("assistant.chips_failed", { userId: actor?.userId, code: codeOf(error) });
+    return { ok: false };
+  }
+}
+
+const ChatPageSchema = z.object({ before: InstantSchema.optional() }).strict();
+
+/** A page of the saved chat, oldest first; `before` asks for the page before that moment. */
+export async function askChatAction(
+  input: unknown,
+): Promise<{ ok: true; turns: ChatTurn[]; more: boolean } | { ok: false }> {
+  let actor: Actor | null = null;
+  try {
+    actor = await getActor();
+    const parsed = ChatPageSchema.safeParse(input);
+    if (!parsed.success) throw new DomainError("validation_failed", "Invalid page");
+    return { ok: true, ...(await loadChat(actor, parsed.data, await deps())) };
+  } catch (error) {
+    logger().warn("assistant.chat_load_failed", { userId: actor?.userId, code: codeOf(error) });
+    return { ok: false };
+  }
+}
+
+export async function clearAskChatAction(): Promise<{ ok: boolean }> {
+  let actor: Actor | null = null;
+  try {
+    actor = await getActor();
+    await clearChat(actor, await deps());
+    return { ok: true };
+  } catch (error) {
+    logger().warn("assistant.chat_clear_failed", { userId: actor?.userId, code: codeOf(error) });
     return { ok: false };
   }
 }

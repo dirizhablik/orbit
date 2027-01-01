@@ -668,7 +668,7 @@ describe("Ask Orbit sheet", () => {
     expect(server.askAction).toHaveBeenLastCalledWith({ question: "And Sunday?" });
   });
 
-  it("a follow-up sends the earlier question and the AI's answer", async () => {
+  it("a follow-up sends only the question: the server reads the history from the chat", async () => {
     server.askAction.mockResolvedValue({ ok: true, answer: aiAnswer });
     setup();
     await openAndAsk("Can I fit study in?");
@@ -677,33 +677,7 @@ describe("Ask Orbit sheet", () => {
     await userEvent.type(input(), "Hm?{Enter}");
     await within(sheet()).findByText("Couldn't answer. Try again.");
     await userEvent.type(input(), "What about Sunday?{Enter}");
-    // The failed ask is left out.
-    expect(server.askAction).toHaveBeenLastCalledWith({
-      question: "What about Sunday?",
-      history: [
-        { who: "you", text: "Can I fit study in?" },
-        { who: "orbit", text: "Move the party later, then study.\nSay <b>hi</b> to Sam." },
-      ],
-    });
-  });
-
-  it("a built-in answer's text never goes back as history: it can name your people", async () => {
-    const recap = answer({
-      intent: "week_recap",
-      lines: ["Your week so far.", "Slipping: Sam: 3 weeks"],
-    });
-    server.askAction.mockResolvedValueOnce({ ok: true, answer: recap });
-    server.askAction.mockResolvedValueOnce({ ok: true, answer: aiAnswer });
-    setup();
-    await openAndAsk("How is my week going?");
-    await within(sheet()).findByText("Your week so far.");
-    await userEvent.type(input(), "And next week?{Enter}");
-    const { history } = server.askAction.mock.lastCall![0];
-    expect(history).toEqual([
-      { who: "you", text: "How is my week going?" },
-      { who: "orbit", text: "(Orbit's built-in answer)" },
-    ]);
-    expect(JSON.stringify(history)).not.toContain("Sam");
+    expect(server.askAction).toHaveBeenLastCalledWith({ question: "What about Sunday?" });
   });
 
   it("a second question doesn't crash where scrollIntoView returns a promise (Chrome)", async () => {
@@ -720,25 +694,6 @@ describe("Ask Orbit sheet", () => {
     await waitFor(() =>
       expect(within(sheet()).getAllByText("Next: Presentation, Sun 9am.")).toHaveLength(2),
     );
-  });
-
-  it("history keeps only the newest 20 messages, each answer clipped to 2000 characters", async () => {
-    const long = "x".repeat(2500);
-    server.askAction.mockResolvedValue({
-      ok: true,
-      answer: answer({ intent: "ai", lines: [long] }),
-    });
-    setup();
-    await userEvent.click(screen.getByRole("button", { name: "Ask Orbit" }));
-    for (let n = 1; n <= 11; n++) {
-      await userEvent.type(input(), `q${n}{Enter}`);
-      await waitFor(() => expect(within(sheet()).queryByRole("status")).toBeNull());
-    }
-    await userEvent.type(input(), "q12{Enter}");
-    const { history } = server.askAction.mock.lastCall![0];
-    expect(history).toHaveLength(20);
-    expect(history[0]).toEqual({ who: "you", text: "q2" });
-    expect(history[19]).toEqual({ who: "orbit", text: "x".repeat(2000) });
   });
 
   it("an answer arriving after New conversation is dropped", async () => {

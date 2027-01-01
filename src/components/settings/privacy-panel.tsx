@@ -38,7 +38,7 @@ function DeleteButton({ confirmed }: { confirmed: boolean }) {
 function aiHint(ai: { providerName: string; noTraining: boolean } | null, on: boolean): string {
   if (!ai) return "AI isn't set up.";
   if (!on) return "Ask Orbit still answers the questions it knows, without AI.";
-  return `When you ask, Orbit sends your question, your conversation so far, and this week and the next two (event and task titles, times and areas, your routine, habits and hours per area) to ${ai.providerName}. Titles go as you wrote them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list are never sent.${ai.noTraining ? " It isn't used to train models." : ""}`;
+  return `When you ask, Orbit sends your question, the last week of your chat with Orbit, and this week and the next two (event and task titles, times and areas, your routine, habits and hours per area) to ${ai.providerName}. Titles go as you wrote them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list are never sent. Your chat with Orbit is saved to your account until you clear it.${ai.noTraining ? " It isn't used to train models." : ""}`;
 }
 
 export function PrivacyPanel({

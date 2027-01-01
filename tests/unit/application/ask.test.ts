@@ -5,10 +5,17 @@ import {
   askChips,
   assistantContext,
   FREE_TIME_CHIP,
+  savedOf,
   type AskDeps,
 } from "@/modules/assistant/application";
-import type { LanguageModel } from "@/modules/assistant/application/ports";
-import { buildSnapshot, type AssistantContext } from "@/modules/assistant/domain";
+import type { AskChatRepository, LanguageModel } from "@/modules/assistant/application/ports";
+import {
+  aiHistory,
+  buildSnapshot,
+  type AssistantContext,
+  type ChatTurn,
+  type SavedAnswer,
+} from "@/modules/assistant/domain";
 import type { SuggestionLogRow } from "@/modules/basics/application";
 import { DEFAULT_ROUTINE } from "@/modules/basics/domain";
 import { createEvent } from "@/modules/events/application/edit-events";
@@ -129,7 +136,38 @@ const context = (over: Partial<AssistantContext> = {}): AssistantContext => ({
   ...over,
 });
 
-function setup(opts: { askOrbitAi?: boolean; reply?: unknown; ctx?: AssistantContext } = {}) {
+const saved = (over: Partial<SavedAnswer> = {}): SavedAnswer => ({
+  ai: true,
+  lines: ["Mostly, after the dentist."],
+  note: null,
+  asks: false,
+  plans: [{ name: null, cards: [], misfits: [] }],
+  ...over,
+});
+const TURN_ID = "11111111-1111-4111-8111-111111111111";
+/** A chat with the given turns (newest first, as the repository lists them); `fail` makes a call throw. */
+function fakeChat(
+  turns: ChatTurn[] = [],
+  fail: Partial<Record<"list" | "add" | "update", true>> = {},
+) {
+  const boom = () => Promise.reject(new Error("db down"));
+  return {
+    list: vi.fn(async () => (fail.list ? boom() : turns)),
+    add: vi.fn<AskChatRepository["add"]>(async () => (fail.add ? boom() : TURN_ID)),
+    update: vi.fn(async () => (fail.update ? boom() : true)),
+    clear: vi.fn(async () => undefined),
+    listAll: vi.fn(async () => turns),
+  } satisfies AskChatRepository;
+}
+
+function setup(
+  opts: {
+    askOrbitAi?: boolean;
+    reply?: unknown;
+    ctx?: AssistantContext;
+    chat?: AskChatRepository;
+  } = {},
+) {
   const base = makeIntegrationDeps();
   const logged: SuggestionLogRow[] = [];
   const basics = new FakeBasicsRepository();
@@ -150,6 +188,7 @@ function setup(opts: { askOrbitAi?: boolean; reply?: unknown; ctx?: AssistantCon
     ),
     basics,
     model: { converse },
+    chat: opts.chat ?? fakeChat(),
     context: async () => opts.ctx ?? context(),
   };
   return { deps, base, logged, converse };
@@ -206,46 +245,132 @@ describe("ask: the AI first, behind the switch, then the rules", () => {
     ]);
   });
 
-  it("the model gets the question, the history and the snapshot, and nothing else", async () => {
+  it("the model gets the question, the chat's history and the snapshot, and nothing else", async () => {
     const ctx = context({ windowDays: [dayOf("2026-12-10", [DENTIST])] });
-    const { deps, converse } = setup({ askOrbitAi: true, reply: reply(), ctx });
-    const history = [
-      { who: "you" as const, text: "Am I free tomorrow?" },
-      { who: "orbit" as const, text: "Mostly, after the dentist." },
+    const turns: ChatTurn[] = [
+      {
+        id: TURN_ID,
+        question: "Am I free tomorrow?",
+        answer: saved(),
+        createdAt: "2026-12-09T15:00:00Z" as Instant,
+      },
     ];
-    const { log } = await ask(actor, { question: "Then plan it", history }, deps, NOW);
+    const chat = fakeChat(turns);
+    const { deps, converse } = setup({ askOrbitAi: true, reply: reply(), ctx, chat });
+    const { log } = await ask(actor, { question: "Then plan it" }, deps, NOW);
+    expect(chat.list).toHaveBeenCalledWith(USER_ID, {
+      limit: 10,
+      since: "2026-12-02T19:05:00Z",
+    });
     const sent = converse.mock.calls[0]![0];
     expect(Object.keys(sent).sort()).toEqual(["history", "question", "snapshot"]);
     expect(sent.question).toBe("Then plan it");
-    expect(sent.history).toEqual(history);
+    expect(sent.history).toEqual(aiHistory(turns, NOW));
+    expect(sent.history).toHaveLength(2);
     expect(sent.snapshot).toEqual(buildSnapshot(ctx).snapshot);
     expect(log.snapshot).toEqual({ events: 1, tasks: 0 });
-    // Without history, an empty one.
-    await ask(actor, { question: "Hi" }, deps, NOW);
-    expect(converse.mock.calls[1]![0].history).toEqual([]);
   });
 
-  it("history over 20 messages or a 501-character question is refused", async () => {
+  it("history in the input, a 501-character question, and turnId without picker are refused", async () => {
     const { deps, converse } = setup({ askOrbitAi: true, reply: reply() });
-    const turn = (i: number) => ({ who: i % 2 ? "orbit" : "you", text: `m${i}` });
-    const ok = Array.from({ length: 20 }, (_, i) => turn(i));
-    await expect(ask(actor, { question: "q", history: ok }, deps, NOW)).resolves.toBeDefined();
     for (const input of [
-      { question: "q", history: [...ok, turn(20)] },
+      { question: "q", history: [{ who: "you", text: "hi" }] },
       { question: "x".repeat(501) },
-      { question: "q", history: [{ who: "you", text: "x".repeat(501) }] },
-      { question: "q", history: [{ who: "orbit", text: "x".repeat(2001) }] },
-      { question: "q", history: [{ who: "orbit", text: "  " }] },
-      { question: "q", history: [{ who: "them", text: "hi" }] },
+      { question: "q", turnId: TURN_ID },
+      { question: "q", picker: { slotStart: null, mood: "any" }, turnId: "nope" },
     ]) {
       await expect(ask(actor, input, deps, NOW)).rejects.toMatchObject({
         code: "validation_failed",
       });
     }
-    // A 2000-character Orbit message is fine.
-    const long = [{ who: "orbit", text: "x".repeat(2000) }];
-    await expect(ask(actor, { question: "q", history: long }, deps, NOW)).resolves.toBeDefined();
-    expect(converse).toHaveBeenCalledTimes(2);
+    expect(converse).not.toHaveBeenCalled();
+  });
+
+  it("a chat that can't be read still answers, with no history, and warns with the code only", async () => {
+    const { deps, base, converse } = setup({
+      askOrbitAi: true,
+      reply: reply(),
+      chat: fakeChat([], { list: true }),
+    });
+    const { answer } = await ask(actor, { question: "Hi" }, deps, NOW);
+    expect(answer.intent).toBe("ai");
+    expect(converse.mock.calls[0]![0].history).toEqual([]);
+    expect(base.warn).toHaveBeenCalledWith("assistant.chat_read_failed", { code: "unexpected" });
+  });
+
+  it("saves the answer with createdAt now and returns its id", async () => {
+    const chat = fakeChat();
+    const { deps } = setup({ askOrbitAi: true, reply: reply(), chat });
+    const { answer, turnId } = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(turnId).toBe(TURN_ID);
+    expect(chat.add).toHaveBeenCalledWith(USER_ID, {
+      question: "Plan my day",
+      answer: savedOf(answer),
+      createdAt: NOW,
+    });
+    expect(savedOf(answer).ai).toBe(true);
+  });
+
+  it("a built-in answer is saved too, with ai false", async () => {
+    const chat = fakeChat();
+    const { deps } = setup({ chat });
+    const { turnId } = await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(turnId).toBe(TURN_ID);
+    expect(chat.add.mock.calls[0]![1].answer.ai).toBe(false);
+  });
+
+  it("a save that fails still answers, with turnId null, and warns with the code only", async () => {
+    const { deps, base } = setup({
+      askOrbitAi: true,
+      reply: reply(),
+      chat: fakeChat([], { add: true }),
+    });
+    const { answer, turnId } = await ask(actor, { question: "Hi" }, deps, NOW);
+    expect(answer.intent).toBe("ai");
+    expect(turnId).toBeNull();
+    expect(base.warn).toHaveBeenCalledWith("assistant.chat_save_failed", { code: "unexpected" });
+  });
+
+  it("a picker with turnId updates that turn and never adds", async () => {
+    const chat = fakeChat();
+    const { deps } = setup({ chat });
+    const input = {
+      question: "Free time",
+      picker: { slotStart: null, mood: "any" },
+      turnId: TURN_ID,
+    };
+    const { turnId } = await ask(actor, input, deps, NOW);
+    expect(turnId).toBe(TURN_ID);
+    expect(chat.update).toHaveBeenCalledWith(
+      USER_ID,
+      TURN_ID,
+      expect.objectContaining({ ai: false }),
+    );
+    expect(chat.add).not.toHaveBeenCalled();
+    chat.update.mockResolvedValueOnce(false);
+    expect((await ask(actor, input, deps, NOW)).turnId).toBeNull();
+  });
+
+  it("with the AI off, the chat is never read", async () => {
+    const chat = fakeChat();
+    const { deps } = setup({ askOrbitAi: false, chat });
+    await ask(actor, { question: "Plan my day" }, deps, NOW);
+    expect(chat.list).not.toHaveBeenCalled();
+  });
+
+  it("a card label of 400 characters is saved cut to 300", () => {
+    const base = {
+      lines: ["x"],
+      misfits: [],
+      picker: null,
+      intent: "ai" as const,
+      note: null,
+      asks: false,
+      plans: [],
+    };
+    const long = { kind: "open", href: "/me", label: "y".repeat(400) } as never;
+    const out = savedOf({ ...base, actions: [long] });
+    expect(out.plans[0]!.cards[0]!.label).toHaveLength(300);
   });
 
   it("a failed call gives the rules' answer with the fallback note and still counts", async () => {

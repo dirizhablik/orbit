@@ -20,7 +20,6 @@ import { canonicalInstant, type Instant, type TimeZoneId } from "@/modules/share
 import { AnswerView, Chips } from "./answer-view";
 
 type Picker = { slotStart: Instant | null; mood: Mood };
-type Message = { who: "you" | "orbit"; text: string };
 type Applied = Record<number, string>;
 /** One question and its answer; `now` is when the answer came, for its day words ("Today"). */
 type Entry = {
@@ -37,36 +36,6 @@ type Entry = {
 
 /** The clock when an answer arrives (read in handlers, never while rendering). */
 const clockNow = () => canonicalInstant(Date.now());
-
-/** The server's limits: 20 messages, Orbit's each at most 2000 characters. */
-const HISTORY_MAX = 20;
-const ORBIT_TEXT_MAX = 2000;
-/** Stands in for a built-in answer, whose text can name People and when they were last seen. */
-const BUILT_IN_TURN = "(Orbit's built-in answer)";
-
-/**
- * The answered turns, newest 20 messages; failed asks and empty answers are left out. Only the AI's
- * own answers go back as text: they were made from what it was sent.
- */
-function historyOf(thread: readonly Entry[]): Message[] {
-  return thread
-    .flatMap((e): Message[] =>
-      e.state.kind === "answered"
-        ? [
-            { who: "you", text: e.question },
-            {
-              who: "orbit",
-              text:
-                e.state.answer.intent === "ai"
-                  ? e.state.answer.lines.join("\n").slice(0, ORBIT_TEXT_MAX)
-                  : BUILT_IN_TURN,
-            },
-          ]
-        : [],
-    )
-    .filter((m) => m.text.trim() !== "")
-    .slice(-HISTORY_MAX);
-}
 
 const AskContext = createContext<{ open(question?: string): void } | null>(null);
 
@@ -128,18 +97,8 @@ export function AskProvider({
     );
   }
 
-  async function send(
-    id: number,
-    version: number,
-    question: string,
-    picker?: Picker,
-    history: Message[] = [],
-  ) {
-    const input = picker
-      ? { question, picker }
-      : history.length > 0
-        ? { question, history }
-        : { question };
+  async function send(id: number, version: number, question: string, picker?: Picker) {
+    const input = picker ? { question, picker } : { question };
     const result = await askAction(input).catch(() => ({ ok: false as const }));
     update(
       id,
@@ -155,7 +114,7 @@ export function AskProvider({
     if (asking) return;
     const id = ++ids.current;
     setThread((all) => [...all, { id, question, state: { kind: "asking" }, version: 0 }]);
-    void send(id, 0, question, picker, historyOf(thread));
+    void send(id, 0, question, picker);
   }
 
   /** A chip: the free-time one opens the rule-based picker, the others ask like a typed question. */

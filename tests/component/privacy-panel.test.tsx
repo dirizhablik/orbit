@@ -11,7 +11,7 @@ vi.mock("@/app/(app)/settings/actions", () => ({
 import { PrivacyPanel } from "@/components/settings/privacy-panel";
 
 const ON =
-  'When you ask, Orbit sends your question, your conversation so far, and this week and the next two (event and task titles, times and areas, your routine, habits and hours per area) to Google Gemini. Titles go as you wrote them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list are never sent.';
+  'When you ask, Orbit sends your question, the last week of your chat with Orbit, and this week and the next two (event and task titles, times and areas, your routine, habits and hours per area) to Google Gemini. Titles go as you wrote them, so a name in a title like "Dinner with Sam" goes too. Notes, places, attendees and your People list are never sent. Your chat with Orbit is saved to your account until you clear it.';
 const OFF = "Ask Orbit still answers the questions it knows, without AI.";
 const gemini = { providerName: "Google Gemini", noTraining: false };
 
