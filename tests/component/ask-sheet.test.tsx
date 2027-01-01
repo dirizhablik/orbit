@@ -1335,6 +1335,107 @@ describe("Ask Orbit sheet", () => {
     });
   });
 
+  describe("on a phone the sheet collapses to a bar", () => {
+    const phone = (matches: boolean) => {
+      window.matchMedia = ((query: string) => ({
+        matches: matches && query === "(max-width: 760px)",
+      })) as never;
+      onTestFinished(() => {
+        // @ts-expect-error jsdom has none
+        delete window.matchMedia;
+      });
+    };
+    const block = (title: string, hour: number) => ({
+      label: `Add ${title}`,
+      kind: "add_event" as const,
+      event: {
+        title,
+        start: at("2026-12-09", hour * 60),
+        end: at("2026-12-09", hour * 60 + 60),
+        lifeAreaId: null,
+      },
+    });
+    const two = answer({
+      intent: "ai",
+      lines: ["Two."],
+      actions: [block("Study", 18), block("Read", 20)],
+    });
+    const plans = answer({
+      intent: "ai",
+      lines: ["Two ways."],
+      plans: [
+        { name: "Go out", actions: [block("Party", 18)], misfits: [] },
+        { name: "Stay in", actions: [block("Rehearse", 19)], misfits: [] },
+      ],
+    });
+    const bar = () => screen.getByRole("region", { name: "Answer" });
+
+    it("two cards fold into a bar: Apply all is one batch, then All applied; the text expands", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({ ok: true, answer: two });
+      const { actions } = setup();
+      await openAndAsk("Plan?");
+      expect(await within(bar()).findByText("2 changes")).toBeVisible();
+      expect(input()).not.toBeVisible();
+      await waitFor(() => expect(seen.previews.adds).toHaveLength(2));
+      await userEvent.click(within(bar()).getByRole("button", { name: "Apply all" }));
+      expect(await within(bar()).findByText("All applied")).toBeVisible();
+      expect(actions.batch).toHaveBeenCalledTimes(1);
+      await userEvent.click(within(bar()).getByText("All applied"));
+      expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+      expect(input()).toBeVisible();
+    });
+
+    it("Next plan switches the plan and reads its name", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({ ok: true, answer: plans });
+      setup();
+      await openAndAsk("Party or stay in?");
+      expect(await within(bar()).findByText("Go out")).toBeVisible();
+      expect(within(bar()).getByText("1 change")).toBeVisible();
+      await waitFor(() => expect(seen.previews.adds.map((a) => a.title)).toEqual(["Party"]));
+      await userEvent.click(within(bar()).getByRole("button", { name: "Next plan" }));
+      expect(await within(bar()).findByText("Stay in")).toBeVisible();
+      await waitFor(() => expect(seen.previews.adds.map((a) => a.title)).toEqual(["Rehearse"]));
+      await userEvent.click(within(bar()).getByRole("button", { name: "Apply all" }));
+      await within(bar()).findByText("All applied");
+      expect(within(bar()).getByRole("button", { name: "Next plan" })).toBeDisabled();
+    });
+
+    it("asking again expands it", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({ ok: true, answer: two });
+      setup();
+      await openAndAsk("Plan?");
+      await within(bar()).findByText("2 changes");
+      server.askAction.mockReturnValue(new Promise(() => {}));
+      await userEvent.click(screen.getByRole("textbox", { name: "Add something or ask Orbit" }));
+      await userEvent.keyboard("Coffee?{Enter}");
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Answer" })).toBeNull());
+    });
+
+    it("an answer with no cards keeps the sheet open", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({
+        ok: true,
+        answer: answer({ intent: "ai", lines: ["Nothing to change."] }),
+      });
+      setup();
+      await openAndAsk("Plan?");
+      await within(sheet()).findByText("Nothing to change.");
+      expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+    });
+
+    it("on a laptop nothing collapses", async () => {
+      phone(false);
+      server.askAction.mockResolvedValue({ ok: true, answer: two });
+      setup();
+      await openAndAsk("Plan?");
+      await findCard(/^Add Study/);
+      expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+    });
+  });
+
   it("the fallback note shows with a rules answer", async () => {
     const note = "Orbit's AI didn't answer, so here's the built-in answer.";
     server.askAction.mockResolvedValue({ ok: true, answer: { ...shouldI, note } });

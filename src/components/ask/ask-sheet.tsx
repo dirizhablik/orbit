@@ -8,9 +8,10 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
-import { MessageSquare, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
@@ -35,7 +36,7 @@ import {
   type Instant,
   type TimeZoneId,
 } from "@/modules/shared/domain";
-import { AnswerView, Chips } from "./answer-view";
+import { AnswerView, changesLeft, Chips } from "./answer-view";
 import { dayDivider } from "./day-divider";
 import { firstChangeDate, planHref } from "./plan-nav";
 import { SavedAnswerView } from "./saved-answer";
@@ -98,6 +99,8 @@ function scrollToPreview(): () => void {
   return stop;
 }
 
+const isPhone = () => window.matchMedia?.("(max-width: 760px)").matches ?? false;
+
 /** The clock when an answer arrives (read in handlers, never while rendering). */
 const clockNow = () => canonicalInstant(Date.now());
 
@@ -125,6 +128,55 @@ export function AskButton() {
     </button>
   );
 }
+
+/** The bar's `‹ name ›`: the other plans are set aside once a card is applied. */
+function PlanSwitcher({
+  names,
+  plan,
+  locked,
+  onPlan,
+}: {
+  names: string[];
+  plan: number;
+  locked: boolean;
+  onPlan(n: number): void;
+}) {
+  const step = (by: number) => (e: MouseEvent) => {
+    e.stopPropagation();
+    onPlan((plan + by + names.length) % names.length);
+  };
+  const arrow =
+    "grid size-8 place-items-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  return (
+    <span className="flex items-center gap-1">
+      <button
+        type="button"
+        aria-label="Previous plan"
+        disabled={locked}
+        onClick={step(-1)}
+        className={arrow}
+      >
+        <ChevronLeft aria-hidden="true" className="size-4" />
+      </button>
+      <span className="text-sm font-medium">{names[plan]}</span>
+      <button
+        type="button"
+        aria-label="Next plan"
+        disabled={locked}
+        onClick={step(1)}
+        className={arrow}
+      >
+        <ChevronRight aria-hidden="true" className="size-4" />
+      </button>
+    </span>
+  );
+}
+
+const BarCount = ({ left }: { left: number }) => (
+  <span className="text-sm text-muted-foreground">
+    {left === 0 ? "All applied" : `${left} ${left === 1 ? "change" : "changes"}`}
+  </span>
+);
 
 /**
  * Ask Orbit: a side sheet (a bottom sheet on a phone) with the saved chat and this visit's
@@ -164,6 +216,9 @@ export function AskProvider({
   /** Whether the saved chat has turns before the oldest loaded. */
   const [more, setMore] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /** On a phone, a live answer with cards folds the sheet into a bar so the day shows. */
+  const [collapsed, setCollapsed] = useState(false);
+  const controls = useRef<{ applyAll(): void } | null>(null);
   /** The clock for the day dividers, read when the sheet opens and at each ask. */
   const [now, setNow] = useState<Instant | null>(null);
   const [chips, setChips] = useState<string[] | null>(null);
@@ -197,7 +252,7 @@ export function AskProvider({
     const date = firstChangeDate(planAt(answer, plan).actions, applied, zone);
     if (!date) return;
     const today = LocalDateSchema.parse(localDateAt(Date.parse(now), zone));
-    const phone = window.matchMedia?.("(max-width: 760px)").matches ?? false;
+    const phone = isPhone();
     const href = planHref(
       where.current,
       date,
@@ -234,7 +289,11 @@ export function AskProvider({
       revision === revisionNow.current &&
       openNow.current &&
       threadNow.current.some((e) => e.id === id && e.version === version);
-    if (result.ok && live) showPlan(result.answer, 0, {}, now);
+    if (result.ok && live) {
+      showPlan(result.answer, 0, {}, now);
+      if (result.answer.intent === "ai" && planAt(result.answer, 0).actions.length > 0 && isPhone())
+        setCollapsed(true);
+    }
     update(
       id,
       version,
@@ -256,6 +315,7 @@ export function AskProvider({
   /** One ask at a time, whichever way it comes (typed, a chip, the add bar): a second is ignored. */
   function ask(question: string, picker?: Picker) {
     if (asking) return;
+    setCollapsed(false);
     const id = ++ids.current;
     const at = clockNow();
     setNow(at);
@@ -332,6 +392,7 @@ export function AskProvider({
   function setOpenAndFreeze(next: boolean) {
     setOpen(next);
     if (next) return;
+    setCollapsed(false);
     setThread((all) =>
       all.map((e) =>
         e.state.kind === "answered" && !e.state.frozen
@@ -376,6 +437,7 @@ export function AskProvider({
   /** The picker's slot or mood: the same entry, answered again. */
   function reask(entry: Entry, picker: Picker) {
     if (asking) return;
+    setCollapsed(false);
     const version = entry.version + 1;
     const turnId = entry.state.kind === "answered" ? entry.state.turnId : null;
     setThread((all) => all.map((e) => (e.id === entry.id ? { ...e, version } : e)));
@@ -406,6 +468,12 @@ export function AskProvider({
     ask(question);
   }
 
+  // The bar speaks for the newest answer while it is live; a frozen one drops it.
+  const last = thread.at(-1);
+  const barred =
+    collapsed && last?.state.kind === "answered" && !frozenOf(last.state) ? last : null;
+  const barState = barred?.state.kind === "answered" ? barred.state : null;
+
   const capShownBy = thread.find(
     (e) => e.state.kind === "answered" && e.state.answer.note === CAP_NOTE,
   )?.id;
@@ -427,7 +495,10 @@ export function AskProvider({
           onInteractOutside={(e) => e.preventDefault()}
           className="fixed inset-y-0 right-0 z-30 grid w-[min(440px,100%)] grid-rows-[auto_minmax(0,1fr)_auto] border-l bg-card shadow-[-16px_0_40px_rgba(26,29,36,.08)] outline-none max-[760px]:top-auto max-[760px]:max-h-[85dvh] max-[760px]:w-full max-[760px]:rounded-t-xl max-[760px]:border-t max-[760px]:border-l-0"
         >
-          <div className="flex h-14 items-center justify-between border-b pr-3 pl-5">
+          <div
+            hidden={!!barred}
+            className="flex h-14 items-center justify-between border-b pr-3 pl-5"
+          >
             <DialogPrimitive.Title className="mr-auto font-semibold">
               Ask Orbit
             </DialogPrimitive.Title>
@@ -447,7 +518,7 @@ export function AskProvider({
               <X aria-hidden="true" className="size-4" />
             </DialogPrimitive.Close>
           </div>
-          <div className="flex flex-col gap-4 overflow-y-auto px-5 py-[18px]">
+          <div hidden={!!barred} className="flex flex-col gap-4 overflow-y-auto px-5 py-[18px]">
             {more && (
               <button
                 type="button"
@@ -502,6 +573,7 @@ export function AskProvider({
                         onPlan={(n) => setPlan(entry.id, entry.version, n)}
                         newest={entry === thread.at(-1)}
                         frozen={frozenOf(entry.state)}
+                        controls={entry === barred ? controls : undefined}
                       />
                     </div>
                   )}
@@ -510,7 +582,7 @@ export function AskProvider({
             })}
             <div ref={end} />
           </div>
-          <div className="grid gap-3 border-t px-5 pt-3 pb-5">
+          <div hidden={!!barred} className="grid gap-3 border-t px-5 pt-3 pb-5">
             {thread.length === 0 && chips && <Chips chips={chips} onAsk={askChip} />}
             <form
               onSubmit={onSubmit}
@@ -534,6 +606,36 @@ export function AskProvider({
               </button>
             </form>
           </div>
+          {barred && barState && (
+            <div
+              role="region"
+              aria-label="Answer"
+              onClick={() => setCollapsed(false)}
+              className="flex h-14 items-center gap-2 border-t bg-card px-4"
+            >
+              {barState.answer.plans.length >= 2 && (
+                <PlanSwitcher
+                  names={barState.answer.plans.map((p) => p.name)}
+                  plan={barState.plan}
+                  locked={Object.keys(barState.applied).length > 0}
+                  onPlan={(n) => setPlan(barred.id, barred.version, n)}
+                />
+              )}
+              <BarCount left={changesLeft(barState.answer, barState.plan, barState.applied)} />
+              {changesLeft(barState.answer, barState.plan, barState.applied) > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    controls.current?.applyAll();
+                  }}
+                  className="ml-auto rounded-md bg-primary px-3.5 py-[7px] text-sm font-medium text-primary-foreground outline-none hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Apply all
+                </button>
+              )}
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Root>
       <Dialog open={confirming} onOpenChange={setConfirming}>

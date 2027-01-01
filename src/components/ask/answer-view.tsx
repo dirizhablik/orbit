@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo } from "react";
+import { useEffect, useId, useMemo, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import type { BatchStep } from "@/app/(app)/ask-action";
 import { formatClock, formatDuration, type TimeFormat } from "@/components/calendar/format";
@@ -224,6 +224,7 @@ export function AnswerView({
   onPlan,
   newest = false,
   frozen = null,
+  controls: controlsRef,
 }: {
   answer: AskAnswer;
   now: Instant;
@@ -249,6 +250,8 @@ export function AnswerView({
    * closed. A frozen AI answer's cards are text only, and no answer shows ghosts once frozen.
    */
   frozen?: null | "changed" | "closed";
+  /** The live answer fills it, so the phone bar's "Apply all" runs this answer's own batch. */
+  controls?: RefObject<{ applyAll(): void } | null>;
 }) {
   const editor = useEditor();
   const { showPreviews } = editor;
@@ -421,6 +424,14 @@ export function AnswerView({
 
   const [lead, ...facts] = lines;
   const cardsLeft = ai ? rows.filter(unapplied) : [];
+  useEffect(() => {
+    if (!controlsRef) return;
+    const mine = { applyAll: () => applyAll(cardsLeft) };
+    controlsRef.current = mine;
+    return () => {
+      if (controlsRef.current === mine) controlsRef.current = null;
+    };
+  });
   const sharedShown = shared.filter((i) => {
     const action = unbooked(actions[i]!);
     return action.kind !== "schedule_tasks" || action.tasks.length > 0;
