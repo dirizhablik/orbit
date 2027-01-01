@@ -255,6 +255,30 @@ describe("WeekView", () => {
     expect(screen.queryByText(/are open\./)).toBeNull();
   });
 
+  it("Month opens today's month from a week that spans two months", () => {
+    const start = "2026-12-28" as LocalDate;
+    render(
+      <EditorProvider actions={{} as EditorActions}>
+        <WeekView
+          start={start}
+          today={"2027-01-01" as LocalDate}
+          now={Date.now()}
+          days={emptyDays(start, 7)}
+          tasks={{ needsTime: [], asOf: 0 }}
+          areas={[]}
+          asOf={0}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Month" })).toHaveAttribute(
+      "href",
+      "/week?view=month&month=2027-01",
+    );
+  });
+
   it("a day name links to Today for that date", () => {
     renderWeek(TODAY);
     expect(screen.getByRole("link", { name: "Tue 8" })).toHaveAttribute(
