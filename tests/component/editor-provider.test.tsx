@@ -109,6 +109,7 @@ const PROPOSAL = {
   title: "Gym",
   lifeAreaId: null,
   overlaps: false,
+  movedFrom: null,
 };
 
 const T1 = { start: "2026-12-08T20:00:00Z" as Instant, end: "2026-12-08T21:00:00Z" as Instant };

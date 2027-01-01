@@ -9,13 +9,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { countsTowardDay, layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import type { Basic } from "@/modules/basics/domain";
 import { InstantSchema, type LifeAreaId, type TimeZoneId } from "@/modules/shared/domain";
 import { BasicBlocks } from "./basic-blocks";
 import { itemColor } from "./color";
-import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
+import { AddGhost, createDragStore, DragGhost, layoutWithGhosts, useGhosts } from "./drag-ghost";
 import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
@@ -60,7 +60,7 @@ export function DayTimeline({
 }) {
   // The whole day is drawn, so any hour can be clicked; it opens scrolled to openAt or now.
   const start = 0;
-  const blocks = layoutDay(day, zone);
+  const { blocks, ghosts } = layoutWithGhosts(day, zone, useGhosts());
   const empty = day.allDay.length + day.timed.length + day.due.length === 0;
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
   const firstBlock = blocks[0]?.startMinute;
@@ -191,7 +191,7 @@ export function DayTimeline({
           pxPerMinute={PX_PER_MINUTE}
         />
         <AddGhost
-          date={day.date}
+          ghosts={ghosts}
           timelineStart={start}
           pxPerMinute={PX_PER_MINUTE}
           timeFormat={timeFormat}

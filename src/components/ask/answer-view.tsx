@@ -4,7 +4,12 @@ import { useEffect, useId, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { BatchStep } from "@/app/(app)/ask-action";
 import { formatClock, formatDuration, type TimeFormat } from "@/components/calendar/format";
-import { useEditor, type AddProposal } from "@/components/editor/editor-provider";
+import {
+  NO_PREVIEWS,
+  useEditor,
+  type AddProposal,
+  type Previews,
+} from "@/components/editor/editor-provider";
 import { itemQueueKey } from "@/components/editor/pending";
 import { whenText } from "@/components/tasks/format";
 import type { AskAnswer } from "@/modules/assistant/application";
@@ -140,6 +145,9 @@ const bookingsOf = (action: AssistantAction): TaskBooking[] =>
   action.kind === "schedule_task" ? [action] : action.kind === "schedule_tasks" ? action.tasks : [];
 
 /** What a tap did, as its result line and its toast. */
+const weekdayShort = (date: LocalDate) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(Date.parse(date));
+
 function resultOf(action: Tap, now: Instant, zone: TimeZoneId, timeFormat: TimeFormat): string {
   const when = (at: Instant) => whenText(at, now, zone, timeFormat);
   switch (action.kind) {
@@ -320,7 +328,7 @@ export function AnswerView({
 
   const previews = useMemo(() => {
     // Free-time ideas are alternatives in one slot, not a plan: stacked ghosts would be noise.
-    if (!newest || intent === "free_time") return [];
+    if (!newest || intent === "free_time") return NO_PREVIEWS;
     const booked = new Set(
       actions
         .flatMap((a, i) => (applied[i] === undefined ? [] : bookingsOf(a)))
@@ -331,15 +339,36 @@ export function AnswerView({
     const sharedTaken = actions.some((_, j) => inShared(j) && applied[j] !== undefined);
     // A task is booked by "Add all" and by its own row: one ghost, keyed by the task.
     const shown = new Map<string, AddProposal>();
+    const leaving: Previews["leaving"][number][] = [];
+    const dateOf = (at: string) => localDateAt(Date.parse(at), zone) as LocalDate;
+    // "3pm" on the same day, else "Fri 3pm": where a moved event is now.
+    const movedFrom = (was: string, to: string) => {
+      const day = dateOf(was);
+      const clock = formatClock(was, zone, timeFormat);
+      return day === dateOf(to) ? clock : `${weekdayShort(day)} ${clock}`;
+    };
     actions.forEach((a, i) => {
       if (applied[i] !== undefined || (sharedTaken && inShared(i))) return;
+      if (a.kind === "cancel_event" && a.was) {
+        leaving.push({ key: a.itemKey, date: dateOf(a.was.start) });
+        return;
+      }
+      if (a.kind === "edit_event") leaving.push({ key: a.itemKey, date: dateOf(a.was.start) });
       const blocks: (NewEvent & { key: string })[] =
         a.kind === "add_event"
           ? [{ ...a.event, key: `${i}` }]
           : a.kind === "add_events"
             ? a.events.map((e, n) => ({ ...e, key: `${i}:${n}` }))
             : a.kind === "edit_event"
-              ? [{ title: a.label, start: a.start, end: a.end, lifeAreaId: null, key: `${i}` }]
+              ? [
+                  {
+                    title: a.title,
+                    start: a.start,
+                    end: a.end,
+                    lifeAreaId: a.lifeAreaId,
+                    key: `${i}`,
+                  },
+                ]
               : bookingsOf(a)
                   .filter((t) => !booked.has(t.taskId))
                   .map((t) => ({ ...t, key: `task:${t.taskId}` }));
@@ -353,15 +382,16 @@ export function AnswerView({
           title: b.title,
           lifeAreaId: b.lifeAreaId,
           overlaps: false,
+          movedFrom: a.kind === "edit_event" ? movedFrom(a.was.start, a.start) : null,
         });
       }
     });
-    return [...shown.values()];
-  }, [newest, intent, actions, applied, zone]);
+    return { adds: [...shown.values()], leaving };
+  }, [newest, intent, actions, applied, zone, timeFormat]);
   useEffect(() => {
-    if (previews.length === 0) return;
+    if (previews.adds.length === 0 && previews.leaving.length === 0) return;
     showPreviews(previews);
-    return () => showPreviews([]);
+    return () => showPreviews(NO_PREVIEWS);
   }, [previews, showPreviews]);
 
   const [lead, ...facts] = lines;

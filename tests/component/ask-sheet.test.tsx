@@ -1,5 +1,6 @@
 process.env.TZ = "Asia/Tokyo"; // the laptop's zone differs from the profile's
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -20,8 +21,13 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { AskButton, AskProvider } from "@/components/ask/ask-sheet";
-import { AddGhost } from "@/components/calendar/drag-ghost";
-import { EditorProvider, useEditor, type EditorActions } from "@/components/editor/editor-provider";
+import { AddGhost, layoutWithGhosts, useGhosts } from "@/components/calendar/drag-ghost";
+import {
+  EditorProvider,
+  useEditor,
+  type EditorActions,
+  type Previews,
+} from "@/components/editor/editor-provider";
 import { AddBar } from "@/components/layout/add-bar";
 
 const NY = "America/New_York" as TimeZoneId;
@@ -211,6 +217,29 @@ const PARTY_ITEM = {
   task: null,
 } as CalendarItem;
 
+/** What the calendar would draw on Wed Dec 9, and the editor's previews as they stand. */
+const seen: { previews: Previews } = { previews: { adds: [], leaving: [] } };
+function TodayGhosts() {
+  const { previews } = useEditor();
+  useEffect(() => {
+    seen.previews = previews;
+  }, [previews]);
+  const { ghosts } = layoutWithGhosts(
+    { date: "2026-12-09" as LocalDate, allDay: [], timed: [], due: [] },
+    NY,
+    useGhosts(),
+  );
+  return (
+    <AddGhost
+      ghosts={ghosts}
+      timelineStart={0}
+      pxPerMinute={1}
+      timeFormat="12h"
+      areaColors={new Map()}
+    />
+  );
+}
+
 /** A calendar drag of the party, made outside the sheet. */
 function MoveParty() {
   const editor = useEditor();
@@ -242,13 +271,7 @@ function setup() {
         <AddBar zone={NY} areas={[]} timeFormat="12h" />
         <MoveParty />
         <div data-testid="today">
-          <AddGhost
-            date={"2026-12-09" as LocalDate}
-            timelineStart={0}
-            pxPerMinute={1}
-            timeFormat="12h"
-            areaColors={new Map()}
-          />
+          <TodayGhosts />
         </div>
       </AskProvider>
     </EditorProvider>,
@@ -528,7 +551,7 @@ describe("Ask Orbit sheet", () => {
     });
     setup();
     await openAndAsk("Can I go to the party tonight?");
-    await waitFor(() => expect(ghosts()).toEqual(["Go from 8pm to 9pm8pm to 9pm"]));
+    await waitFor(() => expect(ghosts()).toEqual(["Jordan's party8pm to 9pmmoved from Sat 9pm"]));
     await userEvent.click(within(sheet()).getByRole("button", { name: "Skip it" }));
     expect(ghosts()).toEqual([]);
   });
@@ -885,13 +908,86 @@ describe("Ask Orbit sheet", () => {
     setup();
     await openAndAsk("Can I fit study in?");
     await waitFor(() =>
-      expect(ghosts()).toEqual([
-        "Study6pm to 7pm",
-        "Move Jordan's party to Today 8pm–9pm8pm to 9pm",
-      ]),
+      expect(ghosts()).toEqual(["Study6pm to 7pm", "Jordan's party8pm to 9pmmoved from 7pm"]),
     );
     await userEvent.click(within(card(/^Move/)).getByRole("button", { name: /^Apply: / }));
     expect(ghosts()).toEqual(["Study6pm to 7pm"]);
+    expect(seen.previews.leaving).toEqual([]);
+  });
+
+  it("previews carry the event's title, area and old place; what moves or is skipped leaves", async () => {
+    const GYM_KEY = "event:gym";
+    const gym = {
+      target: { kind: "event", id: PARTY },
+      itemKey: GYM_KEY,
+      title: "Gym",
+      lifeAreaId: GYM,
+    } as const;
+    const friday = { start: at("2026-12-11", 15 * 60), end: at("2026-12-11", 16 * 60) };
+    const move = (label: string, to: typeof friday) => ({
+      label,
+      kind: "edit_event" as const,
+      ...gym,
+      ...to,
+      was: friday,
+    });
+    const reply = (actions: AskAnswer["actions"]) =>
+      server.askAction.mockResolvedValue({
+        ok: true,
+        answer: answer({ intent: "ai", lines: ["Plan."], actions }),
+      });
+    const sat = { start: at("2026-12-12", 9 * 60), end: at("2026-12-12", 10 * 60) };
+    const friLater = { start: at("2026-12-11", 17 * 60), end: at("2026-12-11", 18 * 60) };
+    const room = (over: Partial<AskAnswer["actions"][number]>) =>
+      ({ label: "x", ...over }) as AskAnswer["actions"][number];
+    const previewAdd = (date: string, start: number, end: number, movedFrom: string | null) => ({
+      date,
+      start,
+      end,
+      title: "Gym",
+      lifeAreaId: GYM,
+      overlaps: false,
+      movedFrom,
+    });
+
+    reply([move("Move Gym to Sat", sat)]);
+    setup();
+    await openAndAsk("Plan?");
+    await waitFor(() =>
+      expect(seen.previews).toEqual({
+        adds: [previewAdd("2026-12-12", 540, 600, "Fri 3pm")],
+        leaving: [{ key: GYM_KEY, date: "2026-12-11" }],
+      }),
+    );
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    cleanup();
+
+    reply([move("Move Gym later", friLater)]);
+    setup();
+    await openAndAsk("Plan?");
+    await waitFor(() =>
+      expect(seen.previews.adds).toEqual([previewAdd("2026-12-11", 1020, 1080, "3pm")]),
+    );
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    cleanup();
+
+    reply([
+      room({
+        kind: "cancel_event",
+        ...gym,
+        label: "Skip Gym",
+        was: friday,
+        followUp: null,
+      } as never),
+    ]);
+    setup();
+    await openAndAsk("Plan?");
+    await waitFor(() =>
+      expect(seen.previews).toEqual({
+        adds: [],
+        leaving: [{ key: GYM_KEY, date: "2026-12-11" }],
+      }),
+    );
   });
 
   it("the fallback note shows with a rules answer", async () => {

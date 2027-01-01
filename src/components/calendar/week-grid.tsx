@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import type { Basic } from "@/modules/basics/domain";
-import { countsTowardDay, layoutDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
+import { countsTowardDay, minuteOfDay, type CalendarDay } from "@/modules/events/domain";
 import type { DropTarget } from "@/components/tasks/use-list-drag";
 import {
   InstantSchema,
@@ -20,7 +20,7 @@ import {
 } from "@/modules/shared/domain";
 import { itemColor } from "./color";
 import { BasicBlocks } from "./basic-blocks";
-import { AddGhost, createDragStore, DragGhost } from "./drag-ghost";
+import { AddGhost, createDragStore, DragGhost, layoutWithGhosts, useGhosts } from "./drag-ghost";
 import { DraftBlock, EventBlock, useBlockDrag } from "./event-block";
 import { clockOfMinute, formatDayTitle, type TimeFormat } from "./format";
 import { NowLine } from "./now-line";
@@ -59,9 +59,10 @@ export function WeekGrid({
 }) {
   // The whole day is drawn, so any hour can be clicked; it opens scrolled to now or openAt.
   const start = 0;
+  const allGhosts = useGhosts();
   const columns = days.map((day, i) => ({
     day,
-    blocks: layoutDay(day, zone),
+    ...layoutWithGhosts(day, zone, allGhosts),
     basics: basics?.[i] ?? [],
   }));
   const hours = Array.from({ length: 24 - start / 60 }, (_, i) => start + i * 60);
@@ -127,7 +128,7 @@ export function WeekGrid({
             </span>
           ))}
         </div>
-        {columns.map(({ day, blocks, basics: dayBasics }) => (
+        {columns.map(({ day, blocks, ghosts, basics: dayBasics }) => (
           <div
             key={day.date}
             role="group"
@@ -186,7 +187,7 @@ export function WeekGrid({
               compact
             />
             <AddGhost
-              date={day.date}
+              ghosts={ghosts}
               timelineStart={start}
               pxPerMinute={PX_PER_MINUTE}
               timeFormat={timeFormat}

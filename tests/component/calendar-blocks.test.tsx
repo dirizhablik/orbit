@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -8,7 +9,12 @@ vi.mock("next/navigation", () => ({
 
 import { EventBlock } from "@/components/calendar/event-block";
 import { EventPanel } from "@/components/calendar/event-panel";
-import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
+import {
+  EditorProvider,
+  useEditor,
+  type EditorActions,
+  type Previews,
+} from "@/components/editor/editor-provider";
 import type { CalendarItem, PlacedBlock } from "@/modules/events/domain";
 import type { Instant, LocalDate, TimeZoneId } from "@/modules/shared/domain";
 
@@ -50,9 +56,19 @@ const block = (over: Partial<PlacedBlock> = {}): PlacedBlock => ({
   ...over,
 });
 
+const probe: { show: (p: Previews) => void } = { show: () => {} };
+function Probe() {
+  const { showPreviews } = useEditor();
+  useEffect(() => {
+    probe.show = showPreviews;
+  }, [showPreviews]);
+  return null;
+}
+
 function renderBlock(b = block(), { compact = false, pxPerMinute = 1, counts = true } = {}) {
   return render(
     <EditorProvider actions={{} as EditorActions}>
+      <Probe />
       <div>
         <EventBlock
           block={b}
@@ -74,6 +90,23 @@ function renderBlock(b = block(), { compact = false, pxPerMinute = 1, counts = t
 const placed = (name: RegExp) => screen.getByRole("button", { name }).parentElement;
 
 describe("EventBlock", () => {
+  it("a block an open answer moves or skips is struck through and faded; others are not", () => {
+    renderBlock();
+    const title = screen.getByText("Study: Linear Algebra");
+    expect(title.className).not.toContain("line-through");
+    expect(placed(/Study/)).not.toHaveAttribute("data-preview");
+    act(() =>
+      probe.show({ adds: [], leaving: [{ key: "event:other", date: "2026-12-07" as LocalDate }] }),
+    );
+    expect(title.className).not.toContain("line-through");
+    act(() =>
+      probe.show({ adds: [], leaving: [{ key: "event:1", date: "2026-12-07" as LocalDate }] }),
+    );
+    expect(title.className).toContain("line-through");
+    expect(placed(/Study/)!.className).toContain("opacity-50");
+    expect(placed(/Study/)).toHaveAttribute("data-preview");
+  });
+
   it("an event that doesn't count draws lighter; one that counts has no marker", () => {
     const { unmount } = renderBlock(block(), { counts: false });
     expect(placed(/Study/)).toHaveAttribute("data-counts", "false");

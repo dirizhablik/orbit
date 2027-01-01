@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -8,7 +9,12 @@ vi.mock("next/navigation", () => ({
 
 import { MonthView } from "@/components/calendar/month-grid";
 import { WeekView } from "@/components/calendar/week-view";
-import { EditorProvider, type EditorActions } from "@/components/editor/editor-provider";
+import {
+  EditorProvider,
+  useEditor,
+  type EditorActions,
+  type Previews,
+} from "@/components/editor/editor-provider";
 import {
   addDays,
   monthGridRange,
@@ -259,6 +265,52 @@ describe("WeekView", () => {
 });
 
 describe("MonthView", () => {
+  it("marks a day an open answer adds to or moves an event off with data-plan-day", () => {
+    const month = "2026-12-01" as LocalDate;
+    const days = emptyDays(monthGridRange(month, "monday").from, 35);
+    let show: (p: Previews) => void = () => {};
+    function Probe() {
+      const { showPreviews } = useEditor();
+      useEffect(() => {
+        show = showPreviews;
+      }, [showPreviews]);
+      return null;
+    }
+    const { container } = render(
+      <EditorProvider actions={{} as EditorActions}>
+        <Probe />
+        <MonthView
+          month={month}
+          today={TODAY}
+          days={days}
+          areas={[]}
+          asOf={0}
+          zone={NY}
+          timeFormat="12h"
+          windowNotes={{ before: null, after: null }}
+        />
+      </EditorProvider>,
+    );
+    expect(container.querySelectorAll("[data-plan-day]")).toHaveLength(0);
+    act(() =>
+      show({
+        adds: [
+          {
+            date: "2026-12-12" as LocalDate,
+            start: 540,
+            end: 600,
+            title: "Gym",
+            lifeAreaId: null,
+            overlaps: false,
+            movedFrom: null,
+          },
+        ],
+        leaving: [{ key: "event:1", date: "2026-12-11" as LocalDate }],
+      }),
+    );
+    expect(container.querySelectorAll("[data-plan-day]")).toHaveLength(2);
+  });
+
   it('Month shows at most 3 big items per day, then "2 more"', () => {
     const month = "2026-12-01" as LocalDate;
     const range = monthGridRange(month, "monday");

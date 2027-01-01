@@ -49,7 +49,11 @@ export function MonthView({
   windowNotes: { before: LocalDate | null; after: LocalDate | null };
 }) {
   useEditorContext(zone, areas);
-  const { select } = useEditor();
+  const { select, previews } = useEditor();
+  const planDays = new Set([
+    ...previews.adds.map((p) => p.date),
+    ...previews.leaving.map((l) => l.date),
+  ]);
   const days = usePendingDays(serverDays, asOf);
   const areaColors = new Map(areas.map((a) => [a.id, a.color]));
   const areaNames = new Map(areas.map((a) => [a.id, a.name]));
@@ -99,8 +103,10 @@ export function MonthView({
           return (
             <div
               key={day.date}
+              data-plan-day={planDays.has(day.date) ? "" : undefined}
               className={cn(
                 "flex min-h-26 min-w-0 flex-col gap-[3px] border-t p-2",
+                planDays.has(day.date) && "bg-foreground/5",
                 i % 7 !== 0 && "border-l",
               )}
             >

@@ -136,7 +136,17 @@ export interface AddProposal {
   title: string;
   lifeAreaId: LifeAreaId | null;
   overlaps: boolean;
+  /** The ghost of a moved event: where it is now ("3pm", "Fri 3pm"); null for an add. */
+  movedFrom: string | null;
 }
+
+/** An open Ask answer's plan on the calendar: ghosts to draw, and items it moves or skips. */
+export interface Previews {
+  adds: readonly AddProposal[];
+  /** Item keys (the action's `itemKey`) of events the plan moves or skips, and their day. */
+  leaving: readonly { key: string; date: LocalDate }[];
+}
+export const NO_PREVIEWS: Previews = { adds: [], leaving: [] };
 
 interface Open {
   item: CalendarItem;
@@ -244,8 +254,8 @@ export interface Editor {
   proposal: AddProposal | null;
   propose(proposal: AddProposal | null): void;
   /** An open Ask Orbit answer's proposed blocks, shown as ghosts like the proposal. */
-  previews: readonly AddProposal[];
-  showPreviews(previews: readonly AddProposal[]): void;
+  previews: Previews;
+  showPreviews(previews: Previews): void;
   /** Where Enter would put the add bar's draft; it writes nothing. */
   previewAdd: EditorActions["previewAdd"];
   /** Tasks a schedule, done or delete save is taking out of their list, until a list shows it. */
@@ -323,7 +333,7 @@ export function EditorProvider({
   const [editor, setEditorState] = useState<EditorState>(CLOSED);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [proposal, propose] = useState<AddProposal | null>(null);
-  const [previews, showPreviews] = useState<readonly AddProposal[]>([]);
+  const [previews, showPreviews] = useState<Previews>(NO_PREVIEWS);
   const [state, dispatch] = useReducer(savesReducer, {
     saves: [],
     done: null,
