@@ -8,6 +8,7 @@ import { GuardedCanvasFeedClient } from "@/infrastructure/canvas/canvas-feed-cli
 import { aiConfig } from "@/infrastructure/config/env-schema";
 import { serverEnv } from "@/infrastructure/config/server-env";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
+import { SupabaseAskChatRepository } from "@/infrastructure/db/ask-chat-repository";
 import { SupabaseAreaExampleRepository } from "@/infrastructure/db/area-example-repository";
 import { SupabaseBasicsRepository } from "@/infrastructure/db/basics-repository";
 import { SupabaseAccountDeleter } from "@/infrastructure/db/account-deleter";
@@ -72,6 +73,7 @@ export async function deps() {
     habits: new SupabaseHabitRepository(db),
     checklist: new SupabaseChecklistRepository(db),
     hidden: new SupabaseHiddenSuggestionRepository(db),
+    chat: new SupabaseAskChatRepository(db),
     deleter: new SupabaseAccountDeleter(),
     connections: new SupabaseConnectionRepository(db),
     sources: new SupabaseCalendarSourceRepository(db),

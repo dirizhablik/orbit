@@ -69,6 +69,20 @@ isOneToOne: false
       referencedColumns: ["owner_id","id"]
     }
                   ]
+                },"ask_turns": {
+                  Row: {
+                    "answer": NonNullable<Json>,"created_at": string,"id": string,"owner_id": string,"question": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answer": NonNullable<Json>,"created_at"?: string,"id"?: string,"owner_id": string,"question": string
+                  }
+                  Update: {
+                    "answer"?: NonNullable<Json>,"created_at"?: string,"id"?: string,"owner_id"?: string,"question"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"basic_overrides": {
                   Row: {
                     "date": string,"meal": string,"moved_minute": number | null,"owner_id": string,"skipped": boolean

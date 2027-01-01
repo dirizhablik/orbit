@@ -28,6 +28,8 @@ import type { HabitRepository } from "@/modules/habits/application/ports";
 import type { Habit, HabitCheckoff } from "@/modules/habits/domain";
 import type { AreaExampleRepository } from "@/modules/area-guess/application/ports";
 import type { AreaExample } from "@/modules/area-guess/domain";
+import type { AskChatRepository } from "@/modules/assistant/application/ports";
+import type { SavedAnswer } from "@/modules/assistant/domain";
 import type { HiddenSuggestionRepository } from "@/modules/insights/application/ports";
 import { requireActor, type Actor } from "@/modules/shared/application";
 import { DomainError, type Instant, type LocalDate } from "@/modules/shared/domain";
@@ -65,6 +67,8 @@ export interface AccountExport {
   hiddenSuggestions: Array<{ key: string; createdAt: Instant }>;
   /** Titles the student sorted by hand: personal content. The local embedding vectors stay out. */
   areaExamples: Omit<AreaExample, "vector">[];
+  /** The saved Ask Orbit chat, oldest first: questions and answers are personal content. */
+  askChat: { question: string; answer: SavedAnswer; createdAt: Instant }[];
 }
 
 export async function exportAccountData(
@@ -79,6 +83,7 @@ export async function exportAccountData(
     checklist: ChecklistRepository;
     hidden: HiddenSuggestionRepository;
     examples: AreaExampleRepository;
+    chat: Pick<AskChatRepository, "listAll">;
   } & Pick<IntegrationDeps, "connections" | "sources" | "items" | "events" | "imports">,
   now: Instant,
 ): Promise<AccountExport> {
@@ -104,6 +109,7 @@ export async function exportAccountData(
     checklistItems,
     hiddenSuggestions,
     areaExamples,
+    chatTurns,
   ] = await Promise.all([
     deps.areas.list(userId),
     deps.connections.list(userId),
@@ -124,6 +130,7 @@ export async function exportAccountData(
     deps.checklist.list(userId),
     deps.hidden.listAll(userId),
     deps.examples.listAll(userId),
+    deps.chat.listAll(userId),
   ]);
   return {
     exportedAt: now,
@@ -151,6 +158,7 @@ export async function exportAccountData(
     checklistItems,
     hiddenSuggestions,
     areaExamples,
+    askChat: chatTurns.map(({ question, answer, createdAt }) => ({ question, answer, createdAt })),
   };
 }
 

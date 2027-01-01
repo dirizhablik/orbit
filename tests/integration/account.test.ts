@@ -7,6 +7,7 @@ import { SupabaseChecklistRepository } from "@/infrastructure/db/checklist-repos
 import { SupabaseConnectionRepository } from "@/infrastructure/db/connection-repository";
 import { SupabaseEventRepository } from "@/infrastructure/db/event-repository";
 import { SupabaseHabitRepository } from "@/infrastructure/db/habit-repository";
+import { SupabaseAskChatRepository } from "@/infrastructure/db/ask-chat-repository";
 import { SupabaseHiddenSuggestionRepository } from "@/infrastructure/db/hidden-suggestion-repository";
 import { SupabaseImportRepository } from "@/infrastructure/db/import-repository";
 import { SupabaseLifeAreaRepository } from "@/infrastructure/db/life-area-repository";
@@ -108,6 +109,7 @@ describe("account export of autopilot data", () => {
         people: new SupabasePeopleRepository(db),
         checklist: new SupabaseChecklistRepository(db),
         hidden: new SupabaseHiddenSuggestionRepository(db),
+        chat: new SupabaseAskChatRepository(db),
         examples: new SupabaseAreaExampleRepository(db),
         connections: new SupabaseConnectionRepository(a.user.client),
         sources: new SupabaseCalendarSourceRepository(a.user.client),
@@ -190,6 +192,17 @@ describe("account export and deletion of areas data", () => {
       at,
     );
     await new SupabaseHiddenSuggestionRepository(user.client).add(userId, `${label}-key`);
+    await new SupabaseAskChatRepository(user.client).add(userId, {
+      question: `${label} question`,
+      answer: {
+        ai: false,
+        lines: ["ok"],
+        note: null,
+        asks: false,
+        plans: [{ name: null, cards: [], misfits: [] }],
+      },
+      createdAt: InstantSchema.parse("2026-12-09T10:00:00.000Z"),
+    });
     await new SupabaseAreaExampleRepository(user.client).upsert(userId, {
       title: `${label} example`,
       lifeAreaId: area.id,
@@ -214,6 +227,7 @@ describe("account export and deletion of areas data", () => {
         people: new SupabasePeopleRepository(db),
         checklist: new SupabaseChecklistRepository(db),
         hidden: new SupabaseHiddenSuggestionRepository(db),
+        chat: new SupabaseAskChatRepository(db),
         examples: new SupabaseAreaExampleRepository(db),
         connections: new SupabaseConnectionRepository(a.user.client),
         sources: new SupabaseCalendarSourceRepository(a.user.client),
@@ -234,6 +248,7 @@ describe("account export and deletion of areas data", () => {
     expect(result.areaExamples).toEqual([
       { title: "six-a example", lifeAreaId: a.areaId, alsoLifeAreaIds: [] },
     ]);
+    expect(result.askChat).toMatchObject([{ question: "six-a question" }]);
     expect(JSON.stringify(result)).not.toContain("six-b");
     expect(JSON.stringify(result.areaExamples)).not.toContain("vector");
     expect(result.lifeAreas.length).toBeGreaterThan(0);
@@ -247,6 +262,7 @@ describe("account export and deletion of areas data", () => {
       "checklist_items",
       "hidden_suggestions",
       "area_examples",
+      "ask_turns",
     ] as const;
     for (const table of tables) {
       const { count, error } = await db
@@ -302,6 +318,7 @@ describe("account export and deletion of areas data", () => {
         people: new SupabasePeopleRepository(db),
         checklist: new SupabaseChecklistRepository(db),
         hidden: new SupabaseHiddenSuggestionRepository(db),
+        chat: new SupabaseAskChatRepository(db),
         examples: new SupabaseAreaExampleRepository(db),
         connections: new SupabaseConnectionRepository(a.user.client),
         sources: new SupabaseCalendarSourceRepository(a.user.client),

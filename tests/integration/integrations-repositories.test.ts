@@ -1,3 +1,4 @@
+import { SupabaseAskChatRepository } from "@/infrastructure/db/ask-chat-repository";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createSecretBox } from "@/infrastructure/crypto/secret-box";
@@ -438,6 +439,7 @@ describe("integration repositories", () => {
         people: new SupabasePeopleRepository(ctx.user.client),
         checklist: new SupabaseChecklistRepository(ctx.user.client),
         hidden: new SupabaseHiddenSuggestionRepository(ctx.user.client),
+        chat: new SupabaseAskChatRepository(ctx.user.client),
         examples: new SupabaseAreaExampleRepository(ctx.user.client),
         connections: ctx.connections,
         sources: ctx.sources,
