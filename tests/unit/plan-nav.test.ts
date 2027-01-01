@@ -72,8 +72,10 @@ describe("firstChangeDate", () => {
     expect(firstChangeDate([skip, task], {}, NY)).toBeNull();
   });
 
-  it("counts 23:30 in Tokyo on its local date, not the UTC one", () => {
+  it("counts a time on its local date, not the UTC one", () => {
     const tokyo = "Asia/Tokyo" as TimeZoneId;
-    expect(firstChangeDate([add("2027-01-08T14:30:00.000Z")], {}, tokyo)).toBe("2027-01-08");
+    expect(firstChangeDate([add("2027-01-08T15:30:00.000Z")], {}, tokyo)).toBe("2027-01-09");
+    const la = "America/Los_Angeles" as TimeZoneId;
+    expect(firstChangeDate([add("2027-01-01T03:00:00.000Z")], {}, la)).toBe("2026-12-31");
   });
 });

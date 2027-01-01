@@ -1124,6 +1124,49 @@ describe("Ask Orbit sheet", () => {
       expect(router.push).not.toHaveBeenCalled();
     });
 
+    it("scrolls to the topmost preview even when the page draws it after a long wait", async () => {
+      const scrolled = vi.fn(function (this: Element, _arg?: unknown) {});
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = scrolled;
+      onTestFinished(() => {
+        Element.prototype.scrollIntoView = original;
+      });
+      server.askAction.mockResolvedValue({ ok: true, answer: addAt("2026-12-11") });
+      setup();
+      await openAndAsk("Plan?");
+      await waitFor(() => expect(router.push).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 600)); // slower than the old 400ms wait
+      const upper = document.createElement("div");
+      upper.dataset.preview = "";
+      document.body.append(upper);
+      await waitFor(() => {
+        const call = scrolled.mock.calls.findIndex(
+          (c) => (c[0] as { block?: string } | undefined)?.block === "center",
+        );
+        expect(call).toBeGreaterThanOrEqual(0);
+        expect(scrolled.mock.contexts[call]).toBe(upper);
+      });
+      upper.remove();
+    });
+
+    it("an answer that arrives frozen by a hand edit does not navigate", async () => {
+      let finish!: (result: unknown) => void;
+      server.askAction.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const { actions } = setup();
+      const moved = { kind: "patch", eventId: PARTY, fields: { timing: PARTY_ITEM.timing } };
+      actions.update.mockResolvedValueOnce({ ok: true, savedAt: 0, undo: moved });
+      await openAndAsk("Plan?");
+      await userEvent.click(screen.getByRole("button", { name: "Move party" }));
+      expect(await screen.findByText("Moved")).toBeVisible();
+      await act(async () => finish({ ok: true, answer: addAt("2026-12-11"), turnId: TURN }));
+      await within(sheet()).findByText("Your calendar changed. Ask again to use this plan.");
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
     it("a rules answer never navigates", async () => {
       server.askAction.mockResolvedValue({
         ok: true,

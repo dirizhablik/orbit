@@ -76,6 +76,28 @@ type Entry = {
   version: number;
 };
 
+/** Scrolls the topmost `[data-preview]` to the middle once one exists (up to 3s); returns a cancel. */
+function scrollToPreview(): () => void {
+  const scroll = () => {
+    const top = [...document.querySelectorAll("[data-preview]")].sort(
+      (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+    )[0];
+    top?.scrollIntoView?.({ block: "center" });
+    return !!top;
+  };
+  if (scroll()) return () => {};
+  const observer = new MutationObserver(() => {
+    if (scroll()) stop();
+  });
+  const timer = setTimeout(() => stop(), 3000);
+  function stop() {
+    observer.disconnect();
+    clearTimeout(timer);
+  }
+  observer.observe(document.body, { childList: true, subtree: true });
+  return stop;
+}
+
 /** The clock when an answer arrives (read in handlers, never while rendering). */
 const clockNow = () => canonicalInstant(Date.now());
 
@@ -129,6 +151,16 @@ export function AskProvider({
   }, [pathname, search]);
   const [isOpen, setOpen] = useState(false);
   const [thread, setThread] = useState<Entry[]>([]);
+  // What the handlers that land an answer must see: the thread, whether the sheet is open, and the
+  // scroll to a plan's first preview that is still waiting for the page to draw it.
+  const threadNow = useRef<Entry[]>([]);
+  const openNow = useRef(false);
+  const stopScroll = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    threadNow.current = thread;
+    openNow.current = isOpen;
+  });
+  useEffect(() => () => stopScroll.current?.(), []);
   /** Whether the saved chat has turns before the oldest loaded. */
   const [more, setMore] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -158,8 +190,7 @@ export function AskProvider({
 
   /**
    * An AI plan's first change is shown: the calendar goes to its day or week (when it isn't on
-   * screen), then the topmost preview scrolls into view.
-   * shortcut: a fixed wait for the new page's previews to render, upgrade to an observer if slow.
+   * screen), then the topmost preview scrolls into view once the page has drawn it.
    */
   function showPlan(answer: AskAnswer, plan: number, applied: Applied, now: Instant) {
     if (answer.intent !== "ai") return;
@@ -175,12 +206,8 @@ export function AskProvider({
       phone,
     );
     if (href) router.push(href);
-    setTimeout(() => {
-      const top = [...document.querySelectorAll("[data-preview]")].sort(
-        (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
-      )[0];
-      top?.scrollIntoView?.({ block: "center" });
-    }, 400);
+    stopScroll.current?.();
+    stopScroll.current = scrollToPreview();
   }
 
   function update(id: number, version: number, state: Entry["state"]) {
@@ -201,7 +228,13 @@ export function AskProvider({
     const input = picker ? { question, picker, ...(turnId && { turnId }) } : { question };
     const result = await askAction(input).catch(() => ({ ok: false as const }));
     const now = clockNow();
-    if (result.ok) showPlan(result.answer, 0, {}, now);
+    // Only a live answer takes the calendar along: unfrozen, its entry still this version, sheet open.
+    const live =
+      result.ok &&
+      revision === revisionNow.current &&
+      openNow.current &&
+      threadNow.current.some((e) => e.id === id && e.version === version);
+    if (result.ok && live) showPlan(result.answer, 0, {}, now);
     update(
       id,
       version,
