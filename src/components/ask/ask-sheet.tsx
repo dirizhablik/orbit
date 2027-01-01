@@ -172,11 +172,19 @@ function PlanSwitcher({
   );
 }
 
-const BarCount = ({ left }: { left: number }) => (
-  <span className="text-sm text-muted-foreground">
-    {left === 0 ? "All applied" : `${left} ${left === 1 ? "change" : "changes"}`}
-  </span>
-);
+/** The bar's count, a real button so the keyboard can expand the sheet too. */
+const BarCount = ({ left }: { left: number }) => {
+  const text = left === 0 ? "All applied" : `${left} ${left === 1 ? "change" : "changes"}`;
+  return (
+    <button
+      type="button"
+      aria-label={`Show answer: ${text}`}
+      className="rounded-md px-1 py-1.5 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {text}
+    </button>
+  );
+};
 
 /**
  * Ask Orbit: a side sheet (a bottom sheet on a phone) with the saved chat and this visit's
@@ -474,6 +482,18 @@ export function AskProvider({
     collapsed && last?.state.kind === "answered" && !frozenOf(last.state) ? last : null;
   const barState = barred?.state.kind === "answered" ? barred.state : null;
 
+  // After the bar opens the sheet, focus goes to the input, as on open.
+  const focusAfterExpand = useRef(false);
+  function expand() {
+    focusAfterExpand.current = true;
+    setCollapsed(false);
+  }
+  useEffect(() => {
+    if (barred || !focusAfterExpand.current) return;
+    focusAfterExpand.current = false;
+    input.current?.focus();
+  }, [barred]);
+
   const capShownBy = thread.find(
     (e) => e.state.kind === "answered" && e.state.answer.note === CAP_NOTE,
   )?.id;
@@ -610,7 +630,7 @@ export function AskProvider({
             <div
               role="region"
               aria-label="Answer"
-              onClick={() => setCollapsed(false)}
+              onClick={expand}
               className="flex h-14 items-center gap-2 border-t bg-card px-4"
             >
               {barState.answer.plans.length >= 2 && (

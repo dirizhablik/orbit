@@ -1386,6 +1386,20 @@ describe("Ask Orbit sheet", () => {
       expect(input()).toBeVisible();
     });
 
+    it("the count is a button: Enter on it expands the sheet and focuses the input", async () => {
+      phone(true);
+      server.askAction.mockResolvedValue({ ok: true, answer: two });
+      setup();
+      await openAndAsk("Plan?");
+      await within(bar()).findByText("2 changes");
+      await userEvent.tab();
+      const show = within(bar()).getByRole("button", { name: "Show answer: 2 changes" });
+      show.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+      await waitFor(() => expect(input()).toHaveFocus());
+    });
+
     it("Next plan switches the plan and reads its name", async () => {
       phone(true);
       server.askAction.mockResolvedValue({ ok: true, answer: plans });
