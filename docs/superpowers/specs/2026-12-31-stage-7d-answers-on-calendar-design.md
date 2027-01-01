@@ -101,6 +101,9 @@ so 7d also adds **versions**: two or three plans to flip between.
   to the earliest changed day: the Day/Today view shows that day, the Week view shows that week. The
   Month view stays, highlighting the days that change. Going there is a normal navigation, so Back
   returns.
+- **Asked from a page that isn't the calendar** (Me, Inbox, Areas, Settings): Orbit goes to the
+  calendar, the changed day on a phone and its week on a laptop. The plan is the point of the answer,
+  and the calendar is where it shows. (My call.)
 - If the earliest change is already on screen, the calendar doesn't move; it scrolls the day's
   timeline so the first changed block is visible.
 - **Laptop (wider than 760px):** while the panel is open, the calendar area narrows by the panel's
@@ -145,8 +148,19 @@ so 7d also adds **versions**: two or three plans to flip between.
   reason, per plan), and when. It is display-only: no event ids or other action targets are stored,
   so a saved answer can never be applied.
 - Only answered questions are saved. A failed ask stays visible until the page closes, as in 7c.
+- A free-time picker re-ask (7c answers the same entry again when the slot or mood changes) updates
+  that entry's saved row instead of adding one, so the chat and the AI's history hold the question
+  once. The saved row keeps the latest answer's text; the picker itself is not stored. (My call.)
 - The sheet opens with the latest 50 turns; "Show earlier" loads 50 more. A date divider ("Today",
   "Yesterday", "Mon Jan 4") separates days, in the person's zone.
+- **When a live answer stops being tappable (my call).** An answer's cards can be applied only while
+  all of these hold: it is the newest answer; it arrived in this page; the Ask panel is open or
+  collapsed to its bar (closing it clears the ghosts and freezes the answer, as closing cleared the
+  thread in 7c); and the calendar hasn't changed since it was checked, other than by this answer's own
+  applies and their Undo. Any other change (an edit by hand, a sync, a change from another device once
+  the page refreshes) freezes it with "Your calendar changed. Ask again to use this plan." The
+  builder decides how the change is detected (for example a fingerprint of the calendar items the
+  answer was checked against, compared whenever they update).
 - Answers loaded from storage show their cards as plain text with "Ask again to use this plan." Only
   an answer that arrived in this page can be applied, and only the newest one (7c rule).
 - **What the AI reads:** the server loads the latest turns itself: at most 20 messages, none older
@@ -162,15 +176,17 @@ so 7d also adds **versions**: two or three plans to flip between.
 ### 5. Things mentioned in passing become task cards
 
 - The prompt tells the AI: when the person mentions something to do that isn't on the calendar or in
-  their tasks, propose `add_task` for it (or `schedule_task`-style add with a time if they gave one).
-  It's a card like any other, applied only by a tap.
+  their tasks, propose `add_task` for it. If they gave it a time ("call mom at 5"), propose
+  `add_event` at that time instead. Both kinds exist in 7c, so no new proposal kind. It's a card like
+  any other, applied only by a tap. (My call.)
 - The quality check gets a question that mentions a to-do in passing and expects an add_task card.
 
 ## What is stored (new)
 
 Table `ask_turns` (name is the builder's call): `id`, `owner_id` (references `auth.users`, on delete
 cascade), `question` (1–500 characters), `answer` (jsonb, the display-only shape above, validated by
-Zod on write and read), `created_at`. RLS: owners select, insert, delete; no update. Index on
+Zod on write and read), `created_at`. RLS: owners select, insert, update (only for the picker re-ask), delete, each `TO authenticated`
+with the ownership predicate and `WITH CHECK` on insert and update. Index on
 `(owner_id, created_at desc)`.
 
 ## Left to the builder
