@@ -44,6 +44,7 @@ const answer = (over: Partial<AskAnswer>): AskAnswer => ({
   lines: [],
   actions: [],
   misfits: [],
+  plans: [],
   picker: null,
   note: null,
   asks: false,

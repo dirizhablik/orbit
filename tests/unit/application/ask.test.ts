@@ -189,12 +189,14 @@ describe("ask: the AI first, behind the switch, then the rules", () => {
       lines: ["Tomorrow is open after 3.", "Study then."],
       actions: [],
       misfits: [],
+      plans: [],
       picker: null,
       note: null,
       asks: false,
     });
     expect(log).toEqual({
       outcome: "ai",
+      plans: 1,
       proposals: { sent: 0, valid: 0, dropped: 0 },
       snapshot: { events: 0, tasks: 0 },
     });
@@ -310,12 +312,14 @@ describe("ask: the AI first, behind the switch, then the rules", () => {
       lines: UNKNOWN,
       actions: [],
       misfits: [],
+      plans: [],
       picker: null,
       note: null,
       asks: false,
     });
     expect(log).toEqual({
       outcome: "rules",
+      plans: 1,
       proposals: { sent: 0, valid: 0, dropped: 0 },
       snapshot: { events: 0, tasks: 0 },
     });
@@ -371,6 +375,59 @@ describe("ask: the AI first, behind the switch, then the rules", () => {
     expect(answer.actions[0]).toMatchObject({ kind: "add_event" });
     expect(answer.misfits).toEqual([]);
     expect(log.proposals).toEqual({ sent: 2, valid: 1, dropped: 1 });
+  });
+
+  it("two plans are checked one by one, each with its own actions and misfits", async () => {
+    const bad = {
+      kind: "move_event",
+      event: "e99",
+      start: "2026-12-10 15:00",
+      end: "2026-12-10 16:00",
+    };
+    const plans = [
+      { name: "Go to the party", proposals: [addStudy, bad] },
+      { name: "Stay in and rehearse", proposals: [addStudy, bad] },
+    ];
+    const { deps } = setup({ askOrbitAi: true, reply: reply({ plans }) });
+    const { answer, log } = await ask(actor, { question: "Party or rehearse?" }, deps, NOW);
+    expect(answer.actions).toEqual([]);
+    expect(answer.misfits).toEqual([]);
+    expect(answer.plans.map((p) => [p.name, p.actions.length])).toEqual([
+      ["Go to the party", 1],
+      ["Stay in and rehearse", 1],
+    ]);
+    expect(log.plans).toBe(2);
+    expect(log.proposals.sent).toBe(4);
+    expect(log.proposals.valid).toBe(2);
+  });
+
+  it("the 20-write cap is per plan", async () => {
+    const day = (i: number) => ({
+      kind: "add_task",
+      title: `Task ${i}`,
+      area: null,
+    });
+    const many = Array.from({ length: 21 }, (_, i) => day(i));
+    const plans = [
+      { name: "Big", proposals: many },
+      { name: "Small", proposals: [day(0)] },
+    ];
+    const { deps } = setup({ askOrbitAi: true, reply: reply({ plans }) });
+    const { answer } = await ask(actor, { question: "Which?" }, deps, NOW);
+    expect(answer.plans[0]!.actions).toHaveLength(20);
+    expect(answer.plans[0]!.misfits).toHaveLength(1);
+    expect(answer.plans[1]!.actions).toHaveLength(1);
+    expect(answer.plans[1]!.misfits).toEqual([]);
+  });
+
+  it("one valid plan stays at the top level; asks is false when a plan has an action", async () => {
+    const one = reply({ asks: true, plans: [{ name: "Only", proposals: [addStudy] }] });
+    const { deps } = setup({ askOrbitAi: true, reply: one });
+    const { answer, log } = await ask(actor, { question: "Plan it" }, deps, NOW);
+    expect(answer.plans).toEqual([]);
+    expect(answer.actions).toHaveLength(1);
+    expect(answer.asks).toBe(false);
+    expect(log.plans).toBe(1);
   });
 
   it("a failed log write still answers, and warns with the code only", async () => {

@@ -63,6 +63,7 @@ export async function askAction(
       userId,
       intent: answer.intent,
       outcome: log.outcome,
+      plans: log.plans,
       proposalsSent: log.proposals.sent,
       proposalsValid: log.proposals.valid,
       proposalsDropped: log.proposals.dropped,

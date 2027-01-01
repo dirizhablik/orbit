@@ -57,5 +57,32 @@ export const AiReplySchema = z.object({
   message: z.string().trim().min(1).transform(clip),
   asks: z.boolean().default(false),
   proposals: z.array(z.unknown()).default([]),
+  /** Each plan is parsed alone by `plansOf`; a malformed list counts as none. */
+  plans: z.array(z.unknown()).optional().catch(undefined),
 });
 export type AiReply = z.infer<typeof AiReplySchema>;
+
+const PlanSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((n) => n.slice(0, 40)),
+  proposals: z.array(z.unknown()).default([]),
+});
+const MAX_PLANS = 3;
+
+/**
+ * The plans to check: two or three valid named plans are versions; one valid plan is just that
+ * plan's proposals (no name); none is the top-level proposals. Invalid plans are dropped.
+ */
+export function plansOf(reply: AiReply): { name: string | null; proposals: unknown[] }[] {
+  const valid = (reply.plans ?? [])
+    .flatMap((plan) => {
+      const r = PlanSchema.safeParse(plan);
+      return r.success ? [r.data] : [];
+    })
+    .slice(0, MAX_PLANS);
+  if (valid.length >= 2) return valid;
+  return [{ name: null, proposals: valid[0]?.proposals ?? reply.proposals }];
+}

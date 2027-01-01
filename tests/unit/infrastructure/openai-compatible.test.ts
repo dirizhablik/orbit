@@ -223,6 +223,11 @@ describe("OpenAI-compatible language model", () => {
     for (const text of secrets) expect(reported).not.toContain(text);
   });
 
+  it("the system prompt offers plans and add_task", () => {
+    expect(SYSTEM_PROMPT).toContain('"plans"');
+    expect(SYSTEM_PROMPT).toContain("add_task");
+  });
+
   it("the system prompt carries no user data", async () => {
     const { model, calls } = setup(reply(JSON.stringify(good)), reply(JSON.stringify(good)));
     await model.converse(input);

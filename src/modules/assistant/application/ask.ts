@@ -43,6 +43,8 @@ import {
   WINDOW_DAYS_AHEAD,
   weekRecap,
   whenIsAllowed,
+  plansOf,
+  type AnswerPlan,
   type AssistantAnswer,
   type AssistantContext,
   type AssistantRequest,
@@ -84,11 +86,16 @@ export type AskAnswer = AssistantAnswer & {
   intent: AssistantRequest["intent"] | "ai" | null;
   note: string | null;
   asks: boolean;
+  /** Two or three versions, each checked alone (then `actions` and `misfits` are empty); else none. */
+  plans: AnswerPlan[];
 };
 
 /** How the question was answered, in counts only: what the action logs. */
 export type AskLog = {
   outcome: "ai" | "ai_failed" | "rules" | "capped";
+  /** 1 without versions. */
+  plans: number;
+  /** Summed over plans. */
   proposals: { sent: number; valid: number; dropped: number };
   snapshot: { events: number; tasks: number };
 };
@@ -108,6 +115,7 @@ const UNKNOWN: AssistantAnswer = {
   misfits: [],
   picker: null,
 };
+const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((n, x) => n + f(x), 0);
 const NO_PROPOSALS = { sent: 0, valid: 0, dropped: 0 };
 
 /**
@@ -153,6 +161,7 @@ export async function ask(
   let note = ai === "capped" ? CAP_NOTE : null;
   let log: AskLog = {
     outcome: ai === "capped" ? "capped" : "rules",
+    plans: 1,
     proposals: NO_PROPOSALS,
     snapshot: { events: 0, tasks: 0 },
   };
@@ -162,35 +171,51 @@ export async function ask(
     const raw = await deps.model.converse({ question, history, snapshot }).catch(() => null);
     const reply = AiReplySchema.safeParse(raw);
     if (reply.success) {
-      const { message, asks, proposals } = reply.data;
-      const checked = checkProposals(proposals, refs, ctx, snapshot.window);
-      const { actions, misfits, dropped } = checked;
+      const { message } = reply.data;
+      const checked = plansOf(reply.data).map((plan) => ({
+        name: plan.name,
+        sent: plan.proposals.length,
+        ...checkProposals(plan.proposals, refs, ctx, snapshot.window),
+      }));
+      const versions = checked.length > 1;
+      const only = checked[0]!;
       return {
         answer: {
           lines: message.split(/\r?\n/).filter((line) => line.trim() !== ""),
-          actions,
-          misfits,
+          actions: versions ? [] : only.actions,
+          misfits: versions ? [] : only.misfits,
+          plans: versions
+            ? checked.map((c) => ({ name: c.name!, actions: c.actions, misfits: c.misfits }))
+            : [],
           picker: null,
           intent: "ai",
           note: null,
-          asks: asks && actions.length === 0,
+          asks: reply.data.asks && checked.every((c) => c.actions.length === 0),
         },
         log: {
           outcome: "ai",
-          proposals: { sent: proposals.length, valid: actions.length, dropped },
+          plans: checked.length,
+          proposals: {
+            sent: sum(checked, (c) => c.sent),
+            valid: sum(checked, (c) => c.actions.length),
+            dropped: sum(checked, (c) => c.dropped),
+          },
           snapshot: counts,
         },
       };
     }
     note = FALLBACK_NOTE;
-    log = { outcome: "ai_failed", proposals: NO_PROPOSALS, snapshot: counts };
+    log = { outcome: "ai_failed", plans: 1, proposals: NO_PROPOSALS, snapshot: counts };
   }
 
   const request = picker
     ? pickerRequest(picker, ctx, today)
     : readQuestion(question, { today, nowMinute, zone });
   const answer = request === null ? UNKNOWN : await planFor(userId, request, ctx, deps);
-  return { answer: { ...answer, intent: request?.intent ?? null, note, asks: false }, log };
+  return {
+    answer: { ...answer, intent: request?.intent ?? null, note, asks: false, plans: [] },
+    log,
+  };
 }
 
 /** "on" when the user's switch is on and today's AI calls are under the cap. */

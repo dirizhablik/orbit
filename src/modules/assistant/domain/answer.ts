@@ -104,6 +104,21 @@ export function writesOf(action: AssistantAction): number {
   }
 }
 
+/** One named version of an answer (a choice between different days), checked on its own. */
+export type AnswerPlan = {
+  name: string;
+  actions: AssistantAction[];
+  misfits: { title: string; why: string }[];
+};
+
+/** Plan `n` of an answer: `plans[n]` when it has versions, else its top level, unnamed. */
+export function planAt(
+  answer: Pick<AssistantAnswer, "actions" | "misfits"> & { plans: readonly AnswerPlan[] },
+  n: number,
+): { name: string | null; actions: AssistantAction[]; misfits: { title: string; why: string }[] } {
+  return answer.plans[n] ?? { name: null, actions: answer.actions, misfits: answer.misfits };
+}
+
 /** A free stretch of time, half-open `[start, end)`. */
 export type FreeSlot = { start: Instant; end: Instant };
 
